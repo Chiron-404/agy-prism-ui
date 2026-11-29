@@ -57,7 +57,7 @@
 
 ## 侧栏统计
 
-在对话顶部 **… → Extensions → Agy Prism UI** 打开侧栏，可查看完整的会话**统计**视图。
+在对话顶部 **… → Plugins → Agy Prism UI** 打开侧栏，可查看完整的会话**统计**视图。
 
 ## 安装
 
@@ -71,7 +71,7 @@
 
    安装／更新会将插件同步到 <code>~/.gemini/config/plugins/agy-prism-ui</code>（Windows 为 <code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code>）。卸载会删除插件目录。
 2. 在 Antigravity 的 **Plugins** 面板启用 **Agy Prism UI**。
-3. 在对话顶部的 **… → Extensions → Agy Prism UI** 打开侧栏。
+3. 在对话顶部的 **… → Plugins → Agy Prism UI** 打开侧栏。
 
 更新后插件会自动重启并重连侧栏，无需手动操作。
 

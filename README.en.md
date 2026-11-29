@@ -57,7 +57,7 @@ An Error Lens appears automatically only when a request fails; hover or click it
 
 ## Sidebar Statistics
 
-Open **… → Extensions → Agy Prism UI** from the conversation header to view the full **Statistics** pane.
+Open **… → Plugins → Agy Prism UI** from the conversation header to view the full **Statistics** pane.
 
 ## Installation
 
@@ -71,7 +71,7 @@ Open **… → Extensions → Agy Prism UI** from the conversation header to vie
 
    Install and update sync the plugin to <code>~/.gemini/config/plugins/agy-prism-ui</code> (<code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code> on Windows). Uninstall removes the plugin directory.
 2. Enable **Agy Prism UI** in Antigravity's **Plugins** panel.
-3. Open **… → Extensions → Agy Prism UI** from the conversation header.
+3. Open **… → Plugins → Agy Prism UI** from the conversation header.
 
 After an update, the plugin restarts itself and reconnects the sidebar automatically.
 

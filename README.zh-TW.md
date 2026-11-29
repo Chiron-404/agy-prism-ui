@@ -57,7 +57,7 @@
 
 ## 側欄統計
 
-在對話頂部 **… → Extensions → Agy Prism UI** 開啟側欄，可檢視完整的工作階段**統計**檢視。
+在對話頂部 **… → Plugins → Agy Prism UI** 開啟側欄，可檢視完整的工作階段**統計**檢視。
 
 ## 安裝
 
@@ -71,7 +71,7 @@
 
    安裝／更新會將外掛同步至 <code>~/.gemini/config/plugins/agy-prism-ui</code>（Windows 為 <code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code>）。解除安裝會刪除該外掛目錄。
 2. 在 Antigravity 的 **Plugins** 面板啟用 **Agy Prism UI**。
-3. 在對話頂部的 **… → Extensions → Agy Prism UI** 開啟側欄。
+3. 在對話頂部的 **… → Plugins → Agy Prism UI** 開啟側欄。
 
 更新後外掛會自動重啟並重新連線側欄，無需手動操作。
 

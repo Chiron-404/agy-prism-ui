@@ -57,7 +57,7 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 
 ## サイドバー統計
 
-会話ヘッダーの **… → Extensions → Agy Prism UI** から開くサイドバーで、会話全体の**統計**ビューを確認できます。
+会話ヘッダーの **… → Plugins → Agy Prism UI** から開くサイドバーで、会話全体の**統計**ビューを確認できます。
 
 ## インストール方法
 
@@ -71,7 +71,7 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 
    インストール・更新時はプラグインが <code>~/.gemini/config/plugins/agy-prism-ui</code>（Windows では <code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code>）に同期されます。
 2. Antigravity の **Plugins** パネルで **Agy Prism UI** を有効化します。
-3. 会話ヘッダーの **… → Extensions → Agy Prism UI** を開きます。
+3. 会話ヘッダーの **… → Plugins → Agy Prism UI** を開きます。
 
 更新後はプラグイン側が自動で再起動し、サイドバーへ再接続します。
 
