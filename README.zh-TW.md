@@ -1,13 +1,21 @@
-# Agy Prism UI (`agy-prism-ui`)
+# Agy Prism UI (`agy-prism-ui` · Preview)
 
 <p align="left">
+  <a href="https://github.com/Chiron-404/agy-prism-ui/releases"><img src="https://img.shields.io/badge/Channel-Preview-d97706?style=flat-square" alt="Channel: Preview" /></a>
   <a href="https://github.com/Chiron-404/agy-prism-ui/releases/latest"><img src="https://img.shields.io/github/v/release/Chiron-404/agy-prism-ui?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/UI%20Languages-%E7%AE%80%E4%B8%AD%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20EN%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-6366f1?style=flat-square" alt="UI Languages: Simplified Chinese, Traditional Chinese, English, Japanese" />
-  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=preview&style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml?query=branch%3Apreview"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=preview&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-0f172a?style=flat-square" alt="License: GPL-3.0" /></a>
 </p>
 
 [简体中文](./README.md) | **繁體中文** | [English](./README.en.md) | [日本語](./README.ja.md) | [更新日誌](./CHANGELOG.md)
+
+> [!IMPORTANT]
+> **目前所在分支：預覽版通道（`preview` · `v2.x.x-pre`）**
+> 本分支用於搶先體驗並驗證即將合入正式版的最新介面功能與多語言最佳化（預設更新通道為 `preview`）。
+> - 切換至穩定發行版：**[`main`（正式版 `stable`）](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
+> - 探索擴充介面與高度自訂版：**[`dev`（開發版 `dev`）](https://github.com/Chiron-404/agy-prism-ui/tree/dev)**
+> - 已安裝外掛使用者可直接於 Antigravity 的 **Insights → 更新** 浮窗內一鍵切換三條更新通道。
 
 > [!NOTE]
 > **來源、非原創聲明與致謝（IMMO-CHIRON · GPL-3.0）**
