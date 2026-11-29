@@ -22,7 +22,7 @@
   - **Request Failure Lens**: Appears when a request fails, classifying `Quota exhausted`, `Rate limited` (`429`), `Disconnected`, `Authentication error`, `Service busy`, or `Unknown reason` with raw diagnostics.
   - **4-level narrow-width fallback**: Degrades progressively on narrow composers while prioritizing speed visibility and zero overlap.
 
-## Extensions Statistics Pane (`… → Extensions → Agy Prism UI`)
+## Plugins Statistics Pane (`… → Plugins → Agy Prism UI`)
 
 - Displays the full **Statistics** view (Step Model routing, Context/Cache breakdown, Quotas, Compaction/TPS charts, and expandable Turn/Request history).
 
