@@ -1,6 +1,13 @@
 # Agy Prism UI (`agy-prism-ui`)
 
-**中文** | [English](./README.en.md) | [更新日志](./CHANGELOG.md)
+<p align="left">
+  <a href="https://github.com/Chiron-404/agy-prism-ui/releases/latest"><img src="https://img.shields.io/github/v/release/Chiron-404/agy-prism-ui?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/UI%20Languages-%E7%AE%80%E4%B8%AD%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20EN%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-6366f1?style=flat-square" alt="UI Languages: Simplified Chinese, Traditional Chinese, English, Japanese" />
+  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=dev&style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-0f172a?style=flat-square" alt="License: GPL-3.0" /></a>
+</p>
+
+**简体中文** | [繁體中文](./README.zh-TW.md) | [English](./README.en.md) | [日本語](./README.ja.md) | [更新日志](./CHANGELOG.md)
 
 > [!NOTE]
 > **来源、非原创声明与致谢（IMMO-CHIRON · GPL-3.0）**
@@ -19,6 +26,7 @@
 - **Insights 活动热力图**：首页紧凑 14 天 / 84 天活动条、完整 52 周热力图面板（含每日请求/思考/估算费用浮窗）与会话列表悬停用量预览。
 - **Overview 会话遥测（`Overview → Telemetry`）**：点击输入框底栏上下文/速度透镜一键开关右侧 Overview 面板并展开紧凑的 `Telemetry` 面板（保持原生 320px 宽度），内含模型路由分工、上下文/缓存明细、压缩与速度趋势图，以及可点击展开/折叠的「轮次历史」与「请求历史」。
 - **Prism Lens（底栏遥测透镜）**：由模型路由（Step Model）、上下文与速度、额度、报错四类透镜组成；模型路由透镜实时展示当前活跃模型、思考强度档位（`Low` / `Medium` / `High` / `XHigh` / `auto`）、单步思考 token 以及 Orchestrator 的 `Plan` / `Execute` / `Direct` 路由占比。
+- **四语言本地化与三通道热更新**：完整支持 **简体中文 / 繁體中文 / English / 日本語**，可在 Insights 顶部「外观」浮窗内实时切换语言；内置 **正式版 (`stable`) / 预览版 (`preview`) / 开发版 (`dev`)** 三通道自动与一键热更新。
 
 ## 上下文与速度
 
