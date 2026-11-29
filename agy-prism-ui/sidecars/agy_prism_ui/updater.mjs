@@ -65,7 +65,8 @@ export function parseReleaseVersion(tag = '') {
 
 function preTagRank(preTag) {
   if (!preTag) return 100;
-  if (preTag === 'dev' || preTag.startsWith('dev-') || /(?:^|-)dev$/.test(preTag)) return 10;
+  if (preTag === 'dev' || preTag.startsWith('dev-')) return 10;
+  if (/(?:^|-)dev$/.test(preTag)) return 8;
   if (preTag.startsWith('rc')) return 40;
   if (preTag.startsWith('beta')) return 30;
   if (preTag.startsWith('pre')) return 25;
