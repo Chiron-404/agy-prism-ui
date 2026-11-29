@@ -1,0 +1,159 @@
+# Agy Prism UI (`agy-prism-ui`)
+
+<p align="left">
+  <a href="https://github.com/Chiron-404/agy-prism-ui/releases/latest"><img src="https://img.shields.io/github/v/release/Chiron-404/agy-prism-ui?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/UI%20Languages-%E7%AE%80%E4%B8%AD%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20EN%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-6366f1?style=flat-square" alt="UI Languages: Simplified Chinese, Traditional Chinese, English, Japanese" />
+  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=preview&style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-0f172a?style=flat-square" alt="License: GPL-3.0" /></a>
+</p>
+
+[简体中文](./README.md) | **繁體中文** | [English](./README.en.md) | [日本語](./README.ja.md) | [更新日誌](./CHANGELOG.md)
+
+> [!NOTE]
+> **來源、非原創聲明與致謝（IMMO-CHIRON · GPL-3.0）**
+> 本專案由 **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)) 借助 AI 輔助進行二次開發與改版，**核心功能與原始碼並非從零原創**：
+> - **核心程式碼底座**：直接基於 [@Lumidarin](https://github.com/Lumidarin) 的 **[agy-capsule](https://github.com/Lumidarin/agy-capsule)**（MIT License）修改擴展（含 SQLite/protobuf 遙測解析、CDP 底欄膠囊注入、配額與快取監控及安裝腳本）。
+> - **光學視覺靈感**：Optical UI 配色、煙燻玻璃切面、稜鏡邊框流光與水墨微動效參考自 [@RMvdesi](https://github.com/RMvdesi) 的 **[obsidian-prism](https://github.com/RMvdesi/obsidian-prism)**（GPL-3.0），於本專案中進行輕量化淨室重實作。
+> - **熱力圖靈感**：Insights 首頁活動條與 52 週 Token 活躍熱力圖互動參考自 [@rayeesoft](https://github.com/rayeesoft) 的 **[context-lens](https://github.com/rayeesoft/context-lens)**（MIT License），資料統計邏輯於本專案獨立實作。
+>
+> 本專案為獨立衍生修改版本，**非任何上述原專案的官方發行版，亦未獲得原作者背書**；衍生作品整體遵循 **[GNU GPL-3.0](./LICENSE)** 開源發布，完整上游版權聲明見 [NOTICE](./NOTICE) 與 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+
+為 Antigravity 桌面端提供 **Optical UI（白晝／午夜光學配色、通透玻璃質感、Gemini 稜鏡流光與串流漸現動效）**、**Insights（首頁近 14 天活動條、52 週熱力圖與工作階段用量統計）**、**Overview 工作階段遙測展開面板** 以及 **Prism Lens（輸入框底欄即時遙測透鏡）**（上下文佔用、模型路由分工、多模型配額、快取狀態與生成速度）。懸停透鏡即可檢視面板詳情，點擊上下文透鏡可一鍵展開右側 Overview Telemetry 面板。
+
+## 核心特性
+
+- **Optical UI**：淺色（`Frost` 白晝 / `Ivory` 晨光）與深色（`Noir` 午夜 / `Graphite` 暮色）光學配色、通透玻璃質感、Gemini 稜鏡流光、串流輸出漸現動效與長程式碼區塊摺疊／吸頂工具列。
+- **Insights 活動熱力圖**：首頁緊湊 14 天 / 84 天活動條、完整 52 週熱力圖面板（含每日請求／思考／估算費用浮窗）與工作階段清單懸停用量預覽。
+- **Overview 工作階段遙測（`Overview → Telemetry`）**：點擊輸入框底欄上下文／速度透鏡一鍵開關右側 Overview 面板並展開緊湊的 `Telemetry` 抽屜（維持原生 320px 寬度），內含模型路由分工、上下文／快取明細、壓縮與速度趨勢圖，以及可點擊展開／摺疊的「輪次歷史」與「請求歷史」。
+- **Prism Lens（底欄遙測透鏡）**：由模型路由（Step Model）、上下文與速度、額度、報錯四類透鏡組成；模型路由透鏡即時顯示目前活躍模型、思考強度檔位（`Low` / `Medium` / `High` / `XHigh` / `auto`）、單步思考 token 與 Orchestrator 的 `Plan` / `Execute` / `Direct` 路由佔比。
+- **四語本地化與三通道熱更新**：完整支援 **简体中文 / 繁體中文 / English / 日本語**，可在 Insights 頂部「外觀」浮窗內即時切換語言；內建 **正式版 (`stable`) / 預覽版 (`preview`) / 開發版 (`dev`)** 三通道自動與一鍵熱更新。
+
+## 上下文與速度
+
+顯示上下文佔用百分比、快取命中率與快取狀態（上限依目前工作階段與模型即時讀取）。
+
+- **快取過期提醒**：透鏡圖示距上一輪滿 3 分鐘變黃，滿 4 分鐘變紅提示 `Cache` 過期，面板中的 Cache 列同步變化。
+- **上下文過載提醒**：上下文超過 75% 時透鏡數字變黃，超過 90% 時變紅。
+- **生成速度與速度動效**：顯示最近一次已完成請求的速度（`tok/s`）；模型生成時呼吸圓點依速度變色（低於 10 tok/s 紅色，10 至低於 25 黃色，25 及以上綠色），結束後保留顏色 15 秒再變灰。
+- **上下文明細、最近請求與本輪統計**：將上下文拆分為首輪、讀取、思考、寫入四部分顯示數值與佔比，並顯示最近一次請求耗時（如 `4.5s–8.6s`）及本輪累計指標。
+
+## 額度
+
+顯示匹配模型池的 5 小時與每週剩餘額度及重置倒數，自動高光目前所選模型池並隱藏不存在的配額視窗。
+
+**Vertex AI（Google Cloud 按量計費）**：當未回傳方案額度且 Antigravity 確認帳號使用 Cloud 按量計費時，自動隱藏整個額度透鏡。
+
+## 報錯提示
+
+僅在請求失敗時自動彈出報錯透鏡，懸停或點擊可在面板檢視原始報錯與分類說明（額度耗盡、限流 429、斷線、驗證異常、服務繁忙、未知原因）。
+
+## 側欄統計
+
+在對話頂部 **… → Extensions → Agy Prism UI** 開啟側欄，可檢視完整的工作階段**統計**檢視。
+
+## 安裝
+
+1. 下載或拉取倉庫後，執行對應腳本：
+
+   | 操作 | Windows | macOS / Linux |
+   |---|---|---|
+   | 安裝 | `install.bat` | `sh install.sh` |
+   | 更新 | `update.bat`（先拉取新版程式碼） | `sh update.sh`（先拉取新版程式碼） |
+   | 解除安裝 | `uninstall.bat` | `sh uninstall.sh` |
+
+   安裝／更新會將外掛同步至 <code>~/.gemini/config/plugins/agy-prism-ui</code>（Windows 為 <code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code>）。解除安裝會刪除該外掛目錄。
+2. 在 Antigravity 的 **Plugins** 面板啟用 **Agy Prism UI**。
+3. 在對話頂部的 **… → Extensions → Agy Prism UI** 開啟側欄。
+
+更新後外掛會自動重啟並重新連線側欄，無需手動操作。
+
+### 啟用除錯連接埠（介面注入與 Prism Lens）
+
+**Optical UI、Insights 活動熱力圖、Overview Telemetry 面板與 Prism Lens（底欄透鏡）** 均透過 Antigravity 的本機除錯連接埠（CDP）注入介面。Antigravity 預設不開啟該連接埠；未開啟時僅「側欄統計」可用，且側欄頂部會提示未啟用。開啟方式：
+
+- **Windows 安裝引導**：執行 `install.bat` 或 `update.bat` 時，若偵測到 Antigravity 捷徑未帶參數，會提示是否自動新增，按 Enter 即可。
+- **Windows 一鍵腳本**：如需事後補設，可在倉庫目錄執行以下命令，為桌面、開始功能表與工作列的 Antigravity 捷徑新增 `--remote-debugging-port=0`（加 `-Undo` 可還原）：
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts\enable-cdp.ps1
+  ```
+- **手動設定**：在 Antigravity 捷徑「內容 → 目標」末尾追加 ` --remote-debugging-port=0`；macOS 可使用 `open -a Antigravity --args --remote-debugging-port=0` 啟動。
+
+> **安全說明**：該連接埠僅監聽本機迴環位址（`127.0.0.1`），不會暴露至區域網路或公網；開啟期間，本機其他程式亦可透過它除錯或控制 Antigravity 視窗。
+
+### 常見問題
+
+- **改完參數後介面仍未生效**：請**完全退出** Antigravity 再從已設定參數的捷徑啟動。以下方式不會攜帶捷徑參數，需重啟或重新執行一次 `enable-cdp.ps1`：無執行中視窗時透過 `antigravity://` 連結或檔案總管右鍵啟動；Antigravity 自動更新後自行重啟；安裝程式重建了捷徑。
+- **Windows 移動了 Antigravity 安裝目錄**：先從新位置開啟一次 Antigravity，再執行 `update.bat` 重新記錄啟動路徑（無需額外安裝 Node）；若外掛仍未啟動，完全退出 Antigravity 後重新開啟即可。
+
+## 資料口徑
+
+- **生成速度** = 總輸出 ÷（TTFT + 串流耗時），包含等待首 token 的時間。
+- **最近請求**只看最近一次模型請求，不是整輪；缺失的資料顯示 `—`。
+- **本輪統計**自你最近一則訊息開始累計，耗時包含排隊、等待與工具執行。
+- **快取過期提醒僅供參考**：快取狀態（3 分鐘變黃 / 4 分鐘過期）係依距上一輪對話的時間間隔本機估算，實際命中情況以伺服器為準。
+
+<details>
+<summary>詳細說明</summary>
+
+**最近請求**
+
+- 速度的分子是總輸出，等於回覆（含工具呼叫指令）加思考。計時不全或分母為零時，不計算速度。
+- TTFT 與串流耗時皆取自 Antigravity 的記錄，請求耗時為兩者之和，不含工具執行。TTFT 的計時起點與首 token 的判定邊界尚未確認，不能當作純 prefill 耗時。
+
+**本輪統計**
+
+- 自最近一則已傳送的使用者訊息開始，包含排隊時間；新訊息重新累計。
+- 耗時以首尾時間相減，包含等待與工具；執行中本機計時，結束後固定，取消且缺少明確時間則顯示未知。
+- 請求數包含已記錄的重試，不含純預檢與注入回覆，不保證涵蓋未記錄的後端呼叫。
+
+</details>
+
+## 開發測試
+
+在倉庫根目錄執行 Node 測試，無需安裝 Playwright：
+
+```sh
+node --test "test/*.test.mjs"
+```
+
+瀏覽器回歸為可選項目。安裝好 Playwright 與 Chromium 後，可單獨執行 `node test/browser-regressions.mjs`。面向開發者與 AI Agent 的架構規範及提示詞見 [AI_DEV_GUIDE.md](./AI_DEV_GUIDE.md)。
+
+## 二次開發、程式碼修改與分發授權
+
+### 本機修改與熱重載引導
+
+- **核心原始碼路徑**：主要邏輯皆位於 `agy-prism-ui/sidecars/agy_prism_ui/`（純 Node.js 24+ ESM、零第三方依賴）。修改程式碼後，先在倉庫根目錄執行 `node --test "test/*.test.mjs"` 確認測試全數通過，再執行 `.\install.bat`（macOS / Linux 執行 `./install.sh`）同步至本機外掛目錄，Sidecar 會在約 `2–3` 秒內自動觸發熱重載。
+- **關鍵注入約束**：`ui.mjs`、`optical_theme.mjs`、`overview_ui.mjs`、`heatmap_ui.mjs` 中的工廠函式會透過 `.toString()` 序列化並注入桌面端渲染層，內部禁止引用模組頂層變數或外部 import；改動渲染工廠時請同步遞增其 `version` 回傳值與對應的 `get*Script()` 版本守衛。完整開發紅線與可直接複製給 AI Coding Agent 的開發提示詞見 [AI_DEV_GUIDE.md](./AI_DEV_GUIDE.md)。
+- **輕量化擴充方式**：若您希望在不直接修改核心檔案的前提下擴充卡片、底欄膠囊或樣式，可在 Insights 頂欄「更新」浮窗中切換至 **`dev` 通道（`v2.x.x-dev`）**，透過預留的執行期擴充匯流排 `globalThis.__agyPrismExt` 與設定頁中的自訂 CSS／覆寫開關進行擴充。
+
+### 二次修改與二次分發授權（GNU GPL-3.0）
+
+- **明確授權**：本專案整體依據 **[GNU GPL-3.0](./LICENSE)** 條款開源授權。在遵守條款的前提下，您**無需額外徵詢作者許可**，即可自由複製、修改、Fork、用於個人或商業用途，以及打包發布或二次分發您的修改版本。
+- **二次分發須遵守以下條件**：
+  1. **同條款開源（Copyleft）**：任何包含或基於本專案程式碼的衍生版本、修改版或再分發安裝包，整體必須同樣以 **GNU GPL-3.0** 條款開源發布，並向接收方完整提供對應的可建置原始碼。
+  2. **完整保留版權與聲明**：不得刪除或竄改倉庫內的 [LICENSE](./LICENSE)、[NOTICE](./NOTICE) 與 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)，須完整保留上游原作者（含 `Lumidarin/agy-capsule` 的 MIT 版權聲明）以及 **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)) 的署名記錄。
+  3. **顯著說明改動並區分身分**：請在您的倉庫、文件或 Release 說明中明確標註對原專案所做的修改內容，且不得以本倉庫或任何上游原作者的官方名義進行宣傳、誤導或背書聲明；若作為獨立外掛公開發行，建議同步修改 `agy-prism-ui/plugin.json` 中的 `name` / `displayName` 以及 `updater.mjs` 中的預設更新倉庫 `DEFAULT_REPO`，避免與本專案的更新通道混用衝突。
+  4. **依現況提供（無擔保）**：本軟體依「現況（AS IS）」提供，不附帶任何明示或默示擔保；二次分發者須自行承擔其新增改動與發行包的維護及責任。
+
+## 貢獻
+
+歡迎提交 Issue 與 PR，詳見[貢獻指南](./CONTRIBUTING.md#中文)。
+
+## 聲明與致謝
+
+1. **非原創與衍生聲明（IMMO-CHIRON）**：本專案由 **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)) 借助 AI 輔助對上游開源專案進行二次開發與改版，並非獨立原創作品，亦非任何原專案的官方版本。
+2. **核心程式碼底座 — [@Lumidarin](https://github.com/Lumidarin) ([agy-capsule](https://github.com/Lumidarin/agy-capsule), MIT License)**：本專案的 Sidecar 伺服器架構、SQLite/protobuf 對話遙測讀取、CDP 底欄膠囊注入、配額／快取監測與安裝維護腳本皆直接基於 `agy-capsule` 修改擴展；依 MIT 條款，原版權聲明（`Copyright (c) 2026 Lumidarin`）與授權全文完整保留於 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。同時保留原專案對以下貢獻者的致謝：
+   - **參考 @z21100644 ([PR #1](https://github.com/Lumidarin/agy-capsule/pull/1))**：多語言、部分面板視覺、點擊固定、生成指標與速度動效、快取／配額提示與工程最佳化思路。
+   - **參考 @Krwaby123 ([PR #2](https://github.com/Lumidarin/agy-capsule/pull/2))**：網頁翻譯外掛下配額面板對齊與不翻譯屬性改進建議。
+3. **光學視覺靈感 — [@RMvdesi](https://github.com/RMvdesi) ([obsidian-prism](https://github.com/RMvdesi/obsidian-prism), GPL-3.0-only)**：Optical UI 的深淺配色、煙燻玻璃切面、Gemini 稜鏡微光動效與程式碼區塊工具列參考自 Obsidian Prism 視覺設計，於 [optical_theme.mjs](./agy-prism-ui/sidecars/agy_prism_ui/optical_theme.mjs) 中淨室獨立實作。
+4. **熱力圖靈感 — [@rayeesoft](https://github.com/rayeesoft) ([context-lens](https://github.com/rayeesoft/context-lens), MIT License)**：Insights 的 52 週活躍熱力圖與費用分解展示形態參考自 Context Lens，於 [heatmap.mjs](./agy-prism-ui/sidecars/agy_prism_ui/heatmap.mjs) 與 [heatmap_ui.mjs](./agy-prism-ui/sidecars/agy_prism_ui/heatmap_ui.mjs) 中獨立實作。
+5. **AI 協作致謝**：
+   - **Google Antigravity (Gemini)**：參與核心功能改版、Optical UI / Insights / Overview Telemetry 淨室實作、測試與倉庫工程化配置。
+   - **OpenAI Codex / ChatGPT**：參與獨立程式碼審查（Code Review），協助排查冗餘邏輯、競態隱患與邊界強韌性問題。
+
+## License
+
+[GNU GPL-3.0](./LICENSE) — `Copyright (C) 2026 IMMO-CHIRON`
+
+本專案整體遵循 **GNU General Public License v3.0 (GPL-3.0)** 開源發布，包含來自 `Lumidarin/agy-capsule` 的 MIT 授權基礎程式碼。上游版權聲明、致謝與完整條款文本詳見 [NOTICE](./NOTICE) 與 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。

@@ -7,11 +7,12 @@
 > - **Optical UI Design Inspiration**: Clean-room reimplemented after studying [@RMvdesi](https://github.com/RMvdesi)'s **[obsidian-prism](https://github.com/RMvdesi/obsidian-prism)** (`Copyright (C) 2026 RMvdesi`, GPL-3.0-only).
 > - **Insights Heatmap Inspiration**: Clean-room reimplemented inspired by [@rayeesoft](https://github.com/rayeesoft)'s **[context-lens](https://github.com/rayeesoft/context-lens)** (`Copyright (c) 2026 rayeesoft`, MIT License).
 
-Optical UI, Prism halo marquee, Insights activity dashboard, Overview Telemetry drawer, and **Prism Lens** real-time composer-footer telemetry for Antigravity Desktop.
+**4-Language UI (`简体中文` / `繁體中文` / `English` / `日本語`)** — Optical UI, Prism halo marquee, Insights activity dashboard, Overview Telemetry drawer, and **Prism Lens** real-time composer-footer telemetry for Antigravity Desktop.
 
 ## Highlights
 
 - **Optical UI**: Light (`Frost`, `Ivory`) and Dark (`Noir`, `Graphite`) optical palettes, frosted-glass surfaces, Gemini Prism pointer/typing/queued halo marquee, smooth stream fade-in, and sticky/foldable code blocks (`optical_theme.mjs`).
+- **4-Locale UI & Built-in Switcher**: Complete `zh-CN` / `zh-TW` / `en` / `ja` localization across all telemetry panels, Insights dashboard, and code-folding controls, with a live **`简中 / 繁中 / EN / 日本語`** language switcher inside Insights **Appearance** and a built-in **Stable / Preview / Dev** 3-channel hot updater.
 - **Insights**: Compact Home activity strip (`1×14` / `6×14` with blue default gradient), full 52-week dashboard (`Sun / Tue / Thu / Sat`), daily requests/thinking/cost popover, and per-conversation token & cost breakdown in sidebar hover previews.
 - **Overview Telemetry (`Overview → Telemetry`)**: Clicking the composer Context & Speed Lens toggles Antigravity's right-hand Overview panel and expands the compact `Telemetry` drawer (kept cleanly at native `320px` panel width), showing Step Model routing, context/cache breakdown, context & TPS trend charts, and click-to-expand **Turn History** and **Request History** drawers (`overview_ui.mjs`).
 - **Prism Lens (Composer Footer & Popovers)**:
