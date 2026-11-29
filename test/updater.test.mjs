@@ -85,6 +85,7 @@ test('parseReleaseVersion, classifyReleaseChannel, compareVersions, and selectRe
   assert.equal(compareVersions('v2.0.3', 'v2.0.3-beta.1'), 1);
   assert.equal(compareVersions('v2.0.3-beta.1', 'v2.0.3-dev'), 1);
   assert.equal(compareVersions('v2.1.0-pre', 'v2.1.0-pre-dev'), 1);
+  assert.equal(compareVersions('v2.1.0-dev', 'v2.1.0-pre-dev'), 1);
   assert.equal(compareVersions('v2.0.3-dev.2', 'v2.0.3-dev.1'), 1);
 
   const releases = [
@@ -103,6 +104,13 @@ test('parseReleaseVersion, classifyReleaseChannel, compareVersions, and selectRe
   assert.equal(selectReleaseForChannel(releases, 'stable').tag, 'v2.0.3');
   assert.equal(selectReleaseForChannel(releases, 'preview').tag, 'v2.1.0-pre');
   assert.equal(selectReleaseForChannel(releases, 'dev').tag, 'v2.1.0-pre-dev');
+  assert.equal(
+    selectReleaseForChannel([
+      ...releases,
+      { tag_name: 'v2.1.0-dev', prerelease: true, draft: false, assets: [{ name: 'f.zip', browser_download_url: 'https://github.com/x/f.zip', digest: 'sha256:' + 'f'.repeat(64) }] },
+    ], 'dev').tag,
+    'v2.1.0-dev',
+  );
 });
 
 test('schedule slots trigger at 09:00 and 19:00 and catch up missed slots on startup', async () => {
