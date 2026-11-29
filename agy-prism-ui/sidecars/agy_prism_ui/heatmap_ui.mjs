@@ -616,7 +616,7 @@ export function createHeatmapRenderer() {
   function buildUpdatePanelHtml({ updateStatus, prefs, updOpen, hasUpdateControl, lang = 'zh-CN' }) {
     if (!hasUpdateControl) return '';
     const upd = updateStatus || {};
-    const curVer = String(upd.currentVersion || '2.1.0-pre').replace(/^v/i, '');
+    const curVer = String(upd.currentVersion || '2.1.0-dev').replace(/^v/i, '');
     const channel = ['stable', 'preview', 'dev'].includes(prefs?.updateChannel || upd.channel) ? (prefs?.updateChannel || upd.channel) : 'stable';
     const autoCheck = prefs?.autoCheckUpdates !== undefined ? prefs.autoCheckUpdates !== false : upd.autoCheckUpdates !== false;
     const latest = upd.latest || null;
@@ -2732,7 +2732,7 @@ ${getDayPopCss(accent, dark)}
   } catch {}
 
   return {
-    version: 30,
+    version: 31,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2752,4 +2752,4 @@ ${getDayPopCss(accent, dark)}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 30) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 31) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;

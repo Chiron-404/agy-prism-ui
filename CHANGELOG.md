@@ -6,6 +6,20 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.0-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.0-dev) — 2026-11-29 (Dev Channel)
+
+### 中文
+
+- **同步 `v2.1.0` 正式版全模块四语言 UI + 四语文档与 `dev` 扩展能力**：完整包含 `zh-CN` / `zh-TW` / `en` / `ja` 四语界面、Insights「外观」浮窗实时切语、简/繁/英/日四套 README 文档，并保留 `Extensions` 侧栏「设置」页、`globalThis.__agyPrismExt` 运行时扩展总线、`dev_config.mjs` 自定义配置/CSS 注入及 AI 开发 Prompt 一键复制能力。
+- **修复 `dev` 通道版本优先级判断**：在 `updater.mjs` 中将 `-dev` 正式开发版优先级置于 `-pre-dev` 之上，确保 `dev` 通道优先匹配并升级至 `v2.1.0-dev`。
+
+### English
+
+- **Syncs `v2.1.0` Stable 4-Locale UI & 4-Language Docs + `dev` Extension Platform**: Combines the full `zh-CN` / `zh-TW` / `en` / `ja` localization, live Insights language switcher, and 4-language READMEs with the `dev` channel's `Extensions` Settings tab, `globalThis.__agyPrismExt` extension bus, `dev_config.mjs` customization/CSS overrides, and copy-ready AI dev prompt.
+- **Fixes Dev Channel Version Ranking**: Updated `updater.mjs` `preTagRank` so `-dev` outranks `-pre-dev`, ensuring the `dev` channel resolves cleanly to `v2.1.0-dev`.
+
+---
+
 ## v2.1.0-pre-dev (Dev Channel) — 2026-11-28
 
 ### 中文
