@@ -1,6 +1,13 @@
 # Agy Prism UI (`agy-prism-ui`)
 
-[中文](./README.md) | **English** | [Changelog](./CHANGELOG.md)
+<p align="left">
+  <a href="https://github.com/Chiron-404/agy-prism-ui/releases/latest"><img src="https://img.shields.io/github/v/release/Chiron-404/agy-prism-ui?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/UI%20Languages-%E7%AE%80%E4%B8%AD%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20EN%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-6366f1?style=flat-square" alt="UI Languages: Simplified Chinese, Traditional Chinese, English, Japanese" />
+  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-0f172a?style=flat-square" alt="License: GPL-3.0" /></a>
+</p>
+
+[简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | **English** | [日本語](./README.ja.md) | [Changelog](./CHANGELOG.md)
 
 > [!NOTE]
 > **Provenance, Non-Originality & Credits (IMMO-CHIRON · GPL-3.0)**
