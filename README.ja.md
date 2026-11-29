@@ -1,13 +1,20 @@
-# Agy Prism UI (`agy-prism-ui`)
+# Agy Prism UI (`agy-prism-ui` · Dev)
 
 <p align="left">
+  <a href="https://github.com/Chiron-404/agy-prism-ui/releases"><img src="https://img.shields.io/badge/Channel-Dev-7c3aed?style=flat-square" alt="Channel: Dev" /></a>
   <a href="https://github.com/Chiron-404/agy-prism-ui/releases/latest"><img src="https://img.shields.io/github/v/release/Chiron-404/agy-prism-ui?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/UI%20Languages-%E7%AE%80%E4%B8%AD%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20EN%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-6366f1?style=flat-square" alt="UI Languages: Simplified Chinese, Traditional Chinese, English, Japanese" />
-  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=dev&style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml?query=branch%3Adev"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=dev&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-0f172a?style=flat-square" alt="License: GPL-3.0" /></a>
 </p>
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en.md) | **日本語** | [更新履歴](./CHANGELOG.md)
+
+> [!TIP]
+> **現在のブランチ：開発版チャンネル（`dev` · `v2.x.x-dev`）**
+> 本ブランチは安定版の全機能（4 言語 UI ＆ 3 チャンネルホットアップデーター含む）に加え、**サイドバー「設定」タブ**、**ランタイム拡張バス**、および **高度なカスタマイズ API** を解放しています（既定の更新チャンネル：`dev`）。
+> - 安定版へ戻る：**[`main`（安定版 `stable`）](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
+> - プレビュー版へ：**[`preview`（プレビュー版 `preview`）](https://github.com/Chiron-404/agy-prism-ui/tree/preview)**
 
 > [!NOTE]
 > **由来・非オリジナル声明およびクレジット（IMMO-CHIRON · GPL-3.0）**
@@ -19,6 +26,15 @@
 > 本プロジェクトは非公式のコミュニティ派生物であり、**各原作者による公式版・公認版ではありません**。全体として **[GNU GPL-3.0](./LICENSE)** のもとで公開され、元の著作権表示は [NOTICE](./NOTICE) および [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) に保持されています。
 
 Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレット、半透明ガラス表現、Gemini プリズムハロー、ストリーミングフェードイン）、**Insights**（ホーム 14 日／84 日アクティビティバー、52 週ダッシュボード、会話別トークン統計）、**Overview Telemetry** ドロワー、および **Prism Lens**（コンポーザーフッターのリアルタイムテレメトリレンズ：コンテキスト使用率、モデルルーティング内訳、クォータ、キャッシュ状態、生成速度）を提供します。レンズにホバーすると詳細ポップオーバーが表示され、コンテキストレンズをクリックすると右側の Overview Telemetry パネルを展開できます。
+
+## Dev チャンネル限定機能
+
+`main` 安定版の全機能に加え、`dev` ブランチでは二次開発・高度なカスタマイズ用の機能を利用できます：
+
+- **Extensions サイドバー「設定」タブ**：`… → Extensions → Agy Prism UI` に「統計／設定」切り替えタブを復活させ、4 言語選択、光学テーマ、コンテキスト列順序、3 チャンネル更新操作、Dev 設定を一元管理します。
+- **ランタイム拡張バス（`globalThis.__agyPrismExt` · v1）**：コアコードを改変せずに UI 要素やフックを登録し `dispose()` でクリーンアップ可能（`registerLens`、`registerOverviewSection`、`registerHeatmapTheme`、`registerStyle`、`onSnapshot`、`onHeatmap`、`unregister`、`list`）。
+- **高度なカスタマイズ（`dev_config.mjs`）**：カスタム `custom.css` のホット注入（上限 64 KB）、`overviewWidthPx`（`320–520px`）、`uiFontScale`（`0.85–1.25`）および拡張機能の有効化トグルに対応。
+- **AI 開発プロンプト ワンクリックコピー**：設定画面の「AI 開発プロンプトをコピー」ボタンから、現在の導入パス・拡張 API 仕様・ホットリロード手順付きプロンプトを即座に取得できます。
 
 ## 主な機能
 

@@ -1,13 +1,20 @@
-# Agy Prism UI (`agy-prism-ui`)
+# Agy Prism UI (`agy-prism-ui` · Dev)
 
 <p align="left">
+  <a href="https://github.com/Chiron-404/agy-prism-ui/releases"><img src="https://img.shields.io/badge/Channel-Dev-7c3aed?style=flat-square" alt="Channel: Dev" /></a>
   <a href="https://github.com/Chiron-404/agy-prism-ui/releases/latest"><img src="https://img.shields.io/github/v/release/Chiron-404/agy-prism-ui?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/UI%20Languages-%E7%AE%80%E4%B8%AD%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20EN%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-6366f1?style=flat-square" alt="UI Languages: Simplified Chinese, Traditional Chinese, English, Japanese" />
-  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=dev&style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml?query=branch%3Adev"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=dev&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-0f172a?style=flat-square" alt="License: GPL-3.0" /></a>
 </p>
 
 [简体中文](./README.md) | **繁體中文** | [English](./README.en.md) | [日本語](./README.ja.md) | [更新日誌](./CHANGELOG.md)
+
+> [!TIP]
+> **目前所在分支：開發版通道（`dev` · `v2.x.x-dev`）**
+> 本分支在正式版全部功能（含四語 UI 與三通道熱更新）基礎上，額外開放 **側欄「設定」頁**、**執行期擴充匯流排** 與 **高度自訂介面**（預設更新通道為 `dev`）。
+> - 返回穩定發行版：**[`main`（正式版 `stable`）](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
+> - 切換至預覽測試版：**[`preview`（預覽版 `preview`）](https://github.com/Chiron-404/agy-prism-ui/tree/preview)**
 
 > [!NOTE]
 > **來源、非原創聲明與致謝（IMMO-CHIRON · GPL-3.0）**
@@ -19,6 +26,15 @@
 > 本專案為獨立衍生修改版本，**非任何上述原專案的官方發行版，亦未獲得原作者背書**；衍生作品整體遵循 **[GNU GPL-3.0](./LICENSE)** 開源發布，完整上游版權聲明見 [NOTICE](./NOTICE) 與 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
 為 Antigravity 桌面端提供 **Optical UI（白晝／午夜光學配色、通透玻璃質感、Gemini 稜鏡流光與串流漸現動效）**、**Insights（首頁近 14 天活動條、52 週熱力圖與工作階段用量統計）**、**Overview 工作階段遙測展開面板** 以及 **Prism Lens（輸入框底欄即時遙測透鏡）**（上下文佔用、模型路由分工、多模型配額、快取狀態與生成速度）。懸停透鏡即可檢視面板詳情，點擊上下文透鏡可一鍵展開右側 Overview Telemetry 面板。
+
+## Dev 通道專屬能力
+
+除包含 `main` 正式版的全部功能外，`dev` 分支額外提供面向進階自訂與二次開發的專屬能力：
+
+- **Extensions 側欄「設定」頁**：於對話頂部 `… → Extensions → Agy Prism UI` 恢復「統計 / 設定」雙頁切換，一站式調整四語言、光學配色、上下文欄排序、三通道更新檢查與 Dev 自訂參數。
+- **執行期擴充匯流排（`globalThis.__agyPrismExt` · v1）**：無須改動核心原始碼即可註冊元件並支援 `dispose()` 自動清理，提供 `registerLens`、`registerOverviewSection`、`registerHeatmapTheme`、`registerStyle`、`onSnapshot`、`onHeatmap`、`unregister`、`list`。
+- **高度自訂設定（`dev_config.mjs`）**：支援載入自訂 `custom.css`（熱注入，上限 64 KB）、調整 `overviewWidthPx`（`320–520px`）與 `uiFontScale`（`0.85–1.25`），以及使用者擴充開關。
+- **一鍵複製 AI 開發 Prompt**：設定頁內建「複製 AI 開發 Prompt」按鈕，自動附帶目前外掛路徑、擴充介面與熱重載說明，方便其他 AI Agent 直接接手二次開發。
 
 ## 核心特性
 

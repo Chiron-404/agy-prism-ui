@@ -1,13 +1,20 @@
-# Agy Prism UI (`agy-prism-ui`)
+# Agy Prism UI (`agy-prism-ui` · Dev)
 
 <p align="left">
+  <a href="https://github.com/Chiron-404/agy-prism-ui/releases"><img src="https://img.shields.io/badge/Channel-Dev-7c3aed?style=flat-square" alt="Channel: Dev" /></a>
   <a href="https://github.com/Chiron-404/agy-prism-ui/releases/latest"><img src="https://img.shields.io/github/v/release/Chiron-404/agy-prism-ui?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/UI%20Languages-%E7%AE%80%E4%B8%AD%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20EN%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-6366f1?style=flat-square" alt="UI Languages: Simplified Chinese, Traditional Chinese, English, Japanese" />
-  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=dev&style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml?query=branch%3Adev"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=dev&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-0f172a?style=flat-square" alt="License: GPL-3.0" /></a>
 </p>
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | **English** | [日本語](./README.ja.md) | [Changelog](./CHANGELOG.md)
+
+> [!TIP]
+> **Branch Notice: Dev & Customization Channel (`dev` · `v2.x.x-dev`)**
+> Built on top of Stable (including 4-locale UI and the 3-channel updater), this branch adds the **Extensions Settings tab**, a **runtime extension bus**, and **deep customization controls** (default updater channel: `dev`).
+> - Return to stable releases: **[`main` (Stable)](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
+> - Switch to preview candidates: **[`preview` (Preview)](https://github.com/Chiron-404/agy-prism-ui/tree/preview)**
 
 > [!NOTE]
 > **Provenance, Non-Originality & Credits (IMMO-CHIRON · GPL-3.0)**
@@ -19,6 +26,15 @@
 > This is an unofficial community derivative and is **not affiliated with or endorsed by any upstream author**. It is redistributed as a whole under **[GNU GPL-3.0](./LICENSE)**, preserving all upstream notices in [NOTICE](./NOTICE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 **Optical UI** (`Frost` / `Ivory` / `Noir` / `Graphite` palettes, frosted-glass surfaces, Gemini Prism halo marquee, and smooth stream fade-in), **Insights** (compact Home activity strip + 52-week dashboard & per-conversation token stats), **Overview Telemetry** panel, and **Prism Lens** (real-time context usage, model routing breakdown, multi-model quotas, cache status, and generation speed in the Antigravity composer footer). Hover any Lens to see its panel; click the Context Lens to expand Overview Telemetry.
+
+## Dev Channel Exclusives
+
+In addition to everything in `main`, the `dev` branch exposes developer extensibility and deep customization features:
+
+- **Restored Extensions Settings Tab**: Brings back the **Stats / Settings** view switcher in `… → Extensions → Agy Prism UI` with unified 4-locale selection, optical theme controls, context column ordering, 3-channel updater controls, and Dev preferences.
+- **Runtime Extension Bus (`globalThis.__agyPrismExt` · v1)**: Register extensions cleanly with automatic `dispose()` lifecycle management via `registerLens`, `registerOverviewSection`, `registerHeatmapTheme`, `registerStyle`, `onSnapshot`, `onHeatmap`, `unregister`, and `list`.
+- **Deep Customization (`dev_config.mjs`)**: Supports hot-injected `custom.css` overrides (up to 64 KB), `overviewWidthPx` (`320–520px`), `uiFontScale` (`0.85–1.25`), and extension toggles.
+- **Copy-Ready AI Dev Prompt**: Includes a one-click **Copy AI Dev Prompt** button inside the Settings pane carrying your live install path, extension APIs, and hot-reload workflow so any AI coding agent can extend the plugin safely.
 
 ## Highlights
 
