@@ -19,6 +19,7 @@
 - **Insights Dashboard**: Compact Home 14-day / 84-day activity strip, full 52-week heatmap dashboard (with daily requests, thinking, and estimated cost popover), and sidebar conversation token hover previews.
 - **Overview Telemetry (`Overview → Telemetry`)**: Click the composer footer Context & Speed Lens to toggle Antigravity's right-hand Overview panel and expand the compact `Telemetry` drawer (kept at native `320px` width) with Step Model routing, context/cache breakdown, compaction and speed charts, and click-to-expand **Turn History** and **Request History**.
 - **Prism Lens (Footer Telemetry Lenses)**: Includes Step Model, Context & Speed, Quota, and Error Lenses; the Step Model Lens displays the live active model, thinking effort tier (`Low` / `Medium` / `High` / `XHigh` / `auto`), step thinking tokens, and Orchestrator `Plan` / `Execute` / `Direct` routing breakdown.
+- **4-Locale UI & 3-Channel Hot Updater**: Full **Simplified Chinese / Traditional Chinese / English / Japanese** support with an instant language switcher inside Insights **Appearance**, alongside the built-in **Stable / Preview / Dev** 3-channel auto and one-click hot updater.
 
 ## Context & Speed
 
