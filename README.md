@@ -31,7 +31,7 @@
 
 除包含 `main` 正式版的全部功能外，`dev` 分支额外提供面向高阶定制与二次开发的专属能力：
 
-- **Extensions 侧栏「设置」页**：在对话顶部 `… → Extensions → Agy Prism UI` 恢复「统计 / 设置」双页切换，一站式调整四语言、光学配色、上下文列顺序、三通道更新检查与 Dev 自定义参数。
+- **Plugins 侧栏「设置」页**：在对话顶部 `… → Plugins → Agy Prism UI` 恢复「统计 / 设置」双页切换，一站式调整四语言、光学配色、上下文列顺序、三通道更新检查与 Dev 自定义参数。
 - **运行时扩展总线（`globalThis.__agyPrismExt` · v1）**：无需改动核心源码即可注册组件并支持 `dispose()` 自动清理，提供 `registerLens`、`registerOverviewSection`、`registerHeatmapTheme`、`registerStyle`、`onSnapshot`、`onHeatmap`、`unregister`、`list`。
 - **高可自定义配置（`dev_config.mjs`）**：支持加载自定义 `custom.css`（热注入，上限 64 KB）、调整 `overviewWidthPx`（`320–520px`）与 `uiFontScale`（`0.85–1.25`），以及用户扩展开关。
 - **一键复制 AI 开发 Prompt**：设置页内置「复制 AI 开发 Prompt」按钮，自动附带当前插件路径、扩展接口与热重载说明，方便其他 AI Agent 直接接手二次开发。
@@ -65,7 +65,7 @@
 
 ## 侧栏统计
 
-在对话顶部 **… → Extensions → Agy Prism UI** 打开侧栏，可查看完整的会话**统计**视图。
+在对话顶部 **… → Plugins → Agy Prism UI** 打开侧栏，可查看完整的会话**统计**视图。
 
 ## 安装
 
@@ -79,7 +79,7 @@
 
    安装／更新会将插件同步到 <code>~/.gemini/config/plugins/agy-prism-ui</code>（Windows 为 <code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code>）。卸载会删除插件目录。
 2. 在 Antigravity 的 **Plugins** 面板启用 **Agy Prism UI**。
-3. 在对话顶部的 **… → Extensions → Agy Prism UI** 打开侧栏。
+3. 在对话顶部的 **… → Plugins → Agy Prism UI** 打开侧栏。
 
 更新后插件会自动重启并重连侧栏，无需手动操作。
 

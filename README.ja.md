@@ -31,7 +31,7 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 
 `main` 安定版の全機能に加え、`dev` ブランチでは二次開発・高度なカスタマイズ用の機能を利用できます：
 
-- **Extensions サイドバー「設定」タブ**：`… → Extensions → Agy Prism UI` に「統計／設定」切り替えタブを復活させ、4 言語選択、光学テーマ、コンテキスト列順序、3 チャンネル更新操作、Dev 設定を一元管理します。
+- **Plugins サイドバー「設定」タブ**：`… → Plugins → Agy Prism UI` に「統計／設定」切り替えタブを復活させ、4 言語選択、光学テーマ、コンテキスト列順序、3 チャンネル更新操作、Dev 設定を一元管理します。
 - **ランタイム拡張バス（`globalThis.__agyPrismExt` · v1）**：コアコードを改変せずに UI 要素やフックを登録し `dispose()` でクリーンアップ可能（`registerLens`、`registerOverviewSection`、`registerHeatmapTheme`、`registerStyle`、`onSnapshot`、`onHeatmap`、`unregister`、`list`）。
 - **高度なカスタマイズ（`dev_config.mjs`）**：カスタム `custom.css` のホット注入（上限 64 KB）、`overviewWidthPx`（`320–520px`）、`uiFontScale`（`0.85–1.25`）および拡張機能の有効化トグルに対応。
 - **AI 開発プロンプト ワンクリックコピー**：設定画面の「AI 開発プロンプトをコピー」ボタンから、現在の導入パス・拡張 API 仕様・ホットリロード手順付きプロンプトを即座に取得できます。
@@ -65,7 +65,7 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 
 ## サイドバー統計
 
-会話ヘッダーの **… → Extensions → Agy Prism UI** から開くサイドバーで、会話全体の**統計**ビューを確認できます。
+会話ヘッダーの **… → Plugins → Agy Prism UI** から開くサイドバーで、会話全体の**統計**ビューを確認できます。
 
 ## インストール方法
 
@@ -79,7 +79,7 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 
    インストール・更新時はプラグインが <code>~/.gemini/config/plugins/agy-prism-ui</code>（Windows では <code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code>）に同期されます。
 2. Antigravity の **Plugins** パネルで **Agy Prism UI** を有効化します。
-3. 会話ヘッダーの **… → Extensions → Agy Prism UI** を開きます。
+3. 会話ヘッダーの **… → Plugins → Agy Prism UI** を開きます。
 
 更新後はプラグイン側が自動で再起動し、サイドバーへ再接続します。
 

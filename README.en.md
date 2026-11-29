@@ -12,7 +12,7 @@
 
 > [!TIP]
 > **Branch Notice: Dev & Customization Channel (`dev` · `v2.x.x-dev`)**
-> Built on top of Stable (including 4-locale UI and the 3-channel updater), this branch adds the **Extensions Settings tab**, a **runtime extension bus**, and **deep customization controls** (default updater channel: `dev`).
+> Built on top of Stable (including 4-locale UI and the 3-channel updater), this branch adds the **Plugins Settings tab**, a **runtime extension bus**, and **deep customization controls** (default updater channel: `dev`).
 > - Return to stable releases: **[`main` (Stable)](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
 > - Switch to preview candidates: **[`preview` (Preview)](https://github.com/Chiron-404/agy-prism-ui/tree/preview)**
 
@@ -31,7 +31,7 @@
 
 In addition to everything in `main`, the `dev` branch exposes developer extensibility and deep customization features:
 
-- **Restored Extensions Settings Tab**: Brings back the **Stats / Settings** view switcher in `… → Extensions → Agy Prism UI` with unified 4-locale selection, optical theme controls, context column ordering, 3-channel updater controls, and Dev preferences.
+- **Restored Plugins Settings Tab**: Brings back the **Stats / Settings** view switcher in `… → Plugins → Agy Prism UI` with unified 4-locale selection, optical theme controls, context column ordering, 3-channel updater controls, and Dev preferences.
 - **Runtime Extension Bus (`globalThis.__agyPrismExt` · v1)**: Register extensions cleanly with automatic `dispose()` lifecycle management via `registerLens`, `registerOverviewSection`, `registerHeatmapTheme`, `registerStyle`, `onSnapshot`, `onHeatmap`, `unregister`, and `list`.
 - **Deep Customization (`dev_config.mjs`)**: Supports hot-injected `custom.css` overrides (up to 64 KB), `overviewWidthPx` (`320–520px`), `uiFontScale` (`0.85–1.25`), and extension toggles.
 - **Copy-Ready AI Dev Prompt**: Includes a one-click **Copy AI Dev Prompt** button inside the Settings pane carrying your live install path, extension APIs, and hot-reload workflow so any AI coding agent can extend the plugin safely.
@@ -65,7 +65,7 @@ An Error Lens appears automatically only when a request fails; hover or click it
 
 ## Sidebar Statistics
 
-Open **… → Extensions → Agy Prism UI** from the conversation header to view the full **Statistics** pane.
+Open **… → Plugins → Agy Prism UI** from the conversation header to view the full **Statistics** pane.
 
 ## Installation
 
@@ -79,7 +79,7 @@ Open **… → Extensions → Agy Prism UI** from the conversation header to vie
 
    Install and update sync the plugin to <code>~/.gemini/config/plugins/agy-prism-ui</code> (<code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code> on Windows). Uninstall removes the plugin directory.
 2. Enable **Agy Prism UI** in Antigravity's **Plugins** panel.
-3. Open **… → Extensions → Agy Prism UI** from the conversation header.
+3. Open **… → Plugins → Agy Prism UI** from the conversation header.
 
 After an update, the plugin restarts itself and reconnects the sidebar automatically.
 

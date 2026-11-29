@@ -31,7 +31,7 @@
 
 除包含 `main` 正式版的全部功能外，`dev` 分支額外提供面向進階自訂與二次開發的專屬能力：
 
-- **Extensions 側欄「設定」頁**：於對話頂部 `… → Extensions → Agy Prism UI` 恢復「統計 / 設定」雙頁切換，一站式調整四語言、光學配色、上下文欄排序、三通道更新檢查與 Dev 自訂參數。
+- **Plugins 側欄「設定」頁**：於對話頂部 `… → Plugins → Agy Prism UI` 恢復「統計 / 設定」雙頁切換，一站式調整四語言、光學配色、上下文欄排序、三通道更新檢查與 Dev 自訂參數。
 - **執行期擴充匯流排（`globalThis.__agyPrismExt` · v1）**：無須改動核心原始碼即可註冊元件並支援 `dispose()` 自動清理，提供 `registerLens`、`registerOverviewSection`、`registerHeatmapTheme`、`registerStyle`、`onSnapshot`、`onHeatmap`、`unregister`、`list`。
 - **高度自訂設定（`dev_config.mjs`）**：支援載入自訂 `custom.css`（熱注入，上限 64 KB）、調整 `overviewWidthPx`（`320–520px`）與 `uiFontScale`（`0.85–1.25`），以及使用者擴充開關。
 - **一鍵複製 AI 開發 Prompt**：設定頁內建「複製 AI 開發 Prompt」按鈕，自動附帶目前外掛路徑、擴充介面與熱重載說明，方便其他 AI Agent 直接接手二次開發。
@@ -65,7 +65,7 @@
 
 ## 側欄統計
 
-在對話頂部 **… → Extensions → Agy Prism UI** 開啟側欄，可檢視完整的工作階段**統計**檢視。
+在對話頂部 **… → Plugins → Agy Prism UI** 開啟側欄，可檢視完整的工作階段**統計**檢視。
 
 ## 安裝
 
@@ -79,7 +79,7 @@
 
    安裝／更新會將外掛同步至 <code>~/.gemini/config/plugins/agy-prism-ui</code>（Windows 為 <code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code>）。解除安裝會刪除該外掛目錄。
 2. 在 Antigravity 的 **Plugins** 面板啟用 **Agy Prism UI**。
-3. 在對話頂部的 **… → Extensions → Agy Prism UI** 開啟側欄。
+3. 在對話頂部的 **… → Plugins → Agy Prism UI** 開啟側欄。
 
 更新後外掛會自動重啟並重新連線側欄，無需手動操作。
 
