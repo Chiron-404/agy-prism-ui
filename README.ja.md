@@ -18,13 +18,7 @@
 > - 導入済み環境では Antigravity の **Insights → 更新** ポップオーバーから 3 チャンネルをワンクリックで切り替えられます。
 
 > [!NOTE]
-> **由来・非オリジナル声明およびクレジット（IMMO-CHIRON · GPL-3.0）**
-> 本リポジトリは **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)) が AI 支援のもと二次開発・メンテナンスを行う派生物であり、**ゼロから作成されたオリジナル作品ではありません**：
-> - **主要アップストリームコードベース**: [@Lumidarin](https://github.com/Lumidarin) 氏の **[agy-capsule](https://github.com/Lumidarin/agy-capsule)**（MIT License）をベースに拡張・改変（SQLite/protobuf テレメトリ解析、CDP フッターカプセル注入、クォータ／キャッシュ監視、インストールスクリプトを含む）。
-> - **Optical UI デザイン着想**: ライト／ダーク光学パレット、スモークガラス質感、Gemini プリズムハローおよびフェードモーションは [@RMvdesi](https://github.com/RMvdesi) 氏の **[obsidian-prism](https://github.com/RMvdesi/obsidian-prism)**（GPL-3.0）を参考にクリーンルーム再実装しました。
-> - **Insights ヒートマップ着想**: ホームのアクティビティバーと 52 週トークンヒートマップの表現は [@rayeesoft](https://github.com/rayeesoft) 氏の **[context-lens](https://github.com/rayeesoft/context-lens)**（MIT License）に着想を得て独立実装しました。
->
-> 本プロジェクトは非公式のコミュニティ派生物であり、**各原作者による公式版・公認版ではありません**。全体として **[GNU GPL-3.0](./LICENSE)** のもとで公開され、元の著作権表示は [NOTICE](./NOTICE) および [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) に保持されています。
+> **由来と声明（IMMO-CHIRON · GPL-3.0）**：本リポジトリは **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)) が AI 支援のもと二次開発を行う派生物であり、ゼロからのオリジナル作品・各原作者の公式版ではありません。基盤コードは [agy-capsule](https://github.com/Lumidarin/agy-capsule)（MIT）に基づき、UI・ヒートマップ着想は [obsidian-prism](https://github.com/RMvdesi/obsidian-prism)（GPL-3.0）と [context-lens](https://github.com/rayeesoft/context-lens)（MIT）を参考にしています。全体として **[GNU GPL-3.0](./LICENSE)** で公開し、詳細は末尾の [クレジットおよびサードパーティ表記](#クレジットおよびサードパーティ表記)、[NOTICE](./NOTICE)、[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) をご参照ください。
 
 Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレット、半透明ガラス表現、Gemini プリズムハロー、ストリーミングフェードイン）、**Insights**（ホーム 14 日／84 日アクティビティバー、52 週ダッシュボード、会話別トークン統計）、**Overview Telemetry** ドロワー、および **Prism Lens**（コンポーザーフッターのリアルタイムテレメトリレンズ：コンテキスト使用率、モデルルーティング内訳、クォータ、キャッシュ状態、生成速度）を提供します。レンズにホバーすると詳細ポップオーバーが表示され、コンテキストレンズをクリックすると右側の Overview Telemetry パネルを展開できます。
 
@@ -35,6 +29,20 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 - **Overview Telemetry（`Overview → Telemetry`）**：フッターのコンテキスト／速度レンズをクリックすると右側の Overview パネルを切り替えて `Telemetry` ドロワー（ネイティブ `320px` 幅を維持）を展開し、ステップ別モデルルーティング、コンテキスト／キャッシュ内訳、圧縮・TPS 推移グラフ、展開可能な **ターン履歴／リクエスト履歴** を確認できます。
 - **Prism Lens（フッターリアルタイムレンズ）**：ステップモデル（Active モデル、思考強度 `Low` / `Medium` / `High` / `XHigh` / `auto`、Orchestrator `Plan` / `Execute` / `Direct` 内訳）、コンテキスト＆速度、クォータ、エラー分類の 4 種レンズで構成され、狭い幅でも見切れを防ぐ 4 段階フォールバックを備えています。
 - **4 言語 UI ＆ 3 チャンネルホットアップデーター**：**简体中文 / 繁體中文 / English / 日本語** に完全対応し、Insights 上部の「外観」ポップオーバーからリアルタイムで言語を切り替えられます。さらに **安定版 (`stable`) / プレビュー版 (`preview`) / 開発版 (`dev`)** の 3 チャンネル自動・ワンクリック更新を内蔵しています。
+
+## 外観・多言語・ホットアップデート
+
+- **外観と言語の切り替え入口**：Insights 上部バー右側の **「外観」** をクリックすると、再起動なしでリアルタイムに見た目を変更できます：
+  - **言語（`言語`）**：`简中` / `繁中` / `EN` / `日本語` を即時切り替えでき、Prism Lens・Overview Telemetry・Insights ダッシュボード・ホームアクティビティバー・コード折畳ボタンへ同時反映されます。
+  - **光学パレット**：ライト配色（`Frost` / `Ivory` / `ネイティブ`）とダーク配色（`Noir` / `Graphite` / `ネイティブ`）を個別に選択可能です。
+  - **視覚・モーションスイッチ**：`プリズム枠光`、`すりガラス`、`フェード効果`、`コード折畳` を個別にオン／オフでき、`既定に戻す` でワンクリック初期化できます。
+- **3 チャンネル内蔵ホットアップデーター**：Insights 上部バーの **「アップデート」** をクリックすると、リリースチャンネルの切り替え、**毎日 `09:00` / `19:00` の自動確認** のオン／オフ、ワンクリックのその場ホットアップデートが行えます（SHA-256 署名検証、`ETag` `304` キャッシュ、レート制限のない `releases.atom` フォールバック対応）。
+
+| チャンネル | ブランチ / タグ | 対象ユーザーと特徴 |
+|---|---|---|
+| `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **既定・推奨**：日常利用向けの検証済み安定版（シンプルな UI 構成）。 |
+| `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **先行体験**：`main` へ昇格前の新機能・多言語ブラッシュアップをテストできます。 |
+| `dev` | [`dev`](https://github.com/Chiron-404/agy-prism-ui/tree/dev) · `v2.x.x-dev` | **上級カスタマイズ・拡張開発**：サイドバー「設定」タブ、カスタム CSS／レイアウト上書き、`globalThis.__agyPrismExt` 拡張バスを利用可能。 |
 
 ## コンテキストと生成速度
 
@@ -61,19 +69,23 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 
 ## インストール方法
 
-1. リポジトリをダウンロードまたは取得し、ルートディレクトリで対応スクリプトを実行します：
+- **動作環境**：**Windows / macOS / Linux** 版 Antigravity Desktop に対応。**Windows** は Antigravity 同梱の Node ランタイムを自動利用するため通常利用で別途 Node の導入は不要です。**macOS / Linux** またはローカルテストの実行には **Node.js 24+** が必要です。
+
+1. パッケージを取得し、ルートディレクトリで対応スクリプトを実行します：
+   - **推奨（一般ユーザー・Git 不要）**：[GitHub Releases](https://github.com/Chiron-404/agy-prism-ui/releases/latest) からビルド済みアーカイブ `agy-prism-ui-v*.zip` をダウンロードして展開します。
+   - **開発者向け**：`git clone` で本リポジトリを取得します。
 
    | 操作 | Windows | macOS / Linux |
    |---|---|---|
    | インストール | `install.bat` | `sh install.sh` |
-   | 更新 | `update.bat` *(先に最新コードを取得)* | `sh update.sh` *(先に最新コードを取得)* |
+   | 手動更新 *(手動／Git 更新時のみ)* | `update.bat` *(新版展開または pull 後)* | `sh update.sh` *(新版展開または pull 後)* |
    | アンインストール | `uninstall.bat` | `sh uninstall.sh` |
 
-   インストール・更新時はプラグインが <code>~/.gemini/config/plugins/agy-prism-ui</code>（Windows では <code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code>）に同期されます。
+   インストール・更新時はプラグインが `~/.gemini/config/plugins/agy-prism-ui`（Windows では `%USERPROFILE%\.gemini\config\plugins\agy-prism-ui`）に同期されます。アンインストール時はプラグインディレクトリを削除します。
 2. Antigravity の **Plugins** パネルで **Agy Prism UI** を有効化します。
 3. 会話ヘッダーの **… → Plugins → Agy Prism UI** を開きます。
 
-更新後はプラグイン側が自動で再起動し、サイドバーへ再接続します。
+> **日常のアップデート（内蔵ホットアップデート推奨）**：初回導入後はアーカイブの再取得やスクリプト再実行は不要です。Insights 上部バーの **「アップデート」** からワンクリックで更新でき、完了後は自動で再起動しサイドバーへ再接続します。
 
 ### デバッグポートの有効化（UI 注入 ＆ Prism Lens）
 
@@ -85,9 +97,15 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts\enable-cdp.ps1
   ```
-- **手動設定**：Windows のショートカット「プロパティ → リンク先」末尾に ` --remote-debugging-port=0` を追記するか、macOS では `open -a Antigravity --args --remote-debugging-port=0` で起動します。
+- **手動設定**：Windows ではショートカット「プロパティ → リンク先」末尾に ` --remote-debugging-port=0` を追記し、macOS では `open -a Antigravity --args --remote-debugging-port=0`、Linux では `antigravity --remote-debugging-port=0` で起動します（または `.desktop` ファイルの `Exec=` 行末尾に `--remote-debugging-port=0` を追記）。
 
 > **セキュリティ上の注意**：このポートはローカルループバック（`127.0.0.1`）のみで待ち受け、LAN や外部ネットワークへ公開されません。有効化中はローカル上の他プロセスからも Antigravity ウィンドウの検査・操作が可能になります。
+
+### プライバシーとローカル専用動作
+
+- **ローカル読み取り専用の SQLite 解析**：コンテキスト・クォータ・Insights ヒートマップ集計のためにローカルの Antigravity 状態データベースを読み取り専用で参照し、会話データを書き換えることはありません。
+- **テレメトリ送信ゼロ**：会話内容・プロンプト・コード・利用統計を第三者サーバーへ収集または送信することは一切ありません。
+- **最小限の通信**：ネットワーク通信は手動での更新確認／適用、または任意の `09:00` / `19:00` 自動チェック時に限り、公式 GitHub Releases エンドポイント（`api.github.com`、`github.com`、GitHub Release アセット配信ドメイン）との間でのみ行われ、適用前に必ず SHA-256 検証を実施します。
 
 ### トラブルシューティング
 
