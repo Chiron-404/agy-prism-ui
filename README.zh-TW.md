@@ -17,13 +17,7 @@
 > - 切換至預覽測試版：**[`preview`（預覽版 `preview`）](https://github.com/Chiron-404/agy-prism-ui/tree/preview)**
 
 > [!NOTE]
-> **來源、非原創聲明與致謝（IMMO-CHIRON · GPL-3.0）**
-> 本專案由 **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)) 借助 AI 輔助進行二次開發與改版，**核心功能與原始碼並非從零原創**：
-> - **核心程式碼底座**：直接基於 [@Lumidarin](https://github.com/Lumidarin) 的 **[agy-capsule](https://github.com/Lumidarin/agy-capsule)**（MIT License）修改擴展（含 SQLite/protobuf 遙測解析、CDP 底欄膠囊注入、配額與快取監控及安裝腳本）。
-> - **光學視覺靈感**：Optical UI 配色、煙燻玻璃切面、稜鏡邊框流光與水墨微動效參考自 [@RMvdesi](https://github.com/RMvdesi) 的 **[obsidian-prism](https://github.com/RMvdesi/obsidian-prism)**（GPL-3.0），於本專案中進行輕量化淨室重實作。
-> - **熱力圖靈感**：Insights 首頁活動條與 52 週 Token 活躍熱力圖互動參考自 [@rayeesoft](https://github.com/rayeesoft) 的 **[context-lens](https://github.com/rayeesoft/context-lens)**（MIT License），資料統計邏輯於本專案獨立實作。
->
-> 本專案為獨立衍生修改版本，**非任何上述原專案的官方發行版，亦未獲得原作者背書**；衍生作品整體遵循 **[GNU GPL-3.0](./LICENSE)** 開源發布，完整上游版權聲明見 [NOTICE](./NOTICE) 與 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+> **來源與聲明（IMMO-CHIRON · GPL-3.0）**：本專案由 **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)) 借助 AI 輔助二次開發，非從零原創，亦非任何原專案官方版本。核心底座基於 [agy-capsule](https://github.com/Lumidarin/agy-capsule)（MIT），視覺與熱力圖靈感參考 [obsidian-prism](https://github.com/RMvdesi/obsidian-prism)（GPL-3.0）與 [context-lens](https://github.com/rayeesoft/context-lens)（MIT）；整體遵循 **[GNU GPL-3.0](./LICENSE)** 發布，完整溯源與版權詳見文末 [聲明與致謝](#聲明與致謝)、[NOTICE](./NOTICE) 與 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
 為 Antigravity 桌面端提供 **Optical UI（白晝／午夜光學配色、通透玻璃質感、Gemini 稜鏡流光與串流漸現動效）**、**Insights（首頁近 14 天活動條、52 週熱力圖與工作階段用量統計）**、**Overview 工作階段遙測展開面板** 以及 **Prism Lens（輸入框底欄即時遙測透鏡）**（上下文佔用、模型路由分工、多模型配額、快取狀態與生成速度）。懸停透鏡即可檢視面板詳情，點擊上下文透鏡可一鍵展開右側 Overview Telemetry 面板。
 
@@ -43,6 +37,20 @@
 - **Overview 工作階段遙測（`Overview → Telemetry`）**：點擊輸入框底欄上下文／速度透鏡一鍵開關右側 Overview 面板並展開緊湊的 `Telemetry` 抽屜（維持原生 320px 寬度），內含模型路由分工、上下文／快取明細、壓縮與速度趨勢圖，以及可點擊展開／摺疊的「輪次歷史」與「請求歷史」。
 - **Prism Lens（底欄遙測透鏡）**：由模型路由（Step Model）、上下文與速度、額度、報錯四類透鏡組成；模型路由透鏡即時顯示目前活躍模型、思考強度檔位（`Low` / `Medium` / `High` / `XHigh` / `auto`）、單步思考 token 與 Orchestrator 的 `Plan` / `Execute` / `Direct` 路由佔比。
 - **四語本地化與三通道熱更新**：完整支援 **简体中文 / 繁體中文 / English / 日本語**，可在 Insights 頂部「外觀」浮窗內即時切換語言；內建 **正式版 (`stable`) / 預覽版 (`preview`) / 開發版 (`dev`)** 三通道自動與一鍵熱更新。
+
+## 外觀、多語言與熱更新
+
+- **外觀與四語言切換入口**：點擊 Insights 頂欄右側的 **「外觀」** 按鈕，即可在不重啟的前提下即時調整介面外觀：
+  - **語言（`語言`）**：在 `简中` / `繁中` / `EN` / `日本語` 間即時切換，同步重新整理 Prism Lens、Overview Telemetry、Insights 熱力圖看板、首頁活動條與程式碼區塊摺疊按鈕。
+  - **光學配色**：支援獨立選擇淺色配色（`白晝 Frost` / `晨光 Ivory` / `原生 Native`）與深色配色（`午夜 Noir` / `暮色 Graphite` / `原生 Native`）。
+  - **視覺與動效開關**：依需求切換 `稜鏡流光`、`玻璃質感`、`漸現動效` 與 `程式碼摺疊`，並可透過 `還原原生` 一鍵恢復預設視覺。
+- **三通道內建熱更新**：點擊 Insights 頂欄的 **「更新」** 按鈕，可切換發行通道、開啟或關閉 **每日 `09:00` / `19:00` 自動檢查**，並一鍵原地熱更新（更新檔經 SHA-256 校驗，檢查採用 `ETag` `304` 快取與無限流限制的 `releases.atom` 自動回退）。
+
+| 通道 | 分支 / 版本標籤 | 適用族群與特性 |
+|---|---|---|
+| `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **預設推薦**：日常使用首選，包含經過驗證的穩定功能與簡潔介面。 |
+| `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **搶先體驗**：即將併入正式版的新功能與多語言細節預覽。 |
+| `dev` | [`dev`](https://github.com/Chiron-404/agy-prism-ui/tree/dev) · `v2.x.x-dev` | **進階自訂與擴充開發**：額外開放側欄「設定」頁、自訂 CSS／版面覆寫與 `globalThis.__agyPrismExt` 擴充匯流排。 |
 
 ## 上下文與速度
 
@@ -69,19 +77,23 @@
 
 ## 安裝
 
-1. 下載或拉取倉庫後，執行對應腳本：
+- **環境需求**：支援 **Windows / macOS / Linux** 桌面端 Antigravity。**Windows** 自動複用 Antigravity 內建 Node 執行期（日常使用無需額外安裝 Node）；**macOS / Linux** 或於本機執行測試需 **Node.js 24+**。
+
+1. 取得安裝套件並執行對應腳本：
+   - **推薦（一般使用者，無需安裝 Git）**：從 [GitHub Releases](https://github.com/Chiron-404/agy-prism-ui/releases/latest) 下載預先打包的 `agy-prism-ui-v*.zip` 並解壓縮。
+   - **開發者方式**：使用 `git clone` 拉取本倉庫。
 
    | 操作 | Windows | macOS / Linux |
    |---|---|---|
    | 安裝 | `install.bat` | `sh install.sh` |
-   | 更新 | `update.bat`（先拉取新版程式碼） | `sh update.sh`（先拉取新版程式碼） |
+   | 手動更新（僅手動／Git 更新時使用） | `update.bat`（先解壓新版或拉取程式碼） | `sh update.sh`（先解壓新版或拉取程式碼） |
    | 解除安裝 | `uninstall.bat` | `sh uninstall.sh` |
 
-   安裝／更新會將外掛同步至 <code>~/.gemini/config/plugins/agy-prism-ui</code>（Windows 為 <code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code>）。解除安裝會刪除該外掛目錄。
+   安裝／更新會將外掛同步至 `~/.gemini/config/plugins/agy-prism-ui`（Windows 為 `%USERPROFILE%\.gemini\config\plugins\agy-prism-ui`）。解除安裝會刪除該外掛目錄。
 2. 在 Antigravity 的 **Plugins** 面板啟用 **Agy Prism UI**。
 3. 在對話頂部的 **… → Plugins → Agy Prism UI** 開啟側欄。
 
-更新後外掛會自動重啟並重新連線側欄，無需手動操作。
+> **日常更新（推薦內建熱更新）**：首次安裝完成後，後續升級無需重新下載解壓或手動執行腳本；直接點擊 Insights 頂欄 **「更新」** 按鈕即可一鍵熱更新，完成後外掛會自動重啟並重新連線側欄。
 
 ### 啟用除錯連接埠（介面注入與 Prism Lens）
 
@@ -93,9 +105,15 @@
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts\enable-cdp.ps1
   ```
-- **手動設定**：在 Antigravity 捷徑「內容 → 目標」末尾追加 ` --remote-debugging-port=0`；macOS 可使用 `open -a Antigravity --args --remote-debugging-port=0` 啟動。
+- **手動設定**：Windows 在 Antigravity 捷徑「內容 → 目標」末尾追加 ` --remote-debugging-port=0`；macOS 使用 `open -a Antigravity --args --remote-debugging-port=0` 啟動；Linux 使用 `antigravity --remote-debugging-port=0` 啟動（或於桌面 `.desktop` 檔的 `Exec=` 列末尾追加該參數）。
 
 > **安全說明**：該連接埠僅監聽本機迴環位址（`127.0.0.1`），不會暴露至區域網路或公網；開啟期間，本機其他程式亦可透過它除錯或控制 Antigravity 視窗。
+
+### 隱私與本機唯讀
+
+- **純本機唯讀解析**：以唯讀方式讀取本機 Antigravity 狀態資料庫（SQLite）以統計上下文、額度與 Insights 熱力圖資料，絕不修改任何歷史對話內容。
+- **零遙測上傳**：絕不收集、上傳或向任何第三方伺服器傳送對話紀錄、提示詞、程式碼片段或用量統計。
+- **最小化網路請求**：僅在您手動檢查／套用更新或啟用可選的 `09:00` / `19:00` 定時檢查時，請求官方 GitHub Releases 介面（`api.github.com`、`github.com` 及 GitHub Release 資源網域），且安裝更新檔前強制校驗 SHA-256。
 
 ### 常見問題
 

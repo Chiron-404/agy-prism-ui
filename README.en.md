@@ -17,13 +17,7 @@
 > - Switch to preview candidates: **[`preview` (Preview)](https://github.com/Chiron-404/agy-prism-ui/tree/preview)**
 
 > [!NOTE]
-> **Provenance, Non-Originality & Credits (IMMO-CHIRON · GPL-3.0)**
-> This repository is an **AI-assisted derivative modification** maintained by **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)) and is **NOT an original work built from scratch**:
-> - **Primary Upstream Codebase**: Directly built upon and modified from **[Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule)** by [@Lumidarin](https://github.com/Lumidarin) (MIT License), including the SQLite/protobuf telemetry engine, CDP composer-footer capsule injector, quota/cache tracking, and installer scripts.
-> - **Optical UI Design Inspiration**: Daylight/dark palettes, smoked-glass specular surfaces, Gemini prism halo marquee, and ink-fade motion were clean-room reimplemented after studying **[RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism)** by [@RMvdesi](https://github.com/RMvdesi) (GPL-3.0).
-> - **Insights Heatmap Design Inspiration**: The compact Home activity strip and 52-week token usage heatmap were clean-room reimplemented inspired by **[rayeesoft/context-lens](https://github.com/rayeesoft/context-lens)** by [@rayeesoft](https://github.com/rayeesoft) (MIT License).
->
-> This is an unofficial community derivative and is **not affiliated with or endorsed by any upstream author**. It is redistributed as a whole under **[GNU GPL-3.0](./LICENSE)**, preserving all upstream notices in [NOTICE](./NOTICE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+> **Provenance & Notice (IMMO-CHIRON · GPL-3.0)**: This is an **AI-assisted derivative modification** maintained by **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)), **not** built from scratch and **not** an official release of any upstream project. Primary codebase built upon [agy-capsule](https://github.com/Lumidarin/agy-capsule) (MIT), with Optical UI & heatmap design inspired by [obsidian-prism](https://github.com/RMvdesi/obsidian-prism) (GPL-3.0) and [context-lens](https://github.com/rayeesoft/context-lens) (MIT). Distributed as a whole under **[GNU GPL-3.0](./LICENSE)**; see [Notices & Credits](#notices--credits), [NOTICE](./NOTICE), and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 **Optical UI** (`Frost` / `Ivory` / `Noir` / `Graphite` palettes, frosted-glass surfaces, Gemini Prism halo marquee, and smooth stream fade-in), **Insights** (compact Home activity strip + 52-week dashboard & per-conversation token stats), **Overview Telemetry** panel, and **Prism Lens** (real-time context usage, model routing breakdown, multi-model quotas, cache status, and generation speed in the Antigravity composer footer). Hover any Lens to see its panel; click the Context Lens to expand Overview Telemetry.
 
@@ -43,6 +37,20 @@ In addition to everything in `main`, the `dev` branch exposes developer extensib
 - **Overview Telemetry (`Overview → Telemetry`)**: Click the composer footer Context & Speed Lens to toggle Antigravity's right-hand Overview panel and expand the compact `Telemetry` drawer (kept at native `320px` width) with Step Model routing, context/cache breakdown, compaction and speed charts, and click-to-expand **Turn History** and **Request History**.
 - **Prism Lens (Footer Telemetry Lenses)**: Includes Step Model, Context & Speed, Quota, and Error Lenses; the Step Model Lens displays the live active model, thinking effort tier (`Low` / `Medium` / `High` / `XHigh` / `auto`), step thinking tokens, and Orchestrator `Plan` / `Execute` / `Direct` routing breakdown.
 - **4-Locale UI & 3-Channel Hot Updater**: Full **Simplified Chinese / Traditional Chinese / English / Japanese** support with an instant language switcher inside Insights **Appearance**, alongside the built-in **Stable / Preview / Dev** 3-channel auto and one-click hot updater.
+
+## Appearance, Languages & Hot Updates
+
+- **Appearance & 4-Language Switcher**: Click **Appearance** in the Insights top bar to customize the UI live without restarting:
+  - **Language**: Switch instantaneously between `简中` / `繁中` / `EN` / `日本語`, updating Prism Lens, Overview Telemetry, the Insights dashboard, the compact Home strip, and code-block fold controls together.
+  - **Optical Palettes**: Independently pick Light (`Frost` / `Ivory` / `Native`) and Dark (`Noir` / `Graphite` / `Native`) themes.
+  - **Visual Switches**: Toggle `Prism rim`, `Frosted glass`, `Stream fade`, and `Code fold`, or click `Reset native` to restore defaults in one click.
+- **3-Channel Built-in Hot Updater**: Click **Updates** in the Insights top bar to switch release channels, toggle **daily `09:00` / `19:00` auto-checks**, and apply one-click in-place hot updates (verified via SHA-256, using `ETag` `304` caching with a rate-limit-free `releases.atom` fallback).
+
+| Channel | Branch / Tag | Audience & Scope |
+|---|---|---|
+| `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **Recommended default**: Verified stable releases with a clean UI for everyday use. |
+| `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **Early adopters**: Pre-release candidates tested before graduating to `main`. |
+| `dev` | [`dev`](https://github.com/Chiron-404/agy-prism-ui/tree/dev) · `v2.x.x-dev` | **Power users & extension devs**: Unlocks the sidebar **Settings** tab, custom CSS / layout overrides, and the `globalThis.__agyPrismExt` runtime extension bus. |
 
 ## Context & Speed
 
@@ -69,19 +77,23 @@ Open **… → Plugins → Agy Prism UI** from the conversation header to view t
 
 ## Installation
 
-1. Download or pull this repository, then run the appropriate script:
+- **Requirements**: Supports Antigravity Desktop on **Windows / macOS / Linux**. **Windows** automatically reuses Antigravity's built-in Node runtime (no separate Node.js installation needed for everyday use); **macOS / Linux** (or running local tests) requires **Node.js 24+**.
+
+1. Get the package and run the matching script:
+   - **Recommended (most users, no Git required)**: Download the pre-packaged `agy-prism-ui-v*.zip` archive from [GitHub Releases](https://github.com/Chiron-404/agy-prism-ui/releases/latest) and extract it.
+   - **For developers**: `git clone` this repository.
 
    | Action | Windows | macOS / Linux |
    |---|---|---|
    | Install | `install.bat` | `sh install.sh` |
-   | Update | `update.bat` (pull the latest code first) | `sh update.sh` (pull the latest code first) |
+   | Manual Update *(only for manual / Git updates)* | `update.bat` *(extract new release or pull first)* | `sh update.sh` *(extract new release or pull first)* |
    | Uninstall | `uninstall.bat` | `sh uninstall.sh` |
 
-   Install and update sync the plugin to <code>~/.gemini/config/plugins/agy-prism-ui</code> (<code>%USERPROFILE%\.gemini\config\plugins\agy-prism-ui</code> on Windows). Uninstall removes the plugin directory.
+   Install and update sync the plugin to `~/.gemini/config/plugins/agy-prism-ui` (`%USERPROFILE%\.gemini\config\plugins\agy-prism-ui` on Windows). Uninstall removes the plugin directory.
 2. Enable **Agy Prism UI** in Antigravity's **Plugins** panel.
 3. Open **… → Plugins → Agy Prism UI** from the conversation header.
 
-After an update, the plugin restarts itself and reconnects the sidebar automatically.
+> **Everyday updates (built-in hot updater recommended)**: Once installed, future upgrades do not require re-downloading archives or re-running scripts — click **Updates** in the Insights top bar for a one-click hot update, after which the plugin restarts and reconnects the sidebar automatically.
 
 ### Enable the Debugging Port (UI Injection & Prism Lens)
 
@@ -93,9 +105,15 @@ After an update, the plugin restarts itself and reconnects the sidebar automatic
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts\enable-cdp.ps1
   ```
-- **Manual setup**: Append ` --remote-debugging-port=0` to the end of the shortcut's **Properties → Target** on Windows, or launch on macOS with `open -a Antigravity --args --remote-debugging-port=0`.
+- **Manual setup**: On Windows, append ` --remote-debugging-port=0` to the shortcut's **Properties → Target**; on macOS, launch with `open -a Antigravity --args --remote-debugging-port=0`; on Linux, launch with `antigravity --remote-debugging-port=0` (or append `--remote-debugging-port=0` to the `Exec=` line in your `.desktop` entry).
 
 > **Security note**: This port listens only on localhost (`127.0.0.1`) and is not exposed to the network. While open, other local programs on your computer can also inspect or control Antigravity windows through it.
+
+### Privacy & Local-Only Operation
+
+- **Local read-only SQLite parsing**: Reads Antigravity's local state database in read-only mode to compute context, quota, and Insights heatmap stats without mutating conversation data.
+- **Zero telemetry upload**: Never collects or transmits conversations, prompts, code, or usage metrics to any third-party server.
+- **Minimal network requests**: Network traffic occurs only when manually checking/applying updates or during optional `09:00` / `19:00` auto-checks, strictly targeting official GitHub Releases endpoints (`api.github.com`, `github.com`, and GitHub release asset hosts) with mandatory SHA-256 verification before applying updates.
 
 ### Troubleshooting
 
