@@ -17,6 +17,7 @@ import { installAsyncHostRoutes, installEpipeGuard } from './host_bridge.mjs';
 import { createHeatmapAggregator } from './heatmap.mjs';
 import { getHeatmapRendererScript } from './heatmap_ui.mjs';
 import { createUpdater } from './updater.mjs';
+import { createQuotaPoller, startConversationActivityWatcher } from './quota_poller.mjs';
 
 const settingsStore = createSettingsStore();
 const presentation = createPresentation();
@@ -34,28 +35,13 @@ function readCurrentPluginVersion() {
 
 const CONV_DIR = join(homedir(), '.gemini', 'antigravity', 'conversations');
 
-const NO_QUOTA = { quotaGroups: [], cloudPaygo: false };
-let cachedQuota = null;
-let lastQuotaFetchMs = 0;
 let lsConnFailures = 0;
-const QUOTA_TTL_MS = 10000;
-let quotaPromise = null;
+let lastKnownCloudPaygo = false;
 
-async function fetchQuota() {
-  const now = Date.now();
-  if (cachedQuota && now - lastQuotaFetchMs < QUOTA_TTL_MS) {
-    return cachedQuota;
-  }
-  if (quotaPromise) return quotaPromise;
-  quotaPromise = loadQuota();
-  try { return await quotaPromise; }
-  finally { quotaPromise = null; }
-}
-
-async function loadQuota() {
+async function loadQuotaFromLs() {
   const lsAddr = process.env.ANTIGRAVITY_LS_ADDRESS;
   const csrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
-  if (!lsAddr || !csrf) return cachedQuota || NO_QUOTA;
+  if (!lsAddr || !csrf) return { ok: true, skipped: true };
   const request = method => fetch(`http://${lsAddr}/exa.language_server_pb.LanguageServerService/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-codeium-csrf-token': csrf },
@@ -65,7 +51,7 @@ async function loadQuota() {
   try {
     const res = await request('RetrieveUserQuotaSummary');
     lsConnFailures = 0;
-    if (!res.ok) return cachedQuota || NO_QUOTA;
+    if (!res.ok) return { ok: false };
     const data = await res.json();
     const groups = data?.response?.groups ?? data?.groups;
     const quotaGroups = Array.isArray(groups) ? groups : [];
@@ -73,22 +59,27 @@ async function loadQuota() {
     if (quotaGroups.length === 0) {
       // A missing summary alone is not a billing-mode signal. The local user
       // status identifies Cloud pay-as-you-go separately from subscriptions.
-      cloudPaygo = cachedQuota?.cloudPaygo ?? false;
+      cloudPaygo = lastKnownCloudPaygo;
       try {
         const status = await request('GetUserStatus');
         if (status.ok) cloudPaygo = (await status.json())?.userStatus?.userTier?.id === 'agy-business-paygo-tier';
       } catch {} // Optional detection must not restart the sidecar.
     }
-    cachedQuota = { quotaGroups, cloudPaygo };
-    lastQuotaFetchMs = Date.now();
-    return cachedQuota;
+    lastKnownCloudPaygo = cloudPaygo;
+    return { ok: true, quota: { quotaGroups, cloudPaygo } };
   } catch {
     lsConnFailures++;
     if (lsConnFailures >= 2) {
       process.exit(0);
     }
-    return cachedQuota || NO_QUOTA;
+    return { ok: false };
   }
+}
+
+const quotaPoller = createQuotaPoller(loadQuotaFromLs);
+
+function fetchQuota(signals) {
+  return quotaPoller.getQuota(signals);
 }
 
 function readVarint(buf, offset) {
@@ -343,7 +334,7 @@ async function makeEmptyContextResult() {
     turn0Tokens: 0,
     totalOutputTokens: 0,
     totalThinkingTokens: 0,
-    ...await fetchQuota(),
+    ...await fetchQuota({ active: false }),
   };
 }
 
@@ -379,7 +370,15 @@ async function inspectConversation(convId, exact = false) {
     uiVersion: 114,
     ...snapshot,
     prefs,
-    ...await fetchQuota(),
+    ...await fetchQuota({
+      convId: targetId,
+      active: Boolean(snapshot?.turnSpeed?.hasActiveStep || snapshot?.turnMetrics?.running),
+      stepEpochMs: Number(snapshot?.lastStepEpochMs) || 0,
+      requestCount: Number(snapshot?.turnMetrics?.requests) || 0,
+      errorKey: snapshot?.requestError?.kind && snapshot.requestError.kind !== 'none'
+        ? `${snapshot.requestError.kind}:${snapshot.requestError.stepIndex ?? ''}`
+        : '',
+    }),
   };
 }
 
@@ -1994,11 +1993,13 @@ if (hasSidecarRuntime) {
     },
   });
   updater?.startScheduler();
+  const stopConvWatcher = startConversationActivityWatcher(CONV_DIR, (convId) => quotaPoller.recordConversationWrite(convId));
   let stopping = false;
   const shutdown = async (reason) => {
     if (stopping) return;
     stopping = true;
     stopWatching();
+    stopConvWatcher();
     updater?.stopScheduler();
     console.log('[agy-prism-ui] restarting/stopping:', reason);
     try { await injector.stop(); }
