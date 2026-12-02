@@ -14,7 +14,7 @@
 > **Branch Notice: Preview Channel (`preview` · `v2.x.x-pre`)**
 > This branch carries pre-release candidates for early testing before graduating to `main` (default updater channel: `preview`).
 > - Switch to stable releases: **[`main` (Stable)](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
-> - Explore extension APIs & deep customization: **[`dev` (Dev Channel)](https://github.com/Chiron-404/agy-prism-ui/tree/dev)**
+> - Explore extension APIs & deep customization: **[`develop` (Dev Channel)](https://github.com/Chiron-404/agy-prism-ui/tree/develop)**
 > - Installed users can switch between all 3 release channels inside Antigravity via **Insights → Update**.
 
 > [!NOTE]
@@ -42,7 +42,7 @@
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **Recommended default**: Verified stable releases with a clean UI for everyday use. |
 | `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **Early adopters**: Pre-release candidates tested before graduating to `main`. |
-| `dev` | [`dev`](https://github.com/Chiron-404/agy-prism-ui/tree/dev) · `v2.x.x-dev` | **Power users & extension devs**: Unlocks the sidebar **Settings** tab, custom CSS / layout overrides, and the `globalThis.__agyPrismExt` runtime extension bus. |
+| `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **Power users & extension devs**: Unlocks the sidebar **Settings** tab, custom CSS / layout overrides, and the `globalThis.__agyPrismExt` runtime extension bus. |
 
 ## Context & Speed
 

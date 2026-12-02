@@ -14,7 +14,7 @@
 > **当前所在分支：预览版通道（`preview` · `v2.x.x-pre`）**
 > 本分支用于提前体验与验证即将并入正式版的最新界面特性与多语言优化（默认更新通道为 `preview`）。
 > - 切换至稳定发行版：**[`main`（正式版 `stable`）](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
-> - 探索扩展接口与高可自定义版：**[`dev`（开发版 `dev`）](https://github.com/Chiron-404/agy-prism-ui/tree/dev)**
+> - 探索扩展接口与高可自定义版：**[`develop`（开发版 `dev`）](https://github.com/Chiron-404/agy-prism-ui/tree/develop)**
 > - 已安装插件用户可直接在 Antigravity 的 **Insights → 更新** 浮窗内一键切换三条更新通道。
 
 > [!NOTE]
@@ -42,7 +42,7 @@
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **默认推荐**：日常使用首选，包含经过验证的稳定功能与简洁界面。 |
 | `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **抢先体验**：即将并入正式版的新功能与多语言细节预览。 |
-| `dev` | [`dev`](https://github.com/Chiron-404/agy-prism-ui/tree/dev) · `v2.x.x-dev` | **进阶定制与扩展开发**：额外开放侧栏「设置」页、自定义 CSS／版式覆写与 `globalThis.__agyPrismExt` 扩展总线。 |
+| `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **进阶定制与扩展开发**：额外开放侧栏「设置」页、自定义 CSS／版式覆写与 `globalThis.__agyPrismExt` 扩展总线。 |
 
 ## 上下文与速度
 

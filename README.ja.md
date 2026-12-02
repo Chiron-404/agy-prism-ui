@@ -14,7 +14,7 @@
 > **現在のブランチ：プレビューチャンネル（`preview` · `v2.x.x-pre`）**
 > 本ブランチは正式版（`main`）への昇格前に新機能や多言語調整を先行テストするためのプレリリース用ブランチです（既定の更新チャンネル：`preview`）。
 > - 安定版へ戻る：**[`main`（安定版 `stable`）](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
-> - 拡張 API・高度なカスタマイズ版へ：**[`dev`（開発版 `dev`）](https://github.com/Chiron-404/agy-prism-ui/tree/dev)**
+> - 拡張 API・高度なカスタマイズ版へ：**[`develop`（開発版 `dev`）](https://github.com/Chiron-404/agy-prism-ui/tree/develop)**
 > - 導入済み環境では Antigravity の **Insights → 更新** ポップオーバーから 3 チャンネルをワンクリックで切り替えられます。
 
 > [!NOTE]
@@ -42,7 +42,7 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **既定・推奨**：日常利用向けの検証済み安定版（シンプルな UI 構成）。 |
 | `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **先行体験**：`main` へ昇格前の新機能・多言語ブラッシュアップをテストできます。 |
-| `dev` | [`dev`](https://github.com/Chiron-404/agy-prism-ui/tree/dev) · `v2.x.x-dev` | **上級カスタマイズ・拡張開発**：サイドバー「設定」タブ、カスタム CSS／レイアウト上書き、`globalThis.__agyPrismExt` 拡張バスを利用可能。 |
+| `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **上級カスタマイズ・拡張開発**：サイドバー「設定」タブ、カスタム CSS／レイアウト上書き、`globalThis.__agyPrismExt` 拡張バスを利用可能。 |
 
 ## コンテキストと生成速度
 
