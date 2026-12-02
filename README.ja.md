@@ -4,14 +4,14 @@
   <a href="https://github.com/Chiron-404/agy-prism-ui/releases"><img src="https://img.shields.io/badge/Channel-Dev-7c3aed?style=flat-square" alt="Channel: Dev" /></a>
   <a href="https://github.com/Chiron-404/agy-prism-ui/releases/latest"><img src="https://img.shields.io/github/v/release/Chiron-404/agy-prism-ui?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/UI%20Languages-%E7%AE%80%E4%B8%AD%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20EN%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-6366f1?style=flat-square" alt="UI Languages: Simplified Chinese, Traditional Chinese, English, Japanese" />
-  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml?query=branch%3Adev"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=dev&style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml?query=branch%3Adevelop"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=develop&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-0f172a?style=flat-square" alt="License: GPL-3.0" /></a>
 </p>
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en.md) | **日本語** | [更新履歴](./CHANGELOG.md)
 
 > [!TIP]
-> **現在のブランチ：開発版チャンネル（`dev` · `v2.x.x-dev`）**
+> **現在のブランチ：`develop`（開発版チャンネル `dev` · `v2.x.x-dev`）**
 > 本ブランチは安定版の全機能（4 言語 UI ＆ 3 チャンネルホットアップデーター含む）に加え、**サイドバー「設定」タブ**、**ランタイム拡張バス**、および **高度なカスタマイズ API** を解放しています（既定の更新チャンネル：`dev`）。
 > - 安定版へ戻る：**[`main`（安定版 `stable`）](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
 > - プレビュー版へ：**[`preview`（プレビュー版 `preview`）](https://github.com/Chiron-404/agy-prism-ui/tree/preview)**
@@ -23,7 +23,7 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 
 ## Dev チャンネル限定機能
 
-`main` 安定版の全機能に加え、`dev` ブランチでは二次開発・高度なカスタマイズ用の機能を利用できます：
+`main` 安定版の全機能に加え、`develop` ブランチでは二次開発・高度なカスタマイズ用の機能を利用できます：
 
 - **Plugins サイドバー「設定」タブ**：`… → Plugins → Agy Prism UI` に「統計／設定」切り替えタブを復活させ、4 言語選択、光学テーマ、コンテキスト列順序、3 チャンネル更新操作、Dev 設定を一元管理します。
 - **ランタイム拡張バス（`globalThis.__agyPrismExt` · v1）**：コアコードを改変せずに UI 要素やフックを登録し `dispose()` でクリーンアップ可能（`registerLens`、`registerOverviewSection`、`registerHeatmapTheme`、`registerStyle`、`onSnapshot`、`onHeatmap`、`unregister`、`list`）。
@@ -50,7 +50,7 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **既定・推奨**：日常利用向けの検証済み安定版（シンプルな UI 構成）。 |
 | `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **先行体験**：`main` へ昇格前の新機能・多言語ブラッシュアップをテストできます。 |
-| `dev` | [`dev`](https://github.com/Chiron-404/agy-prism-ui/tree/dev) · `v2.x.x-dev` | **上級カスタマイズ・拡張開発**：サイドバー「設定」タブ、カスタム CSS／レイアウト上書き、`globalThis.__agyPrismExt` 拡張バスを利用可能。 |
+| `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **上級カスタマイズ・拡張開発**：サイドバー「設定」タブ、カスタム CSS／レイアウト上書き、`globalThis.__agyPrismExt` 拡張バスを利用可能。 |
 
 ## コンテキストと生成速度
 

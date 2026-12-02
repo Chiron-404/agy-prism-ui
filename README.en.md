@@ -4,14 +4,14 @@
   <a href="https://github.com/Chiron-404/agy-prism-ui/releases"><img src="https://img.shields.io/badge/Channel-Dev-7c3aed?style=flat-square" alt="Channel: Dev" /></a>
   <a href="https://github.com/Chiron-404/agy-prism-ui/releases/latest"><img src="https://img.shields.io/github/v/release/Chiron-404/agy-prism-ui?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/UI%20Languages-%E7%AE%80%E4%B8%AD%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20EN%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-6366f1?style=flat-square" alt="UI Languages: Simplified Chinese, Traditional Chinese, English, Japanese" />
-  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml?query=branch%3Adev"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=dev&style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml?query=branch%3Adevelop"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=develop&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-0f172a?style=flat-square" alt="License: GPL-3.0" /></a>
 </p>
 
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | **English** | [日本語](./README.ja.md) | [Changelog](./CHANGELOG.md)
 
 > [!TIP]
-> **Branch Notice: Dev & Customization Channel (`dev` · `v2.x.x-dev`)**
+> **Branch Notice: `develop` (Dev & Customization Channel `dev` · `v2.x.x-dev`)**
 > Built on top of Stable (including 4-locale UI and the 3-channel updater), this branch adds the **Plugins Settings tab**, a **runtime extension bus**, and **deep customization controls** (default updater channel: `dev`).
 > - Return to stable releases: **[`main` (Stable)](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
 > - Switch to preview candidates: **[`preview` (Preview)](https://github.com/Chiron-404/agy-prism-ui/tree/preview)**
@@ -23,7 +23,7 @@
 
 ## Dev Channel Exclusives
 
-In addition to everything in `main`, the `dev` branch exposes developer extensibility and deep customization features:
+In addition to everything in `main`, the `develop` branch exposes developer extensibility and deep customization features:
 
 - **Restored Plugins Settings Tab**: Brings back the **Stats / Settings** view switcher in `… → Plugins → Agy Prism UI` with unified 4-locale selection, optical theme controls, context column ordering, 3-channel updater controls, and Dev preferences.
 - **Runtime Extension Bus (`globalThis.__agyPrismExt` · v1)**: Register extensions cleanly with automatic `dispose()` lifecycle management via `registerLens`, `registerOverviewSection`, `registerHeatmapTheme`, `registerStyle`, `onSnapshot`, `onHeatmap`, `unregister`, and `list`.
@@ -50,7 +50,7 @@ In addition to everything in `main`, the `dev` branch exposes developer extensib
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **Recommended default**: Verified stable releases with a clean UI for everyday use. |
 | `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **Early adopters**: Pre-release candidates tested before graduating to `main`. |
-| `dev` | [`dev`](https://github.com/Chiron-404/agy-prism-ui/tree/dev) · `v2.x.x-dev` | **Power users & extension devs**: Unlocks the sidebar **Settings** tab, custom CSS / layout overrides, and the `globalThis.__agyPrismExt` runtime extension bus. |
+| `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **Power users & extension devs**: Unlocks the sidebar **Settings** tab, custom CSS / layout overrides, and the `globalThis.__agyPrismExt` runtime extension bus. |
 
 ## Context & Speed
 

@@ -4,14 +4,14 @@
   <a href="https://github.com/Chiron-404/agy-prism-ui/releases"><img src="https://img.shields.io/badge/Channel-Dev-7c3aed?style=flat-square" alt="Channel: Dev" /></a>
   <a href="https://github.com/Chiron-404/agy-prism-ui/releases/latest"><img src="https://img.shields.io/github/v/release/Chiron-404/agy-prism-ui?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/UI%20Languages-%E7%AE%80%E4%B8%AD%20%C2%B7%20%E7%B9%81%E4%B8%AD%20%C2%B7%20EN%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-6366f1?style=flat-square" alt="UI Languages: Simplified Chinese, Traditional Chinese, English, Japanese" />
-  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml?query=branch%3Adev"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=dev&style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="https://github.com/Chiron-404/agy-prism-ui/actions/workflows/test.yml?query=branch%3Adevelop"><img src="https://img.shields.io/github/actions/workflow/status/Chiron-404/agy-prism-ui/test.yml?branch=develop&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-0f172a?style=flat-square" alt="License: GPL-3.0" /></a>
 </p>
 
 **简体中文** | [繁體中文](./README.zh-TW.md) | [English](./README.en.md) | [日本語](./README.ja.md) | [更新日志](./CHANGELOG.md)
 
 > [!TIP]
-> **当前所在分支：开发版通道（`dev` · `v2.x.x-dev`）**
+> **当前所在分支：`develop`（开发版通道 `dev` · `v2.x.x-dev`）**
 > 本分支在正式版全部功能（含四语 UI 与三通道热更新）基础上，开放 **侧栏「设置」页**、**运行时扩展总线** 与 **高可自定义接口**（默认更新通道为 `dev`）。
 > - 返回稳定发行版：**[`main`（正式版 `stable`）](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
 > - 切换至预览测试版：**[`preview`（预览版 `preview`）](https://github.com/Chiron-404/agy-prism-ui/tree/preview)**
@@ -23,7 +23,7 @@
 
 ## Dev 通道专属能力
 
-除包含 `main` 正式版的全部功能外，`dev` 分支额外提供面向高阶定制与二次开发的专属能力：
+除包含 `main` 正式版的全部功能外，`develop` 分支额外提供面向高阶定制与二次开发的专属能力：
 
 - **Plugins 侧栏「设置」页**：在对话顶部 `… → Plugins → Agy Prism UI` 恢复「统计 / 设置」双页切换，一站式调整四语言、光学配色、上下文列顺序、三通道更新检查与 Dev 自定义参数。
 - **运行时扩展总线（`globalThis.__agyPrismExt` · v1）**：无需改动核心源码即可注册组件并支持 `dispose()` 自动清理，提供 `registerLens`、`registerOverviewSection`、`registerHeatmapTheme`、`registerStyle`、`onSnapshot`、`onHeatmap`、`unregister`、`list`。
@@ -50,7 +50,7 @@
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **默认推荐**：日常使用首选，包含经过验证的稳定功能与简洁界面。 |
 | `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **抢先体验**：即将并入正式版的新功能与多语言细节预览。 |
-| `dev` | [`dev`](https://github.com/Chiron-404/agy-prism-ui/tree/dev) · `v2.x.x-dev` | **进阶定制与扩展开发**：额外开放侧栏「设置」页、自定义 CSS／版式覆写与 `globalThis.__agyPrismExt` 扩展总线。 |
+| `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **进阶定制与扩展开发**：额外开放侧栏「设置」页、自定义 CSS／版式覆写与 `globalThis.__agyPrismExt` 扩展总线。 |
 
 ## 上下文与速度
 
