@@ -35,7 +35,7 @@
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **預設推薦**：日常使用首選，包含經過驗證的穩定功能與簡潔介面。 |
 | `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **搶先體驗**：即將併入正式版的新功能與多語言細節預覽。 |
-| `dev` | [`dev`](https://github.com/Chiron-404/agy-prism-ui/tree/dev) · `v2.x.x-dev` | **進階自訂與擴充開發**：額外開放側欄「設定」頁、自訂 CSS／版面覆寫與 `globalThis.__agyPrismExt` 擴充匯流排。 |
+| `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **進階自訂與擴充開發**：額外開放側欄「設定」頁、自訂 CSS／版面覆寫與 `globalThis.__agyPrismExt` 擴充匯流排。 |
 
 ## 上下文與速度
 

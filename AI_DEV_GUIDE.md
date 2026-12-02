@@ -47,7 +47,7 @@ agy-prism-ui/
 4. **Release Channels (`updater.mjs`)**:
    - `stable`: GitHub Release with `prerelease: false` & tag `vX.Y.Z` (published as `Latest`).
    - `preview`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-beta.N` / `-rc.N`.
-   - `dev`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-dev` / `-dev.N` (built from the `dev` branch).
+   - `dev`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-dev` / `-dev.N` (built from the `develop` branch).
 
 ---
 

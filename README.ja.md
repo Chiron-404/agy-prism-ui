@@ -35,7 +35,7 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **既定・推奨**：日常利用向けの検証済み安定版（シンプルな UI 構成）。 |
 | `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **先行体験**：`main` へ昇格前の新機能・多言語ブラッシュアップをテストできます。 |
-| `dev` | [`dev`](https://github.com/Chiron-404/agy-prism-ui/tree/dev) · `v2.x.x-dev` | **上級カスタマイズ・拡張開発**：サイドバー「設定」タブ、カスタム CSS／レイアウト上書き、`globalThis.__agyPrismExt` 拡張バスを利用可能。 |
+| `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **上級カスタマイズ・拡張開発**：サイドバー「設定」タブ、カスタム CSS／レイアウト上書き、`globalThis.__agyPrismExt` 拡張バスを利用可能。 |
 
 ## コンテキストと生成速度
 
