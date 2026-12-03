@@ -1,7 +1,7 @@
 {
   "name": "agy-prism-ui",
   "displayName": "Agy Prism UI",
-  "version": "2.1.0-pre",
+  "version": "2.1.1-pre",
   "description": "4-language UI (EN / 简中 / 繁中 / 日本語) — Optical UI, Prism halo marquee, Prism Lens real-time telemetry, Overview Telemetry, and Insights activity dashboard for Antigravity Desktop.",
   "logo": "logo.svg"
 }

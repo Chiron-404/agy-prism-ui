@@ -6,6 +6,24 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## v2.1.1-pre (Preview) — 2026-12-03
+
+### 中文
+
+- **上下文过载提醒对齐自动压缩线（80% / 95%）**：底栏与侧栏上下文提醒由原先固定占模型上限 `75% / 90%`，调整为按**自动压缩触发线（`compactionThresholdTokens`）的 `80%` 变黄、`95%` 变红**（未获取到压缩线时自动回退至模型上限），提醒提示语同步更新为四语言。
+- **底部额度 Lens 高并发自适应轮询加速（`quota_poller.mjs`）**：将原本固定 `10s` 缓存升级为四档自适应轮询——紧急触发 `1s` 冷却（当前对话产生新步、新请求计数增加或新报错）、多对话并发突发 `1.5s`（通过 `fs.watch` 监听 `conversations/` 目录下 `.db` / `.db-wal` 写入，15 秒内检测到 2+ 对话并发写入或额度变化）、单对话活跃 `2s`、闲置自动回落 `10s`、失败退避 `3s`，叠加 `150ms` 内联竞速与并发去重，不阻塞 1 秒一次的上下文与速度刷新。
+- **修复更新器 `dev` 通道版本排序**：修正 `updater.mjs` 中 `preTagRank`，使 `-dev`（权重 `10`）高于 `-pre-dev`（权重 `8`）。
+- **四语言 README 与文档完善**：补齐 4 语言 README、三分支通道徽章与指引、外观/热更新指南、Releases 压缩包安装说明、环境要求与隐私本地只读声明，并将侧栏菜单路径修正为 `… → Plugins → Agy Prism UI`。
+
+### English
+
+- **Compaction-Threshold Context Overload Alerts (`80%` / `95%`)**: Context warning thresholds now trigger at **80% (yellow)** and **95% (red)** of the session's auto-compaction threshold (`compactionThresholdTokens`, falling back to `maxContextTokens` when unavailable), with updated 4-locale alert tooltips.
+- **Adaptive High-Concurrency Quota Polling (`quota_poller.mjs`)**: Replaced the fixed `10s` cache with 4-tier adaptive polling (`1s` urgent step/request/error cooldown, `1.5s` multi-session burst via `fs.watch` on `.db`/`.db-wal` writes, `2s` active single-session, `10s` idle backoff, `3s` error backoff) plus `150ms` inline racing and request deduplication so footer animations stay smooth.
+- **Updater `dev` Channel Version Ranking Fix**: Adjusted `preTagRank` in `updater.mjs` so `-dev` (`10`) cleanly outranks `-pre-dev` (`8`).
+- **4-Language README & Documentation Refinements**: Added 4-locale READMEs, channel badges/banners, appearance & hot-updater guides, release ZIP instructions, privacy/requirements notes, and corrected the sidebar path to `… → Plugins → Agy Prism UI`.
+
+---
+
 ## v2.1.0-pre (Preview) — 2026-11-28
 
 ### 中文
