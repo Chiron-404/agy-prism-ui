@@ -6,6 +6,24 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.1](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.1) — 2026-12-03
+
+### 中文
+
+- **上下文过载提醒对齐自动压缩线（80% / 95%）**：底栏与侧栏上下文提醒调整为按自动压缩触发线（`compactionThresholdTokens`）的 **`80%` 变黄 / `95%` 变红**（未获取到压缩线时回退至模型上下文上限），并更新四语言提醒提示语。
+- **底部额度 Lens 高并发自适应轮询加速（`quota_poller.mjs`）**：由固定 `10s` 缓存升级为四档自适应轮询（`1s` 紧急触发、`1.5s` 多对话并发突发、`2s` 单会话活跃、`10s` 闲置回落、`3s` 失败退避），通过 `fs.watch` 监听 `.db`/`.db-wal` 写入并结合 `150ms` 内联竞速与并发去重，不阻塞 1 秒刷新的底栏动效。
+- **修复更新器 `dev` 通道版本排序**：修正 `preTagRank`，确保 `-dev`（`10`）优先于 `-pre-dev`（`8`）。
+- **四语言 README 与文档完善**：同步四语言文档、通道徽章与引导、外观/热更新指南及 `… → Plugins → Agy Prism UI` 菜单路径修正。
+
+### English
+
+- **Compaction-Threshold Context Overload Alerts (`80%` / `95%`)**: Context warnings now trigger at **80% (yellow)** and **95% (red)** of the session's auto-compaction threshold (`compactionThresholdTokens`, falling back to `maxContextTokens` if unavailable), with updated 4-locale tooltips.
+- **Adaptive High-Concurrency Quota Polling (`quota_poller.mjs`)**: Replaced the fixed `10s` cache with 4-tier adaptive polling (`1s` urgent cooldown, `1.5s` multi-session burst via `.db`/`.db-wal` file watcher, `2s` active session, `10s` idle, `3s` error backoff) plus `150ms` inline racing and deduplication without blocking the 1s footer marquee.
+- **Updater `dev` Channel Version Ranking Fix**: Updated `preTagRank` so `-dev` (`10`) outranks `-pre-dev` (`8`).
+- **4-Language README & Docs Refinements**: Synced 4-locale documentation, channel badges, appearance/updater guides, and corrected the menu path to `… → Plugins → Agy Prism UI`.
+
+---
+
 ## [v2.1.0](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.0) — 2026-11-29
 
 ### 中文
