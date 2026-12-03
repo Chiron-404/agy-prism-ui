@@ -590,8 +590,8 @@ const PV_CARD_PREVIEW = {
   </div>`,
   showContextWarnings: `<div class="pv-ctx-warn">
     <span class="pv-pill pv-cw-1">${PV_SVG.db}<span class="pv-cw-val">40%</span></span>
-    <span class="pv-pill pv-cw-2">${PV_SVG.db}<span class="pv-cw-val">75%</span></span>
-    <span class="pv-pill pv-cw-3">${PV_SVG.db}<span class="pv-cw-val">90%</span></span>
+    <span class="pv-pill pv-cw-2">${PV_SVG.db}<span class="pv-cw-val">80%</span></span>
+    <span class="pv-pill pv-cw-3">${PV_SVG.db}<span class="pv-cw-val">95%</span></span>
   </div>`,
   showRequestErrors: `<div class="pv-err-strip">
     <span class="pv-pill">${PV_SVG.db}<span>42%</span></span>
@@ -1069,7 +1069,7 @@ const UI_HTML = `<!DOCTYPE html>
     .pv-cache-warn .pv-svg { transition: color .18s ease; }
     [data-setting-card="showCacheWarnings"][data-checked="true"] .pv-ca-2 .pv-svg { color: #d4940a; }
     [data-setting-card="showCacheWarnings"][data-checked="true"] .pv-ca-3 .pv-svg { color: #e06c75; }
-    /* Context warning colors: normal stays neutral; only 75% / 90% change color. */
+    /* Context warning colors: normal stays neutral; only 80% / 95% of compaction line change color. */
     .pv-ctx-warn { display: flex; align-items: center; gap: 6px; }
     .pv-ctx-warn .pv-pill { flex: 0 0 auto; }
     .pv-cw-val { color: var(--muted-foreground, #8e8e93); font-weight: 400; transition: color .18s ease; }
