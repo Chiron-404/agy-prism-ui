@@ -682,6 +682,7 @@ export function createOverviewRenderer() {
         + `</section>`
         + `<section class="ov-card stats-history" id="ov-history-root" hidden></section>`
         + `<div id="ov-ext-root" class="ov-ext-root" hidden></div>`
+        + `<style id="ov-ext-styles"></style>`
         + `</div>`
         + `</div>`;
       wrap = shadow.getElementById('ov-telemetry-wrap');
@@ -782,6 +783,11 @@ export function createOverviewRenderer() {
     shadow.getElementById('ov-val-out-pct').textContent = pctStr(out);
 
     presentation.renderSidebarHistory(shadow.getElementById('ov-history-root'), d.history, maxCtx, labels, Date.now(), options.convPath || '');
+    const extStyleEl = shadow.getElementById('ov-ext-styles');
+    if (extStyleEl) {
+      const css = options.enableExtensions !== false ? (globalThis.__agyPrismExt?.getStylesCss?.() || '') : '';
+      if (extStyleEl.textContent !== css) extStyleEl.textContent = css;
+    }
     const extRoot = shadow.getElementById('ov-ext-root');
     if (extRoot) {
       const sections = options.enableExtensions !== false
@@ -822,9 +828,9 @@ export function createOverviewRenderer() {
   }
 
   return {
-    version: 7,
+    version: 8,
     renderOverviewTelemetry,
   };
 }
 
-export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== 7) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})();`;
+export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== 8) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})();`;

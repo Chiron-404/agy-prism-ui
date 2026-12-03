@@ -78,11 +78,11 @@ function pageMount(d) {
   }
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '127') {
+  if (root.getAttribute('data-deck-ver') !== '128') {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '127');
+    root.setAttribute('data-deck-ver', '128');
     root._speedActivity = null;
     root._motionPrev = null;
     root.style.cssText = [
@@ -692,6 +692,7 @@ function pageMount(d) {
         </div>
       </div>
       <span class="dk-ext-lenses" data-el="extLenses" style="display:inline-flex;align-items:center;gap:4px"></span>
+      <style data-el="extStyles"></style>
     `;
 
     // Only native layout integration stays outside the shadow boundary.
@@ -1364,6 +1365,11 @@ function pageMount(d) {
   }
   presentation.apply(root, d.prefs);
   applyModelQuota();
+  const extStylesEl = root.querySelector('[data-el="extStyles"]');
+  if (extStylesEl) {
+    const extCss = d.enableExtensions !== false ? (globalThis.__agyPrismExt?.getStylesCss?.() || '') : '';
+    if (extStylesEl.textContent !== extCss) extStylesEl.textContent = extCss;
+  }
   const extLensesEl = root.querySelector('[data-el="extLenses"]');
   if (extLensesEl) {
     const extLenses = d.enableExtensions !== false ? (globalThis.__agyPrismExt?.getLenses?.() || []) : [];
@@ -1855,7 +1861,7 @@ function installRuntime(owner, hash) {
       hmUi.renderHomeHeatmapCard(homeHost.shadowRoot, heatmapData, {
         prefs: opticalPrefs,
         updateStatus,
-        defaultCollapsed: devConfig?.insightsDefaultExpanded === true ? false : undefined,
+        defaultCollapsed: devConfig ? !devConfig.insightsDefaultExpanded : false,
         onOpenFull: () => {
           heatmapOpen = true;
           heatmapOpenUpdate = false;
@@ -2071,7 +2077,7 @@ function installRuntime(owner, hash) {
         needDevState: !devConfig,
         needDevExt: !extHash,
         versions: {
-          deck: '127',
+          deck: '128',
           ui: globalThis.__agyPrismPresentation?.version ?? null,
           optical: globalThis.__agyPrismOptical?.version ?? null,
           heatmap: globalThis.__agyPrismHeatmapUI?.version ?? null,
@@ -2210,6 +2216,7 @@ export function startDeckInjector(inspect, options = {}) {
   let lastErr = '';
   let stopped = false;
   let busy = false;
+  let tickPromise = null;
   let activeUpdateSeq = -1;
   // 'unknown' until the first lookup; the sidebar explains 'missing' / 'unreachable'.
   let cdpState = 'unknown';
@@ -2305,128 +2312,139 @@ export function startDeckInjector(inspect, options = {}) {
     await stop();
     (options.onSuperseded || (() => process.exit(0)))();
   };
-  const tick = async () => {
-    if (busy || stopped) return;
+  const tick = () => {
+    if (busy || stopped) return tickPromise || Promise.resolve();
     busy = true;
-    try {
-      for (const target of await pages()) {
-        if (stopped) break;
-        try {
-          const entry = sockets.get(target.id) || await connect(target);
-          let state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner})??null`, target.id);
-          if (state === undefined || stopped) continue;
-          if (state === 'superseded') return await supersede();
-          if (state?.owner === owner) {
-            if (state.versions) latestVersions = state.versions;
-            if ('extReport' in state) latestExtReport = state.extReport;
-          }
-          if (state?.owner !== owner || state.hash !== bundle.hash) {
-            const installed = await evaluate(entry, bundle.code, target.id);
-            if (installed === 'superseded') return await supersede();
-            if (!installed || stopped) continue;
-            entry.lastPayload = '';
-            state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner})??null`, target.id);
-          }
-          if (state === 'superseded') return await supersede();
-          if (state?.owner === owner) {
-            if (state.versions) latestVersions = state.versions;
-            if ('extReport' in state) latestExtReport = state.extReport;
-          }
-          if (typeof options.updateSettings === 'function' && state?.owner === owner && state.pendingSettingsPatch) {
-            const saved = options.updateSettings(state.pendingSettingsPatch);
-            const savedPayload = JSON.stringify(saved);
-            if (!stopped) {
-              const ackArg = Number.isFinite(state.settingsPatchSeq) ? `,${state.settingsPatchSeq}` : '';
-              const appliedOpt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyOptical(${savedPayload},${owner}${ackArg})??false`, target.id);
-              if (appliedOpt === 'superseded') return await supersede();
-              if (appliedOpt) entry.lastOpticalPayload = savedPayload;
+    const run = (async () => {
+      try {
+        for (const target of await pages()) {
+          if (stopped) break;
+          try {
+            const entry = sockets.get(target.id) || await connect(target);
+            let state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner})??null`, target.id);
+            if (state === undefined || stopped) continue;
+            if (state === 'superseded') return await supersede();
+            if (state?.owner === owner) {
+              if (state.versions) latestVersions = state.versions;
+              if ('extReport' in state) latestExtReport = state.extReport;
             }
-          } else if (typeof options.getPrefs === 'function' && state?.owner === owner) {
-            const prefs = options.getPrefs();
-            const prefsPayload = JSON.stringify(prefs);
-            if ((state.needOpticalPrefs || entry.lastOpticalPayload !== prefsPayload) && !stopped) {
-              const appliedOpt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyOptical(${prefsPayload},${owner})??false`, target.id);
-              if (appliedOpt === 'superseded') return await supersede();
-              if (appliedOpt) entry.lastOpticalPayload = prefsPayload;
+            if (state?.owner !== owner || state.hash !== bundle.hash) {
+              const installed = await evaluate(entry, bundle.code, target.id);
+              if (installed === 'superseded') return await supersede();
+              if (!installed || stopped) continue;
+              entry.lastPayload = '';
+              state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner})??null`, target.id);
             }
-          }
-          if (typeof options.runUpdateAction === 'function' && state?.owner === owner && state.pendingUpdateAction) {
-            const act = state.pendingUpdateAction;
-            if (act.seq !== activeUpdateSeq) {
-              activeUpdateSeq = act.seq;
-              void Promise.resolve(options.runUpdateAction(act)).catch(err => {
-                logOnce('update action failed: ' + (err?.message || err));
-              });
+            if (state === 'superseded') return await supersede();
+            if (state?.owner === owner) {
+              if (state.versions) latestVersions = state.versions;
+              if ('extReport' in state) latestExtReport = state.extReport;
             }
-            if (typeof options.getUpdateStatus === 'function' && !stopped) {
+            if (typeof options.updateSettings === 'function' && state?.owner === owner && state.pendingSettingsPatch) {
+              const saved = options.updateSettings(state.pendingSettingsPatch);
+              const savedPayload = JSON.stringify(saved);
+              if (!stopped) {
+                const ackArg = Number.isFinite(state.settingsPatchSeq) ? `,${state.settingsPatchSeq}` : '';
+                const appliedOpt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyOptical(${savedPayload},${owner}${ackArg})??false`, target.id);
+                if (appliedOpt === 'superseded') return await supersede();
+                if (appliedOpt) entry.lastOpticalPayload = savedPayload;
+              }
+            } else if (typeof options.getPrefs === 'function' && state?.owner === owner) {
+              const prefs = options.getPrefs();
+              const prefsPayload = JSON.stringify(prefs);
+              if ((state.needOpticalPrefs || entry.lastOpticalPayload !== prefsPayload) && !stopped) {
+                const appliedOpt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyOptical(${prefsPayload},${owner})??false`, target.id);
+                if (appliedOpt === 'superseded') return await supersede();
+                if (appliedOpt) entry.lastOpticalPayload = prefsPayload;
+              }
+            }
+            if (typeof options.runUpdateAction === 'function' && state?.owner === owner && state.pendingUpdateAction) {
+              const act = state.pendingUpdateAction;
+              if (act.seq !== activeUpdateSeq) {
+                activeUpdateSeq = act.seq;
+                void Promise.resolve(options.runUpdateAction(act)).catch(err => {
+                  logOnce('update action failed: ' + (err?.message || err));
+                });
+              }
+              if (typeof options.getUpdateStatus === 'function' && !stopped) {
+                const updPayload = JSON.stringify(options.getUpdateStatus());
+                const ackArg = Number.isFinite(state.updateActionSeq) ? `,${state.updateActionSeq}` : '';
+                const appliedUpd = await evaluate(entry, `globalThis.__agyPrismDeck?.applyUpdateStatus(${updPayload},${owner}${ackArg})??false`, target.id);
+                if (appliedUpd === 'superseded') return await supersede();
+                if (appliedUpd) entry.lastUpdatePayload = updPayload;
+              }
+            } else if (typeof options.getUpdateStatus === 'function' && state?.owner === owner) {
               const updPayload = JSON.stringify(options.getUpdateStatus());
-              const ackArg = Number.isFinite(state.updateActionSeq) ? `,${state.updateActionSeq}` : '';
-              const appliedUpd = await evaluate(entry, `globalThis.__agyPrismDeck?.applyUpdateStatus(${updPayload},${owner}${ackArg})??false`, target.id);
-              if (appliedUpd === 'superseded') return await supersede();
-              if (appliedUpd) entry.lastUpdatePayload = updPayload;
+              if ((state.needUpdateStatus || entry.lastUpdatePayload !== updPayload) && !stopped) {
+                const appliedUpd = await evaluate(entry, `globalThis.__agyPrismDeck?.applyUpdateStatus(${updPayload},${owner})??false`, target.id);
+                if (appliedUpd === 'superseded') return await supersede();
+                if (appliedUpd) entry.lastUpdatePayload = updPayload;
+              }
             }
-          } else if (typeof options.getUpdateStatus === 'function' && state?.owner === owner) {
-            const updPayload = JSON.stringify(options.getUpdateStatus());
-            if ((state.needUpdateStatus || entry.lastUpdatePayload !== updPayload) && !stopped) {
-              const appliedUpd = await evaluate(entry, `globalThis.__agyPrismDeck?.applyUpdateStatus(${updPayload},${owner})??false`, target.id);
-              if (appliedUpd === 'superseded') return await supersede();
-              if (appliedUpd) entry.lastUpdatePayload = updPayload;
+            if (typeof options.getDevState === 'function' && state?.owner === owner) {
+              const devState = options.getDevState();
+              const devPayload = JSON.stringify(devState);
+              if ((state.needDevState || entry.lastDevPayload !== devPayload) && !stopped) {
+                const appliedDev = await evaluate(entry, `globalThis.__agyPrismDeck?.applyDevConfig(${JSON.stringify(devState.config)},${JSON.stringify(devState.customCss || '')},${owner})??false`, target.id);
+                if (appliedDev === 'superseded') return await supersede();
+                if (appliedDev) entry.lastDevPayload = devPayload;
+              }
             }
-          }
-          if (typeof options.getDevState === 'function' && state?.owner === owner) {
-            const devState = options.getDevState();
-            const devPayload = JSON.stringify(devState);
-            if ((state.needDevState || entry.lastDevPayload !== devPayload) && !stopped) {
-              const appliedDev = await evaluate(entry, `globalThis.__agyPrismDeck?.applyDevConfig(${JSON.stringify(devState.config)},${JSON.stringify(devState.customCss || '')},${owner})??false`, target.id);
-              if (appliedDev === 'superseded') return await supersede();
-              if (appliedDev) entry.lastDevPayload = devPayload;
-            }
-          }
-          if (typeof options.getDevExtensions === 'function' && state?.owner === owner) {
-            const extPayload = options.getDevExtensions();
-            const extSig = String(extPayload?.hash || '');
-            if ((state.needDevExt || entry.lastExtHash !== extSig) && !stopped) {
-              const appliedExt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyDevExtensions(${JSON.stringify(extPayload)},${owner})??false`, target.id);
-              if (appliedExt === 'superseded') return await supersede();
-              if (appliedExt) {
-                entry.lastExtHash = extSig;
-                const nextState = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner})??null`, target.id);
-                if (nextState && typeof nextState === 'object') {
-                  if (nextState.versions) latestVersions = nextState.versions;
-                  if ('extReport' in nextState) latestExtReport = nextState.extReport;
+            if (typeof options.getDevExtensions === 'function' && state?.owner === owner) {
+              const extPayload = options.getDevExtensions();
+              const extSig = String(extPayload?.hash || '');
+              if ((state.needDevExt || entry.lastExtHash !== extSig) && !stopped) {
+                const appliedExt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyDevExtensions(${JSON.stringify(extPayload)},${owner})??false`, target.id);
+                if (appliedExt === 'superseded') return await supersede();
+                if (appliedExt) {
+                  entry.lastExtHash = extSig;
+                  const nextState = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner})??null`, target.id);
+                  if (nextState && typeof nextState === 'object') {
+                    if (nextState.versions) latestVersions = nextState.versions;
+                    if ('extReport' in nextState) latestExtReport = nextState.extReport;
+                  }
                 }
               }
             }
-          }
-          if (typeof options.getHeatmap === 'function' && state?.owner === owner && state.heatmapWantData) {
-            const hm = await options.getHeatmap(!!state.heatmapForceRefresh);
-            if (hm && !stopped) {
-              const appliedHm = await evaluate(entry, `globalThis.__agyPrismDeck?.applyHeatmap(${JSON.stringify(hm)},${owner})??false`, target.id);
-              if (appliedHm === 'superseded') return await supersede();
+            if (typeof options.getHeatmap === 'function' && state?.owner === owner && state.heatmapWantData) {
+              const hm = await options.getHeatmap(!!state.heatmapForceRefresh);
+              if (hm && !stopped) {
+                const appliedHm = await evaluate(entry, `globalThis.__agyPrismDeck?.applyHeatmap(${JSON.stringify(hm)},${owner})??false`, target.id);
+                if (appliedHm === 'superseded') return await supersede();
+              }
             }
+            if (state?.owner !== owner || !state.path || state.hasFooter === false) continue;
+            if (typeof state.footerModelText === 'string') latestFooterModelText = state.footerModelText;
+            const match = state.path.match(/\/c\/([0-9a-f-]{36})/);
+            const data = await inspect(match ? match[1] : '', true);
+            if (!data || data.error || stopped) continue;
+            const payload = JSON.stringify(data);
+            if (entry.lastPayload !== payload || entry.lastPath !== state.path) {
+              const applied = await evaluate(entry, `globalThis.__agyPrismDeck?.apply(${payload},${JSON.stringify(state.path)},${owner})??false`, target.id);
+              if (applied === 'superseded') return await supersede();
+              if (applied) { entry.lastPayload = payload; entry.lastPath = state.path; }
+              else entry.lastPayload = '';
+            }
+            lastErr = '';
+          } catch (error) {
+            const entry = sockets.get(target.id);
+            if (entry) retire(entry, target.id);
+            logOnce('page ' + target.id + ': ' + error.message);
           }
-          if (state?.owner !== owner || !state.path || state.hasFooter === false) continue;
-          if (typeof state.footerModelText === 'string') latestFooterModelText = state.footerModelText;
-          const match = state.path.match(/\/c\/([0-9a-f-]{36})/);
-          const data = await inspect(match ? match[1] : '', true);
-          if (!data || data.error || stopped) continue;
-          const payload = JSON.stringify(data);
-          if (entry.lastPayload !== payload || entry.lastPath !== state.path) {
-            const applied = await evaluate(entry, `globalThis.__agyPrismDeck?.apply(${payload},${JSON.stringify(state.path)},${owner})??false`, target.id);
-            if (applied === 'superseded') return await supersede();
-            if (applied) { entry.lastPayload = payload; entry.lastPath = state.path; }
-            else entry.lastPayload = '';
-          }
-          lastErr = '';
-        } catch (error) {
-          const entry = sockets.get(target.id);
-          if (entry) retire(entry, target.id);
-          logOnce('page ' + target.id + ': ' + error.message);
         }
+      } finally {
+        busy = false;
+        if (tickPromise === run) tickPromise = null;
       }
-    } finally { busy = false; }
+    })();
+    tickPromise = run;
+    return run;
   };
   const reinject = async () => {
+    if (stopped) return { ok: false, reason: 'stopped' };
+    if (tickPromise) {
+      await Promise.race([tickPromise, new Promise(r => setTimeout(r, 3000))]).catch(() => {});
+    }
     if (stopped) return { ok: false, reason: 'stopped' };
     await Promise.all([...sockets].map(async ([id, entry]) => {
       try { await evaluate(entry, `globalThis.__agyPrismDeck?.owner===${owner}&&globalThis.__agyPrismDeck.dispose()`, id); }

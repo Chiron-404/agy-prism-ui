@@ -1514,6 +1514,14 @@ const UI_HTML = `<!DOCTYPE html>
     let sidebarView = 'stats';
     const sidebarViews = ['stats', 'settings', 'dev'];
     const sidebarScroll = { stats: 0, settings: 0, dev: 0 };
+    function apiOptions(path) {
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get('token') || window.sidecar?.token || '';
+      const query = new URLSearchParams();
+      if (token) query.set('token', token);
+      const sep = path.includes('?') ? '&' : '?';
+      return { url: path + (query.size ? sep + query : ''), headers: token ? { 'X-Sidecar-Token': token } : {} };
+    }
     function selectSidebarView(view, focus = false) {
       if (view !== 'stats' && view !== 'settings' && view !== 'dev') return;
       if (view !== sidebarView) {
@@ -1528,7 +1536,9 @@ const UI_HTML = `<!DOCTYPE html>
           document.getElementById('sidebar-' + name).hidden = !selected;
         }
         renderCdpNotice();
-        if (view === 'dev') void refreshDevConsole?.();
+        if (view === 'dev') {
+          try { void devConsole?.refresh?.(); } catch {}
+        }
         window.scrollTo({ top: sidebarScroll[view], behavior: 'instant' });
       }
       if (focus) document.getElementById('sidebar-tab-' + view).focus({ preventScroll: true });
@@ -1536,10 +1546,6 @@ const UI_HTML = `<!DOCTYPE html>
     for (const view of sidebarViews) {
       document.getElementById('sidebar-tab-' + view).addEventListener('click', () => selectSidebarView(view));
     }
-    sidebarTabs.querySelector('.sidebar-toggle-track').addEventListener('click', () => {
-      const nextIdx = (sidebarViews.indexOf(sidebarView) + 1) % sidebarViews.length;
-      selectSidebarView(sidebarViews[nextIdx], true);
-    });
     sidebarTabs.addEventListener('keydown', event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
@@ -1582,6 +1588,41 @@ const UI_HTML = `<!DOCTYPE html>
       else delete document.body.dataset.optSurface;
     }
     window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => syncOpticalSurface(prefs));
+    let lastUpdateStatus = null;
+    ${getDevConsoleClientScript()}
+    function renderUpdateBox(st) {
+      const box = document.querySelector('[data-upd-box]');
+      if (!box || !st) return;
+      lastUpdateStatus = st;
+      const tDev = (k, fb) => {
+        try { return devConsole?.t?.(k) || fb; } catch { return fb; }
+      };
+      const verEl = box.querySelector('[data-upd-ver]');
+      const stEl = box.querySelector('[data-upd-status]');
+      const applyBtn = box.querySelector('[data-upd-btn="apply"]');
+      const checkBtn = box.querySelector('[data-upd-btn="check"]');
+      if (verEl) verEl.textContent = 'v' + String(st.currentVersion || '');
+      if (stEl) {
+        stEl.textContent = st.applying
+          ? tDev('updApplying', 'Updating...')
+          : st.checking
+            ? tDev('updChecking', 'Checking...')
+            : st.error
+              ? (tDev('updFailed', 'Failed: ') + st.error)
+              : st.updateAvailable
+                ? ((st.actionKind === 'switch' ? tDev('updSwitch', 'Switch to ') : tDev('updAvailable', 'New: ')) + (st.latest?.tag || ''))
+                : (st.lastCheckedAt ? tDev('updUpToDate', 'Up to date') : tDev('updClickCheck', 'Click to check'));
+      }
+      if (applyBtn) {
+        applyBtn.hidden = !st.updateAvailable || st.state === 'applied';
+        applyBtn.disabled = Boolean(st.applying);
+        applyBtn.textContent = st.actionKind === 'switch' ? tDev('updBtnSwitch', 'Switch') : tDev('updBtnApply', 'Update');
+      }
+      if (checkBtn) {
+        checkBtn.disabled = Boolean(st.checking || st.applying);
+        checkBtn.textContent = tDev('updBtnCheck', 'Check now');
+      }
+    }
     function applySettings(next) {
       prefs = { ...prefs, ...next };
       labels = presentation.apply(document.body, prefs);
@@ -1591,7 +1632,14 @@ const UI_HTML = `<!DOCTYPE html>
       sidebarTabs.setAttribute('aria-label', settingsLabels.sidebarNavigation);
       document.getElementById('sidebar-tab-stats').textContent = settingsLabels.sidebarStats;
       document.getElementById('sidebar-tab-settings').textContent = settingsLabels.sidebarSettings;
-      if (typeof applyDevConsoleLocale === 'function') applyDevConsoleLocale(prefs.settingsLanguage || 'zh-CN');
+      try { devConsole?.applyLocale?.(prefs.settingsLanguage || 'zh-CN'); } catch {}
+      if (lastUpdateStatus) renderUpdateBox(lastUpdateStatus);
+      else {
+        const chkBtn = document.querySelector('[data-upd-btn="check"]');
+        const stEl = document.querySelector('[data-upd-status]');
+        if (chkBtn && devConsole?.t) chkBtn.textContent = devConsole.t('updBtnCheck');
+        if (stEl && devConsole?.t) stEl.textContent = devConsole.t('updReady');
+      }
       document.getElementById('sidebar-stats').lang = document.body.dataset.language;
       for (const select of document.querySelectorAll('.settings select[name]')) select.value = prefs[select.name];
       for (const checkbox of document.querySelectorAll('.settings input[name][type="checkbox"]')) {
@@ -1624,15 +1672,6 @@ const UI_HTML = `<!DOCTYPE html>
         swatch.removeAttribute('title');
       }
       if (lastData) renderData(lastData);
-    }
-    applySettings(prefs);
-    function apiOptions(path) {
-      const params = new URLSearchParams(window.location.search);
-      const token = params.get('token') || window.sidecar?.token || '';
-      const query = new URLSearchParams();
-      if (token) query.set('token', token);
-      const sep = path.includes('?') ? '&' : '?';
-      return { url: path + (query.size ? sep + query : ''), headers: token ? { 'X-Sidecar-Token': token } : {} };
     }
     async function saveSettings(patch) {
         if (savingSettings) return;
@@ -1747,21 +1786,9 @@ const UI_HTML = `<!DOCTYPE html>
       try {
         const api = apiOptions('/api/update/status');
         const res = await fetch(api.url, { headers: api.headers });
+        if (!res.ok) return;
         const st = await res.json();
-        const verEl = box.querySelector('[data-upd-ver]');
-        const stEl = box.querySelector('[data-upd-status]');
-        const applyBtn = box.querySelector('[data-upd-btn="apply"]');
-        const checkBtn = box.querySelector('[data-upd-btn="check"]');
-        if (verEl) verEl.textContent = 'v' + String(st.currentVersion || '');
-        if (stEl) {
-          stEl.textContent = st.applying ? '正在更新…' : st.checking ? '正在检查…' : st.error ? ('失败：' + st.error) : st.updateAvailable ? ((st.actionKind === 'switch' ? '可切换 ' : '发现新版 ') + (st.latest?.tag || '')) : (st.lastCheckedAt ? '已是最新' : '点击检查');
-        }
-        if (applyBtn) {
-          applyBtn.hidden = !st.updateAvailable || st.state === 'applied';
-          applyBtn.disabled = Boolean(st.applying);
-          applyBtn.textContent = st.actionKind === 'switch' ? '一键切换' : '一键更新';
-        }
-        if (checkBtn) checkBtn.disabled = Boolean(st.checking || st.applying);
+        renderUpdateBox(st);
       } catch {}
     }
     document.querySelector('[data-upd-btn="check"]')?.addEventListener('click', async () => {
@@ -1774,10 +1801,9 @@ const UI_HTML = `<!DOCTYPE html>
       await fetch(api.url, { method: 'POST', headers: { ...api.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ channel: prefs.updateChannel }) });
       await refreshUpdateBox();
     });
-    ${getDevConsoleClientScript()}
-    applyDevConsoleLocale(prefs.settingsLanguage || 'zh-CN');
-    void refreshUpdateBox();
-    void refreshDevConsole();
+    applySettings(prefs);
+    try { void refreshUpdateBox(); } catch {}
+    try { void devConsole?.refresh?.(); } catch {}
     function fmtK(n) {
       return presentation.formatTokens(n);
     }
@@ -1944,13 +1970,14 @@ const UI_HTML = `<!DOCTYPE html>
         renderCdpNotice();
     }
 
-    // Shown on both tabs; text follows the open tab's language.
+    // Shown on all tabs; Settings & Dev follow settingsLanguage, Statistics follows display language.
     function renderCdpNotice() {
       const notice = document.getElementById('cdp-notice');
       notice.hidden = !['missing', 'unreachable'].includes(lastData?.deckCdp);
       if (notice.hidden) return;
-      const dict = sidebarView === 'settings' ? settingsLabels : labels;
-      notice.lang = sidebarView === 'settings' ? prefs.settingsLanguage : document.body.dataset.language;
+      const useSettingsLang = sidebarView === 'settings' || sidebarView === 'dev';
+      const dict = useSettingsLang ? settingsLabels : labels;
+      notice.lang = useSettingsLang ? prefs.settingsLanguage : document.body.dataset.language;
       for (const node of notice.querySelectorAll('[data-cdp-i18n]')) {
         const value = dict?.[node.dataset.cdpI18n];
         if (value && node.textContent !== value) node.textContent = value;
@@ -2093,6 +2120,9 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
     return { ok: true };
   }, 'POST');
   app.api('/api/dev/restart', () => {
+    if (updater?.getStatus?.()?.applying) {
+      return { ok: false, error: 'Update is currently applying; restart blocked.' };
+    }
     setTimeout(() => { void shutdownHandler?.('dev-console-restart'); }, 150).unref?.();
     return { ok: true, restarting: true };
   }, 'POST');
@@ -2107,7 +2137,8 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
     let schemaSample = null;
     if (data?.includeSchema === '1' || data?.includeSchema === true) {
       try {
-        const snap = await inspectConversation(latestConvId || app.config.conversationId || '');
+        const convId = data?.conversationId || app.config.conversationId || latestConvId || '';
+        const snap = await inspectConversation(convId);
         schemaSample = sanitizeDiagnostics({
           contextTokens: snap?.contextTokens,
           maxContextTokens: snap?.maxContextTokens,

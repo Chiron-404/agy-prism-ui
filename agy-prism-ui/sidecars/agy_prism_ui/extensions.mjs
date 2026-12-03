@@ -5,8 +5,12 @@ export function createExtensionBus() {
   const styles = new Map();
   const snapshotListeners = new Set();
   const heatmapListeners = new Set();
+  const BUILTIN_THEMES = new Set(['blue', 'sunset', 'green', 'purple', 'aurora', 'ocean']);
   const userOwned = {
-    ids: new Set(),
+    lenses: new Set(),
+    overviewSections: new Set(),
+    heatmapThemes: new Set(),
+    styles: new Set(),
     unsubs: new Set(),
   };
   let lastExtHash = '';
@@ -44,7 +48,7 @@ export function createExtensionBus() {
 
   function registerHeatmapTheme(id, themeDef = {}) {
     const key = safeId(id);
-    if (!key || !Array.isArray(themeDef?.light) || themeDef.light.length !== 6 || !Array.isArray(themeDef?.dark) || themeDef.dark.length !== 6) {
+    if (!key || BUILTIN_THEMES.has(key) || !Array.isArray(themeDef?.light) || themeDef.light.length !== 6 || !Array.isArray(themeDef?.dark) || themeDef.dark.length !== 6) {
       return false;
     }
     const normalized = {
@@ -119,23 +123,45 @@ export function createExtensionBus() {
     return Object.fromEntries(customThemes.entries());
   }
 
+  function unregisterLens(id) {
+    const key = safeId(id);
+    return key ? lenses.delete(key) : false;
+  }
+
+  function unregisterOverviewSection(id) {
+    const key = safeId(id);
+    return key ? overviewSections.delete(key) : false;
+  }
+
+  function unregisterHeatmapTheme(id) {
+    const key = safeId(id);
+    if (!key || !customThemes.delete(key)) return false;
+    try { globalThis.__agyPrismHeatmapUI?.unregisterTheme?.(key); } catch {}
+    return true;
+  }
+
+  function unregisterStyle(id) {
+    const key = safeId(id);
+    if (!key || !styles.delete(key)) return false;
+    if (typeof document !== 'undefined') {
+      document.querySelector(`style[data-agy-ext-style="${key}"]`)?.remove?.();
+    }
+    return true;
+  }
+
   function unregister(id) {
     const key = safeId(id);
     if (!key) return false;
     let removed = false;
-    if (lenses.delete(key)) removed = true;
-    if (overviewSections.delete(key)) removed = true;
-    if (customThemes.delete(key)) {
-      removed = true;
-      try { globalThis.__agyPrismHeatmapUI?.unregisterTheme?.(key); } catch {}
-    }
-    if (styles.delete(key)) {
-      removed = true;
-      if (typeof document !== 'undefined') {
-        document.querySelector(`style[data-agy-ext-style="${key}"]`)?.remove?.();
-      }
-    }
+    if (unregisterLens(key)) removed = true;
+    if (unregisterOverviewSection(key)) removed = true;
+    if (unregisterHeatmapTheme(key)) removed = true;
+    if (unregisterStyle(key)) removed = true;
     return removed;
+  }
+
+  function getStylesCss() {
+    return [...styles.values()].join('\n');
   }
 
   function list() {
@@ -154,10 +180,14 @@ export function createExtensionBus() {
       try { off(); } catch {}
     }
     userOwned.unsubs.clear();
-    for (const id of [...userOwned.ids]) {
-      unregister(id);
-    }
-    userOwned.ids.clear();
+    for (const id of [...userOwned.lenses]) unregisterLens(id);
+    for (const id of [...userOwned.overviewSections]) unregisterOverviewSection(id);
+    for (const id of [...userOwned.heatmapThemes]) unregisterHeatmapTheme(id);
+    for (const id of [...userOwned.styles]) unregisterStyle(id);
+    userOwned.lenses.clear();
+    userOwned.overviewSections.clear();
+    userOwned.heatmapThemes.clear();
+    userOwned.styles.clear();
     scriptReports = [];
   }
 
@@ -179,41 +209,48 @@ export function createExtensionBus() {
       const name = String(script?.name || 'unnamed.js');
       const started = Date.now();
       const registered = [];
+      const scriptOwned = {
+        lenses: new Set(),
+        overviewSections: new Set(),
+        heatmapThemes: new Set(),
+        styles: new Set(),
+        unsubs: new Set(),
+      };
       const scoped = {
-        version: 2,
+        version: 3,
         registerLens(id, def) {
           const key = safeId(id);
           const ok = registerLens(id, def);
-          if (ok && key) { userOwned.ids.add(key); registered.push('lens:' + key); }
+          if (ok && key) { scriptOwned.lenses.add(key); registered.push('lens:' + key); }
           return ok;
         },
         registerOverviewSection(id, def) {
           const key = safeId(id);
           const ok = registerOverviewSection(id, def);
-          if (ok && key) { userOwned.ids.add(key); registered.push('overview:' + key); }
+          if (ok && key) { scriptOwned.overviewSections.add(key); registered.push('overview:' + key); }
           return ok;
         },
         registerHeatmapTheme(id, themeDef) {
           const key = safeId(id);
           const ok = registerHeatmapTheme(id, themeDef);
-          if (ok && key) { userOwned.ids.add(key); registered.push('theme:' + key); }
+          if (ok && key) { scriptOwned.heatmapThemes.add(key); registered.push('theme:' + key); }
           return ok;
         },
         registerStyle(id, cssText) {
           const key = safeId(id);
           const ok = registerStyle(id, cssText);
-          if (ok && key) { userOwned.ids.add(key); registered.push('style:' + key); }
+          if (ok && key) { scriptOwned.styles.add(key); registered.push('style:' + key); }
           return ok;
         },
         onSnapshot(fn) {
           const off = onSnapshot(fn);
-          userOwned.unsubs.add(off);
+          scriptOwned.unsubs.add(off);
           registered.push('onSnapshot');
           return off;
         },
         onHeatmap(fn) {
           const off = onHeatmap(fn);
-          userOwned.unsubs.add(off);
+          scriptOwned.unsubs.add(off);
           registered.push('onHeatmap');
           return off;
         },
@@ -223,6 +260,11 @@ export function createExtensionBus() {
       try {
         const fn = new Function('ext', 'api', String(script?.code || ''));
         fn(scoped, scoped);
+        for (const id of scriptOwned.lenses) userOwned.lenses.add(id);
+        for (const id of scriptOwned.overviewSections) userOwned.overviewSections.add(id);
+        for (const id of scriptOwned.heatmapThemes) userOwned.heatmapThemes.add(id);
+        for (const id of scriptOwned.styles) userOwned.styles.add(id);
+        for (const off of scriptOwned.unsubs) userOwned.unsubs.add(off);
         scriptReports.push({
           name,
           ok: true,
@@ -231,12 +273,17 @@ export function createExtensionBus() {
           registered,
         });
       } catch (err) {
+        for (const off of scriptOwned.unsubs) { try { off(); } catch {} }
+        for (const id of scriptOwned.lenses) unregisterLens(id);
+        for (const id of scriptOwned.overviewSections) unregisterOverviewSection(id);
+        for (const id of scriptOwned.heatmapThemes) unregisterHeatmapTheme(id);
+        for (const id of scriptOwned.styles) unregisterStyle(id);
         scriptReports.push({
           name,
           ok: false,
           error: String(err?.message || err || 'Execution error').slice(0, 300),
           durationMs: Math.max(0, Date.now() - started),
-          registered,
+          registered: [],
         });
       }
     }
@@ -245,7 +292,7 @@ export function createExtensionBus() {
 
   function getReport() {
     return {
-      version: 2,
+      version: 3,
       enabled: lastExtEnabled,
       hash: lastExtHash,
       list: list(),
@@ -274,7 +321,7 @@ export function createExtensionBus() {
   }
 
   return {
-    version: 2,
+    version: 3,
     registerLens,
     registerOverviewSection,
     registerHeatmapTheme,
@@ -286,6 +333,7 @@ export function createExtensionBus() {
     getLenses,
     getOverviewSections,
     getHeatmapThemes,
+    getStylesCss,
     runUserExtensions,
     getReport,
     unregister,
@@ -294,4 +342,4 @@ export function createExtensionBus() {
   };
 }
 
-export const getExtensionBusScript = () => `if (globalThis.__agyPrismExt?.version !== 2) globalThis.__agyPrismExt = (${createExtensionBus.toString()})();`;
+export const getExtensionBusScript = () => `if (globalThis.__agyPrismExt?.version !== 3) globalThis.__agyPrismExt = (${createExtensionBus.toString()})();`;

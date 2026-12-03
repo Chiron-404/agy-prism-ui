@@ -420,3 +420,44 @@ test('parseReleasesAtom and checkForUpdates handle 403 fallback, ETag 304, all-c
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('clearCache resets slots/cache and prevents in-flight checkForUpdates from writing stale data', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-upd-clear-'));
+  try {
+    let releaseFetch;
+    const inflightBarrier = new Promise(resolve => { releaseFetch = resolve; });
+    const updater = createUpdater({
+      pluginDir: join(dir, 'plugin'),
+      statePath: join(dir, 'update_state.json'),
+      currentVersion: '2.1.0',
+      getPrefs: () => ({ updateChannel: 'stable', autoCheckUpdates: true }),
+      now: () => new Date(2026, 10, 28, 10, 0, 0).getTime(),
+      fetchImpl: async () => {
+        await inflightBarrier;
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map([['etag', '"stale"']]),
+          async json() {
+            return [{
+              tag_name: 'v2.9.9',
+              prerelease: false,
+              draft: false,
+              published_at: '2026-11-28T09:00:00Z',
+              assets: [{ name: 'agy-prism-ui-v2.9.9.zip', browser_download_url: 'https://github.com/x/a.zip', digest: 'sha256:' + 'a'.repeat(64) }],
+            }];
+          },
+        };
+      },
+    });
+    const pending = updater.checkForUpdates({ channel: 'stable', manual: true });
+    await new Promise(r => setTimeout(r, 15));
+    updater.clearCache();
+    releaseFetch();
+    const status = await pending;
+    assert.equal(status.latest, null);
+    assert.equal(status.updateAvailable, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

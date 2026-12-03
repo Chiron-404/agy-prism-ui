@@ -10,7 +10,7 @@ import { createHeatmapRenderer } from '../agy-prism-ui/sidecars/agy_prism_ui/hea
 
 test('createExtensionBus supports isolated lenses, overview sections, heatmap themes, listeners, and dispose', () => {
   const bus = createExtensionBus();
-  assert.equal(bus.version, 2);
+  assert.equal(bus.version, 3);
 
   assert.equal(bus.registerLens('demo-lens', { order: 10, render: () => '<span>Demo</span>' }), true);
   assert.equal(bus.registerLens('../bad', { render: () => '' }), false);
@@ -35,6 +35,8 @@ test('createExtensionBus supports isolated lenses, overview sections, heatmap th
     light: ['#eff2f6', '#fde68a', '#fbbf24', '#fb923c', '#f43f5e', '#9f1239'],
     dark: ['#161b26', '#452308', '#9a3412', '#ea580c', '#f43f5e', '#fda4af'],
   };
+  // Built-in heatmap theme IDs cannot be overwritten
+  assert.equal(bus.registerHeatmapTheme('blue', customTheme), false);
   assert.equal(bus.registerHeatmapTheme('custom-test', customTheme), true);
 
   const hm = createHeatmapRenderer();
@@ -62,31 +64,34 @@ test('createExtensionBus supports isolated lenses, overview sections, heatmap th
   // Verify serialized script runs cleanly in isolated VM
   const ctx = { globalThis: {} };
   vm.runInNewContext(getExtensionBusScript(), ctx);
-  assert.equal(ctx.globalThis.__agyPrismExt.version, 2);
+  assert.equal(ctx.globalThis.__agyPrismExt.version, 3);
 
-  // Scoped user extension execution, error isolation, and clean reload disposal
+  // Scoped user extension execution, rollback on throw, type-scoped ownership, and clean reload disposal
   const ext = ctx.globalThis.__agyPrismExt;
-  assert.equal(ext.registerLens('manual-lens', { render: () => '<span>Manual</span>' }), true);
+  assert.equal(ext.registerLens('shared-id', { render: () => '<span>Manual</span>' }), true);
   const r1 = ext.runUserExtensions({
     hash: 'h1',
     enabled: true,
     scripts: [
-      { name: 'good.js', code: "ext.registerLens('u-lens', { render: () => 'U' }); ext.onSnapshot(() => {});" },
-      { name: 'bad.js', code: "ext.registerOverviewSection('u-sec', { render: () => 'S' }); throw new Error('bad ext');" },
+      { name: 'good.js', code: "ext.registerStyle('shared-id', '.a{color:red}'); ext.registerLens('u-lens', { render: () => 'U' }); ext.onSnapshot(() => {});" },
+      { name: 'bad.js', code: "ext.registerLens('rollback-lens', { render: () => 'R' }); ext.registerOverviewSection('u-sec', { render: () => 'S' }); throw new Error('bad ext');" },
     ],
   });
   assert.equal(r1.scripts.length, 2);
   assert.equal(r1.scripts[0].ok, true);
   assert.equal(r1.scripts[1].ok, false);
   assert.match(r1.scripts[1].error, /bad ext/);
-  assert.deepEqual([...ext.list().lenses], ['manual-lens', 'u-lens']);
-  assert.deepEqual([...ext.list().overviewSections], ['u-sec']);
+  assert.deepEqual([...r1.scripts[1].registered], []);
+  assert.deepEqual([...ext.list().lenses], ['shared-id', 'u-lens']);
+  assert.deepEqual([...ext.list().overviewSections], []);
+  assert.ok(ext.getStylesCss().includes('.a{color:red}'));
 
-  // Reloading with disabled=false disposes only user-owned registrations, preserving manual-lens
+  // Reloading with disabled=false disposes only user-owned style('shared-id') & lens('u-lens'), preserving manual lens('shared-id')
   const r2 = ext.runUserExtensions({ hash: 'h2', enabled: false, scripts: [] });
   assert.equal(r2.enabled, false);
-  assert.deepEqual([...ext.list().lenses], ['manual-lens']);
-  assert.deepEqual([...ext.list().overviewSections], []);
+  assert.deepEqual([...ext.list().lenses], ['shared-id']);
+  assert.deepEqual([...ext.list().styles], []);
+  assert.equal(ext.getStylesCss(), '');
 });
 
 test('createDevStore normalizes dev settings, caps custom CSS, and builds AI dev prompt', () => {

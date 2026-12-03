@@ -511,6 +511,7 @@ export function createUpdater(options = {}) {
   let checkPromise = null;
   let startupTimer = null;
   let pollTimer = null;
+  let cacheEpoch = 0;
 
   function activeChannel() {
     return normalizeChannel(getPrefs()?.updateChannel);
@@ -612,6 +613,7 @@ export function createUpdater(options = {}) {
     }
     checking = true;
     runtimeError = '';
+    const startEpoch = cacheEpoch;
     checkPromise = (async () => {
       try {
         if (typeof fetchImpl !== 'function') throw new Error('fetch is unavailable');
@@ -631,6 +633,7 @@ export function createUpdater(options = {}) {
             signal: AbortSignal.timeout(15_000),
           });
           if (res.status === 304 && hasCached) {
+            if (cacheEpoch !== startEpoch) return;
             const ts = now();
             persisted.lastCheckedAt = ts;
             persisted.lastCheckError = '';
@@ -642,6 +645,7 @@ export function createUpdater(options = {}) {
           if (res.ok) {
             const releases = await res.json();
             if (!Array.isArray(releases)) throw new Error('Invalid GitHub Releases response');
+            if (cacheEpoch !== startEpoch) return;
             persisted.etag = res.headers?.get?.('etag') || '';
             storeReleases(releases, now());
             savePersisted();
@@ -663,10 +667,12 @@ export function createUpdater(options = {}) {
         // Fall back to GitHub's rate-limit-free releases.atom feed when REST API fails or is throttled.
         try {
           const atomReleases = await fetchReleasesFromAtom();
+          if (cacheEpoch !== startEpoch) return;
           storeReleases(atomReleases, now());
           runtimeError = '';
           savePersisted();
         } catch (atomErr) {
+          if (cacheEpoch !== startEpoch) return;
           const combined = apiErrMsg || atomErr?.message || String(atomErr);
           runtimeError = combined;
           persisted.lastCheckError = combined;
@@ -845,6 +851,8 @@ export function createUpdater(options = {}) {
   }
 
   function clearCache() {
+    cacheEpoch++;
+    persisted.lastSlotByChannel = {};
     persisted.latestByChannel = {};
     persisted.etag = '';
     persisted.lastCheckedAt = 0;

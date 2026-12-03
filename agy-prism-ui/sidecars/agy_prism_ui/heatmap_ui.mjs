@@ -2244,7 +2244,8 @@ ${getDayPopCss(accent, dark)}
     const prefSig = prefs ? [prefs.language, prefs.opticalLightTheme, prefs.opticalDarkTheme, prefs.opticalPrismRim, prefs.opticalGlass, prefs.opticalMotion, prefs.opticalCodeTools, prefs.updateChannel, prefs.autoCheckUpdates].join(':') : '';
     const scaleSig = getScaleSignature(bucket?.weeks52?.scale);
     const updSig = getUpdateSignature(callbacks.updateStatus);
-    const renderKey = JSON.stringify([data?.generatedAt || 0, state.source, state.theme, dark, callbacks.showClose !== false, hasOpticalControl, hasUpdateControl, prefSig, scaleSig, updSig]);
+    const themeSig = Object.keys(THEMES).sort().join(',');
+    const renderKey = JSON.stringify([data?.generatedAt || 0, state.source, state.theme, dark, callbacks.showClose !== false, hasOpticalControl, hasUpdateControl, prefSig, scaleSig, updSig, themeSig]);
     if (root._hmRenderKey === renderKey) {
       const uPop = root.querySelector('.hm-upd-pop');
       const uBtn = root.querySelector('[data-hm-action="update-toggle"]');
@@ -2435,6 +2436,7 @@ ${getDayPopCss(accent, dark)}
       resolveHmLang(pr),
       getScaleSignature(d?.sources?.all?.weeks52?.scale),
       getUpdateSignature(upd),
+      Object.keys(THEMES).sort().join(','),
     ]);
     const lang = resolveHmLang(callbacks.prefs);
     const renderKey = getHomeKey(data, curCollapsed, callbacks.updateStatus, callbacks.prefs);
@@ -2732,7 +2734,7 @@ ${getDayPopCss(accent, dark)}
   } catch {}
 
   return {
-    version: 32,
+    version: 33,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2752,4 +2754,4 @@ ${getDayPopCss(accent, dark)}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 32) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 33) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;
