@@ -20,8 +20,9 @@ agy-prism-ui/
     ├── heatmap.mjs                          # Multi-source SQLite aggregator & dynamic color grading
     ├── heatmap_ui.mjs                       # Insights Home card, 52-week dashboard & Update popover
     ├── updater.mjs                          # 3-channel GitHub Releases checker & transactional hot-updater
-    ├── extensions.mjs                       # Dev channel runtime extension bus (globalThis.__agyPrismExt, v1)
+    ├── extensions.mjs                       # Dev channel runtime extension bus (globalThis.__agyPrismExt, v2)
     ├── dev_config.mjs                       # Dev custom config, CSS sanitizer & AI prompt generator
+    ├── dev_console.mjs                      # 3-tab Dev Console UI, file-backed extension manager & diagnostics
     ├── ui.mjs                               # Shared formatting, i18n dictionaries & history renderer
     ├── settings.mjs                         # Atomic settings store (~/.gemini/config/agy-prism-ui/settings.json)
     ├── model_routing.mjs                    # Orchestrator Plan/Execute/Direct routing & effort parser
@@ -50,14 +51,15 @@ agy-prism-ui/
    - `stable`: GitHub Release with `prerelease: false` & tag `vX.Y.Z` (published as `Latest`).
    - `preview`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-beta.N` / `-rc.N`.
    - `dev`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-dev` / `-dev.N` (built from the `develop` branch).
-5. **Dev Extension Bus (`extensions.mjs`, `globalThis.__agyPrismExt`, `version: 1`) & Dev APIs (`dev_config.mjs`)**:
+5. **Dev Extension Bus (`extensions.mjs`, `globalThis.__agyPrismExt`, `version: 2`) & Dev Console (`dev_console.mjs`, `dev_config.mjs`)**:
    - `registerLens(id, { render(data, ctx), order, position })`: add a custom pill inside the composer footer strip (`position`: `'start' | 'end'`).
    - `registerOverviewSection(id, { title, render(data, ctx), order })`: append a custom section card inside `Overview -> Telemetry` (`#ov-ext-root`).
    - `registerHeatmapTheme(id, { label, light: [6 hexes], dark: [6 hexes], ... })`: register a dynamic Insights heatmap palette.
    - `registerStyle(id, cssText)`: inject managed `<style data-agy-ext-style="...">` cleaned up on `unregister(id)` / `dispose()`.
    - `onSnapshot(fn)` / `onHeatmap(fn)`: subscribe to live telemetry/heatmap updates (returns unsubscribe callback).
-   - `unregister(id)` / `list()` / `dispose()`.
-   - Dev Sidecar endpoints (`POST` requires `X-Sidecar-Token` header or `token` query): `GET/POST /api/dev/config` (`overviewWidthPx` `0` or `320..520`, `uiFontScale` `0.85..1.25`, `customCssEnabled`, `insightsDefaultExpanded`, `enableUserExtensions`), `GET/POST /api/dev/custom-css`, `GET /api/dev/prompt`.
+   - `runUserExtensions(payload)` / `getReport()` / `unregister(id)` / `list()` / `dispose()`.
+   - Persistent user extensions: drop `*.js` / `*.mjs` scripts in `~/.gemini/config/agy-prism-ui/extensions/` (up to 20 files, 64 KB each); Sidecar executes enabled scripts with `ext`/`api` scoped lifecycle tracking via CDP.
+   - Dev Sidecar endpoints (`POST` requires `X-Sidecar-Token` header or `token` query): `GET/POST /api/dev/config` (`overviewWidthPx` `0` or `320..520`, `uiFontScale` `0.85..1.25`, `customCssEnabled`, `insightsDefaultExpanded`, `enableUserExtensions`, `disabledExtensions`), `GET/POST /api/dev/custom-css`, `GET /api/dev/prompt` (`?includeSchema=1`), `GET /api/dev/diagnostics`, `POST /api/dev/reinject`, `POST /api/dev/clear-cache`, `POST /api/dev/restart`, `GET /api/dev/extensions`, `POST /api/dev/extensions/toggle`, `POST /api/dev/extensions/sample`, `POST /api/dev/extensions/reload`.
 
 ---
 

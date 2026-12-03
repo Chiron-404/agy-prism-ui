@@ -616,7 +616,7 @@ export function createHeatmapRenderer() {
   function buildUpdatePanelHtml({ updateStatus, prefs, updOpen, hasUpdateControl, lang = 'zh-CN' }) {
     if (!hasUpdateControl) return '';
     const upd = updateStatus || {};
-    const curVer = String(upd.currentVersion || '2.1.0-dev').replace(/^v/i, '');
+    const curVer = String(upd.currentVersion || '2.1.1-pre-dev').replace(/^v/i, '');
     const channel = ['stable', 'preview', 'dev'].includes(prefs?.updateChannel || upd.channel) ? (prefs?.updateChannel || upd.channel) : 'stable';
     const autoCheck = prefs?.autoCheckUpdates !== undefined ? prefs.autoCheckUpdates !== false : upd.autoCheckUpdates !== false;
     const latest = upd.latest || null;
@@ -736,7 +736,7 @@ export function createHeatmapRenderer() {
   let homeCollapsedFallback = null;
   let homeCollapsedStorageFailed = false;
 
-  function loadHomeCollapsed() {
+  function loadHomeCollapsed(defaultCollapsed = false) {
     if (homeCollapsedStorageFailed && homeCollapsedFallback !== null) {
       return homeCollapsedFallback;
     }
@@ -745,9 +745,9 @@ export function createHeatmapRenderer() {
       if (cur !== null && cur !== undefined) return cur === '1';
       const legacy = globalThis.localStorage?.getItem('agy-capsule-heatmap-home-collapsed');
       if (legacy !== null && legacy !== undefined) return legacy === '1';
-      return homeCollapsedFallback ?? false;
+      return homeCollapsedFallback ?? Boolean(defaultCollapsed);
     } catch {
-      return homeCollapsedFallback ?? false;
+      return homeCollapsedFallback ?? Boolean(defaultCollapsed);
     }
   }
 
@@ -2426,7 +2426,7 @@ ${getDayPopCss(accent, dark)}
     if (!root) return;
     const themeName = loadSavedTheme();
     const dark = detectDarkMode();
-    let curCollapsed = loadHomeCollapsed();
+    let curCollapsed = loadHomeCollapsed(callbacks.defaultCollapsed);
     const getHomeKey = (d, collapsedFlag, upd = callbacks.updateStatus, pr = callbacks.prefs) => JSON.stringify([
       d?.generatedAt || 0,
       themeName,
@@ -2732,7 +2732,7 @@ ${getDayPopCss(accent, dark)}
   } catch {}
 
   return {
-    version: 31,
+    version: 32,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2752,4 +2752,4 @@ ${getDayPopCss(accent, dark)}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 31) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 32) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;

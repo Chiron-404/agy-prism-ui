@@ -6,6 +6,34 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## v2.1.1-pre-dev (Dev Preview) — 2026-12-03
+
+### 中文
+
+- **全新三页签「开发（Dev）」控制台（`统计 | 设置 | 开发`）**：将原有纯个性化偏好与开发者工具彻底拆分为独立 `开发` 页签（`dev_console.mjs`，完整四语言适配）：
+  - **运行时诊断与一键运维**：实时查看 Sidecar 进程与运行时长、CDP 注入目标与各模块版本、Quota Poller 实时档位与 SQLite 缓存数，支持一键 **重注渲染层 (Re-inject CDP)**、**清空全部缓存**、**重启 Sidecar** 与 **复制脱敏诊断报告**。
+  - **持久化本地扩展管理器（`~/.gemini/config/agy-prism-ui/extensions/*.js`）**：升级 `__agyPrismExt` 至 `v2`（作用域隔离与重载自动清理），自动扫描执行本地 `*.js`/`*.mjs` 扩展脚本，提供单文件开关、错误详情捕获、**生成示例扩展 (`hello-lens.js`)** 与 **一键重载**。
+  - **实时数据结构与 API 检查器**：内置 JSON 查看器与关键字过滤，实时查看并复制 `/api/context`、`/api/heatmap`、`__agyPrismExt` 与诊断快照，并支持附带实时字段样例的 **复制 AI 开发 Prompt**。
+  - **样式与布局实验区（折叠收口）**：统一收口 `custom.css`、`overviewWidthPx`、`uiFontScale` 与 `insightsDefaultExpanded` 默认展开控制。
+- **同步 `v2.1.1-pre` 全部更新**：
+  - 上下文过载提醒改为按**自动压缩触发线（`compactionThresholdTokens`）的 `80%` 变黄 / `95%` 变红**（无压缩线时回退至模型上限）；
+  - 底部额度 Lens 高并发自适应轮询加速（`quota_poller.mjs` 四档动态刷新 + `fs.watch` 监听）；
+  - 修复 `updater.mjs` `-dev` 与 `-pre-dev` 排序优先级并补齐四语言文档更新。
+
+### English
+
+- **Redesigned 3-Tab Developer Console (`Stats | Settings | Dev`)**: Separated developer tooling from everyday preferences into a dedicated 4-locale **Dev** tab (`dev_console.mjs`):
+  - **Runtime & Diagnostics + One-Click Ops**: Live Sidecar PID/uptime, CDP targets & injected module versions, Quota Poller tier, and SQLite cache size, with **Re-inject CDP**, **Clear Caches**, **Restart Sidecar**, and **Copy Diagnostics**.
+  - **File-Backed Extensions Manager (`~/.gemini/config/agy-prism-ui/extensions/*.js`)**: Upgraded `__agyPrismExt` to `v2` with per-script scoped cleanup and error isolation, per-file enable/disable toggles, **Generate Sample (`hello-lens.js`)**, and **Reload Extensions**.
+  - **Live Payload & API Inspector**: Inspect, filter, and copy live JSON from `/api/context`, `/api/heatmap`, `__agyPrismExt`, and Diagnostics directly in the sidebar, alongside an API cheat sheet and **Copy AI Dev Prompt** (with optional live schema sample).
+  - **Collapsible Style & Layout Lab**: Consolidates `custom.css`, `overviewWidthPx`, `uiFontScale`, and `insightsDefaultExpanded`.
+- **Includes all `v2.1.1-pre` updates**:
+  - Compaction-threshold context overload alerts (**80% yellow / 95% red** of `compactionThresholdTokens`, falling back to `maxContextTokens`);
+  - Adaptive high-concurrency quota polling (`quota_poller.mjs` + `.db`/`.db-wal` FS watcher);
+  - Updater `-dev` vs `-pre-dev` ranking fix and 4-language documentation refinements.
+
+---
+
 ## [v2.1.0-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.0-dev) — 2026-11-29 (Dev Channel)
 
 ### 中文

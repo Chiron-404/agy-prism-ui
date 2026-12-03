@@ -78,11 +78,11 @@ function pageMount(d) {
   }
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '126') {
+  if (root.getAttribute('data-deck-ver') !== '127') {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '126');
+    root.setAttribute('data-deck-ver', '127');
     root._speedActivity = null;
     root._motionPrev = null;
     root.style.cssText = [
@@ -1614,6 +1614,7 @@ function installRuntime(owner, hash) {
   let updateActionSeq = 0;
   let devConfig = null;
   let customCss = '';
+  let extHash = '';
 
   const applyDevCustomization = () => {
     if (disposed) return;
@@ -1854,6 +1855,7 @@ function installRuntime(owner, hash) {
       hmUi.renderHomeHeatmapCard(homeHost.shadowRoot, heatmapData, {
         prefs: opticalPrefs,
         updateStatus,
+        defaultCollapsed: devConfig?.insightsDefaultExpanded === true ? false : undefined,
         onOpenFull: () => {
           heatmapOpen = true;
           heatmapOpenUpdate = false;
@@ -2067,6 +2069,18 @@ function installRuntime(owner, hash) {
         updateActionSeq,
         needUpdateStatus: !updateStatus,
         needDevState: !devConfig,
+        needDevExt: !extHash,
+        versions: {
+          deck: '127',
+          ui: globalThis.__agyPrismPresentation?.version ?? null,
+          optical: globalThis.__agyPrismOptical?.version ?? null,
+          heatmap: globalThis.__agyPrismHeatmapUI?.version ?? null,
+          overview: globalThis.__agyPrismOverviewUI?.version ?? null,
+          ext: globalThis.__agyPrismExt?.version ?? null,
+        },
+        extReport: (() => {
+          try { return globalThis.__agyPrismExt?.getReport?.() || null; } catch { return null; }
+        })(),
       };
     },
     apply(next, path, caller) {
@@ -2124,6 +2138,18 @@ function installRuntime(owner, hash) {
       applyDevCustomization();
       run();
       syncOverviewTelemetry();
+      ensureHeatmapChrome();
+      return true;
+    },
+    applyDevExtensions(extPayload, caller) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      const payload = extPayload && typeof extPayload === 'object' ? extPayload : {};
+      extHash = String(payload.hash || '');
+      try { globalThis.__agyPrismExt?.runUserExtensions?.(payload); } catch {}
+      run();
+      syncOverviewTelemetry();
+      ensureHeatmapChrome();
       return true;
     },
     dispose() {
@@ -2188,6 +2214,9 @@ export function startDeckInjector(inspect, options = {}) {
   // 'unknown' until the first lookup; the sidebar explains 'missing' / 'unreachable'.
   let cdpState = 'unknown';
   let latestFooterModelText = '';
+  let latestPort = '';
+  let latestVersions = null;
+  let latestExtReport = null;
   const logOnce = message => {
     if (lastErr !== message) { lastErr = message; console.error('[deck]', message); }
   };
@@ -2241,8 +2270,8 @@ export function startDeckInjector(inspect, options = {}) {
   const pages = async () => {
     if (cachedPages.length && Date.now() - lastListAt < 4000) return cachedPages;
     let port;
-    try { port = readFileSync(options.portFile || PORT_FILE, 'utf8').split(/\r?\n/)[0].trim(); }
-    catch { cdpState = 'missing'; logOnce('DevToolsActivePort not found'); return []; }
+    try { port = readFileSync(options.portFile || PORT_FILE, 'utf8').split(/\r?\n/)[0].trim(); latestPort = port; }
+    catch { cdpState = 'missing'; latestPort = ''; logOnce('DevToolsActivePort not found'); return []; }
     try {
       const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) });
       if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -2287,6 +2316,10 @@ export function startDeckInjector(inspect, options = {}) {
           let state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner})??null`, target.id);
           if (state === undefined || stopped) continue;
           if (state === 'superseded') return await supersede();
+          if (state?.owner === owner) {
+            if (state.versions) latestVersions = state.versions;
+            if ('extReport' in state) latestExtReport = state.extReport;
+          }
           if (state?.owner !== owner || state.hash !== bundle.hash) {
             const installed = await evaluate(entry, bundle.code, target.id);
             if (installed === 'superseded') return await supersede();
@@ -2295,6 +2328,10 @@ export function startDeckInjector(inspect, options = {}) {
             state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner})??null`, target.id);
           }
           if (state === 'superseded') return await supersede();
+          if (state?.owner === owner) {
+            if (state.versions) latestVersions = state.versions;
+            if ('extReport' in state) latestExtReport = state.extReport;
+          }
           if (typeof options.updateSettings === 'function' && state?.owner === owner && state.pendingSettingsPatch) {
             const saved = options.updateSettings(state.pendingSettingsPatch);
             const savedPayload = JSON.stringify(saved);
@@ -2345,6 +2382,22 @@ export function startDeckInjector(inspect, options = {}) {
               if (appliedDev) entry.lastDevPayload = devPayload;
             }
           }
+          if (typeof options.getDevExtensions === 'function' && state?.owner === owner) {
+            const extPayload = options.getDevExtensions();
+            const extSig = String(extPayload?.hash || '');
+            if ((state.needDevExt || entry.lastExtHash !== extSig) && !stopped) {
+              const appliedExt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyDevExtensions(${JSON.stringify(extPayload)},${owner})??false`, target.id);
+              if (appliedExt === 'superseded') return await supersede();
+              if (appliedExt) {
+                entry.lastExtHash = extSig;
+                const nextState = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner})??null`, target.id);
+                if (nextState && typeof nextState === 'object') {
+                  if (nextState.versions) latestVersions = nextState.versions;
+                  if ('extReport' in nextState) latestExtReport = nextState.extReport;
+                }
+              }
+            }
+          }
           if (typeof options.getHeatmap === 'function' && state?.owner === owner && state.heatmapWantData) {
             const hm = await options.getHeatmap(!!state.heatmapForceRefresh);
             if (hm && !stopped) {
@@ -2373,7 +2426,31 @@ export function startDeckInjector(inspect, options = {}) {
       }
     } finally { busy = false; }
   };
+  const reinject = async () => {
+    if (stopped) return { ok: false, reason: 'stopped' };
+    await Promise.all([...sockets].map(async ([id, entry]) => {
+      try { await evaluate(entry, `globalThis.__agyPrismDeck?.owner===${owner}&&globalThis.__agyPrismDeck.dispose()`, id); }
+      catch {}
+      entry.lastPayload = '';
+      entry.lastOpticalPayload = '';
+      entry.lastUpdatePayload = '';
+      entry.lastDevPayload = '';
+      entry.lastExtHash = '';
+    }));
+    lastListAt = 0;
+    await tick();
+    return { ok: true, connectedTargets: sockets.size };
+  };
+  const diagnostics = () => ({
+    cdpState,
+    port: latestPort,
+    connectedTargets: sockets.size,
+    totalPages: cachedPages.length,
+    lastErr,
+    versions: latestVersions,
+    extReport: latestExtReport,
+  });
   const timer = setInterval(tick, INTERVAL_MS);
   console.log('[deck] injector started, port file:', options.portFile || PORT_FILE);
-  return { tick, stop, status: () => cdpState, selectedModelText: () => latestFooterModelText };
+  return { tick, stop, reinject, diagnostics, status: () => cdpState, selectedModelText: () => latestFooterModelText };
 }

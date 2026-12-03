@@ -25,10 +25,12 @@
 
 除包含 `main` 正式版的全部功能外，`develop` 分支額外提供面向進階自訂與二次開發的專屬能力：
 
-- **Plugins 側欄「設定」頁**：於對話頂部 `… → Plugins → Agy Prism UI` 恢復「統計 / 設定」雙頁切換，一站式調整四語言、光學配色、上下文欄排序、三通道更新檢查與 Dev 自訂參數。
-- **執行期擴充匯流排（`globalThis.__agyPrismExt` · v1）**：無須改動核心原始碼即可註冊元件並支援 `dispose()` 自動清理，提供 `registerLens`、`registerOverviewSection`、`registerHeatmapTheme`、`registerStyle`、`onSnapshot`、`onHeatmap`、`unregister`、`list`。
-- **高度自訂設定（`dev_config.mjs`）**：支援載入自訂 `custom.css`（熱注入，上限 64 KB）、調整 `overviewWidthPx`（`320–520px`）與 `uiFontScale`（`0.85–1.25`），以及使用者擴充開關。
-- **一鍵複製 AI 開發 Prompt**：設定頁內建「複製 AI 開發 Prompt」按鈕，自動附帶目前外掛路徑、擴充介面與熱重載說明，方便其他 AI Agent 直接接手二次開發。
+- **Plugins 三分頁控制台（`統計 | 設定 | 開發`）**：於對話頂部 `… → Plugins → Agy Prism UI` 將一般設定與開發者控制台分離，除了「統計 / 設定」外新增獨立四語言「開發（Dev）」控制台：
+  - **執行期診斷與一鍵維運**：即時檢視 Sidecar PID/執行時長、CDP 連線目標與各注入模組版本號、Quota Poller 動態檔位與 SQLite 快取量，支援一鍵 **重注渲染層 (Re-inject CDP)**、**清空快取**、**重啟 Sidecar** 與 **複製去識別化診斷報告**。
+  - **持久化擴充管理器（`~/.gemini/config/agy-prism-ui/extensions/*.js`）**：自動掃描並隔離執行本機 `*.js`/`*.mjs` 擴充腳本（頁面重新整理不遺失），支援單檔啟用/停用、錯誤隔離追蹤、註冊統計、**一鍵產生範例擴充 (`hello-lens.js`)** 與 **重載擴充**。
+  - **即時資料結構與 API 檢查器**：直接於側欄擷取、關鍵字過濾並複製 `/api/context`、`/api/heatmap`、`__agyPrismExt` 與診斷快照 JSON，附帶 Sidecar 端點速查與 **複製 AI 開發 Prompt**（可勾選附帶即時 `/api/context` 欄位範例）。
+  - **樣式與版面實驗區（摺疊收合）**：整合 `custom.css` 熱注入（上限 64 KB）、`overviewWidthPx`（`320–520px`）、`uiFontScale`（`0.85–1.25`）與首頁 Insights 預設展開開關。
+- **執行期擴充匯流排（`globalThis.__agyPrismExt` · v2）**：支援依腳本作用域自動清理與重載，提供 `registerLens`、`registerOverviewSection`、`registerHeatmapTheme`、`registerStyle`、`onSnapshot`、`onHeatmap`、`runUserExtensions`、`getReport`、`unregister`、`list`。
 
 ## 核心特性
 

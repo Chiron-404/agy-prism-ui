@@ -18,14 +18,19 @@ import { createHeatmapAggregator } from './heatmap.mjs';
 import { getHeatmapRendererScript } from './heatmap_ui.mjs';
 import { createUpdater } from './updater.mjs';
 import { buildAiDevPrompt, createDevStore } from './dev_config.mjs';
+import { buildDevConsoleMarkup, buildDevConsoleStyles, createExtensionManager, getDevConsoleClientScript, sanitizeDiagnostics } from './dev_console.mjs';
 import { createQuotaPoller, startConversationActivityWatcher } from './quota_poller.mjs';
 
 const settingsStore = createSettingsStore();
 const devStore = createDevStore();
+const extManager = createExtensionManager(undefined, devStore);
 const presentation = createPresentation();
 const heatmapAggregator = createHeatmapAggregator();
 const SIDECAR_DIR = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_DIR = resolve(SIDECAR_DIR, '../..');
+const STARTED_AT = Date.now();
+let extReloadNonce = 0;
+let latestConvId = '';
 
 function readCurrentPluginVersion() {
   try {
@@ -948,14 +953,15 @@ const UI_HTML = `<!DOCTYPE html>
     .sidebar-view[hidden] { display: none; }
     .sidebar-nav[hidden] { display: none !important; }
     .sidebar-nav { position: sticky; top: 0; z-index: 20; margin: -12px -14px 10px; padding: 8px 14px; background: color-mix(in srgb, var(--background, #141414) 86%, transparent); backdrop-filter: blur(14px) saturate(1.2); border-bottom: 1px solid color-mix(in srgb, var(--border, rgba(142,142,147,.24)) 65%, transparent); }
-    .sidebar-tabs { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; max-width: 1120px; margin: 0 auto; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--foreground, #ebebeb) 5%, var(--background, #141414)); border: 1px solid color-mix(in srgb, var(--border, rgba(142,142,147,.24)) 80%, transparent); }
+    .sidebar-tabs { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; max-width: 1120px; margin: 0 auto; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--foreground, #ebebeb) 5%, var(--background, #141414)); border: 1px solid color-mix(in srgb, var(--border, rgba(142,142,147,.24)) 80%, transparent); }
     .sidebar-tabs button { position: relative; z-index: 1; min-width: 0; min-height: 26px; padding: 3px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted-foreground, #8e8e93); font: inherit; font-size: 12.5px; font-weight: 400; cursor: pointer; transition: color .15s ease; }
     .sidebar-tabs button[aria-selected="true"] { color: var(--foreground, #ebebeb); font-weight: 500; }
     .sidebar-tabs button:hover { color: var(--foreground, #ebebeb); }
     .sidebar-tabs button:focus-visible { outline: 2px solid #388bfd; outline-offset: 1px; }
     .sidebar-toggle-track { position: absolute; inset: 3px; border-radius: 7px; pointer-events: none; }
-    .sidebar-toggle-thumb { display: block; width: 50%; height: 100%; border-radius: 7px; background: var(--card, color-mix(in srgb, var(--foreground, #ebebeb) 14%, var(--background, #141414))); box-shadow: 0 1px 3px rgba(0,0,0,.08), inset 0 0 0 1px color-mix(in srgb, var(--border, rgba(142,142,147,.24)) 85%, transparent); transform: translateX(0); transition: transform .18s cubic-bezier(.22,1,.36,1); }
+    .sidebar-toggle-thumb { display: block; width: calc(100% / 3); height: 100%; border-radius: 7px; background: var(--card, color-mix(in srgb, var(--foreground, #ebebeb) 14%, var(--background, #141414))); box-shadow: 0 1px 3px rgba(0,0,0,.08), inset 0 0 0 1px color-mix(in srgb, var(--border, rgba(142,142,147,.24)) 85%, transparent); transform: translateX(0); transition: transform .18s cubic-bezier(.22,1,.36,1); }
     .sidebar-tabs[data-view="settings"] .sidebar-toggle-thumb { transform: translateX(100%); }
+    .sidebar-tabs[data-view="dev"] .sidebar-toggle-thumb { transform: translateX(200%); }
     @media(prefers-reduced-motion:reduce) { .sidebar-toggle-thumb { transition: none; } }
     @media(pointer:coarse) { .sidebar-tabs button { min-height: 44px; } }
     .settings-scope { margin-top: 8px; padding: 10px 0 4px; border-top: 1px solid var(--border, rgba(142,142,147,.22)); font-size: 12px; font-weight: 600; color: var(--muted-foreground, #8e8e93); letter-spacing: .01em; }
@@ -1287,6 +1293,7 @@ const UI_HTML = `<!DOCTYPE html>
     .dev-btn-primary:hover { color: #fff; filter: brightness(1.06); }
     .dev-btn[disabled] { opacity: 0.5; cursor: not-allowed; }
     .dev-msg { font-size: 11px; color: var(--muted-foreground, #8e8e93); }
+    ${buildDevConsoleStyles()}
   </style>
 </head>
 <body>
@@ -1296,6 +1303,7 @@ const UI_HTML = `<!DOCTYPE html>
       <button type="button" id="sidebar-tab-stats" role="tab" aria-selected="true" aria-controls="sidebar-stats" tabindex="0">统计</button>
       <span class="sidebar-toggle-track" aria-hidden="true"><span class="sidebar-toggle-thumb"></span></span>
       <button type="button" id="sidebar-tab-settings" role="tab" aria-selected="false" aria-controls="sidebar-settings" tabindex="-1">设置</button>
+      <button type="button" id="sidebar-tab-dev" role="tab" aria-selected="false" aria-controls="sidebar-dev" tabindex="-1">开发</button>
     </div>
   </div>
   <aside class="cdp-notice" id="cdp-notice" role="status" hidden>
@@ -1487,21 +1495,9 @@ const UI_HTML = `<!DOCTYPE html>
         <button type="button" class="dev-btn dev-btn-primary" data-upd-btn="apply" hidden>一键更新</button>
       </div>
     </div>
-
-    <div class="settings-scope">Dev 扩展与自定义</div>
-    <div class="dev-box" data-dev-panel>
-      <label class="setting-check"><input type="checkbox" data-dev-toggle="enableUserExtensions" checked /><span>启用用户运行时扩展（<code>__agyPrismExt</code>）</span></label>
-      <div class="dev-row"><span>Overview 展开宽度（0=原生320px）</span><input class="dev-num" type="number" min="0" max="520" step="10" value="0" data-dev-input="overviewWidthPx" /></div>
-      <div class="dev-row"><span>底栏透镜缩放（0.85–1.25）</span><input class="dev-num" type="number" min="0.85" max="1.25" step="0.05" value="1" data-dev-input="uiFontScale" /></div>
-      <label class="setting-check"><input type="checkbox" data-dev-toggle="customCssEnabled" /><span>注入自定义 CSS（custom.css）</span></label>
-      <textarea class="dev-textarea" data-dev-css placeholder="/* 在此编写注入桌面的自定义 CSS */"></textarea>
-      <div class="dev-actions">
-        <button type="button" class="dev-btn dev-btn-primary" data-dev-btn="save">保存 Dev 配置</button>
-        <button type="button" class="dev-btn" data-dev-btn="copy-prompt">复制 AI 开发 Prompt</button>
-      </div>
-      <div class="dev-msg" data-dev-msg>支持通过 window.__agyPrismExt 注册自定义透镜、Overview 卡片与热力图配色。</div>
-    </div>
   </section>
+
+  ${buildDevConsoleMarkup({ version: readCurrentPluginVersion(), extensionsDir: extManager.dir })}
 
   </main>
   <script>
@@ -1516,14 +1512,15 @@ const UI_HTML = `<!DOCTYPE html>
     let lastData = null;
     const sidebarTabs = document.querySelector('.sidebar-tabs');
     let sidebarView = 'stats';
-    const sidebarScroll = { stats: 0, settings: 0 };
+    const sidebarViews = ['stats', 'settings', 'dev'];
+    const sidebarScroll = { stats: 0, settings: 0, dev: 0 };
     function selectSidebarView(view, focus = false) {
-      if (view !== 'stats' && view !== 'settings') return;
+      if (view !== 'stats' && view !== 'settings' && view !== 'dev') return;
       if (view !== sidebarView) {
         sidebarScroll[sidebarView] = window.scrollY;
         sidebarView = view;
         sidebarTabs.dataset.view = view;
-        for (const name of ['stats', 'settings']) {
+        for (const name of sidebarViews) {
           const selected = name === view;
           const tab = document.getElementById('sidebar-tab-' + name);
           tab.setAttribute('aria-selected', String(selected));
@@ -1531,18 +1528,29 @@ const UI_HTML = `<!DOCTYPE html>
           document.getElementById('sidebar-' + name).hidden = !selected;
         }
         renderCdpNotice();
+        if (view === 'dev') void refreshDevConsole?.();
         window.scrollTo({ top: sidebarScroll[view], behavior: 'instant' });
       }
       if (focus) document.getElementById('sidebar-tab-' + view).focus({ preventScroll: true });
     }
-    for (const view of ['stats', 'settings']) {
+    for (const view of sidebarViews) {
       document.getElementById('sidebar-tab-' + view).addEventListener('click', () => selectSidebarView(view));
     }
-    sidebarTabs.querySelector('.sidebar-toggle-track').addEventListener('click', () => selectSidebarView(sidebarView === 'stats' ? 'settings' : 'stats', true));
+    sidebarTabs.querySelector('.sidebar-toggle-track').addEventListener('click', () => {
+      const nextIdx = (sidebarViews.indexOf(sidebarView) + 1) % sidebarViews.length;
+      selectSidebarView(sidebarViews[nextIdx], true);
+    });
     sidebarTabs.addEventListener('keydown', event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
-      const view = event.key === 'Home' ? 'stats' : event.key === 'End' ? 'settings' : sidebarView === 'stats' ? 'settings' : 'stats';
+      const idx = sidebarViews.indexOf(sidebarView);
+      const view = event.key === 'Home'
+        ? 'stats'
+        : event.key === 'End'
+          ? 'dev'
+          : event.key === 'ArrowLeft'
+            ? sidebarViews[(idx + sidebarViews.length - 1) % sidebarViews.length]
+            : sidebarViews[(idx + 1) % sidebarViews.length];
       selectSidebarView(view, true);
     });
     document.getElementById('row-cached').addEventListener('mouseenter', () => {
@@ -1583,6 +1591,7 @@ const UI_HTML = `<!DOCTYPE html>
       sidebarTabs.setAttribute('aria-label', settingsLabels.sidebarNavigation);
       document.getElementById('sidebar-tab-stats').textContent = settingsLabels.sidebarStats;
       document.getElementById('sidebar-tab-settings').textContent = settingsLabels.sidebarSettings;
+      if (typeof applyDevConsoleLocale === 'function') applyDevConsoleLocale(prefs.settingsLanguage || 'zh-CN');
       document.getElementById('sidebar-stats').lang = document.body.dataset.language;
       for (const select of document.querySelectorAll('.settings select[name]')) select.value = prefs[select.name];
       for (const checkbox of document.querySelectorAll('.settings input[name][type="checkbox"]')) {
@@ -1622,7 +1631,8 @@ const UI_HTML = `<!DOCTYPE html>
       const token = params.get('token') || window.sidecar?.token || '';
       const query = new URLSearchParams();
       if (token) query.set('token', token);
-      return { url: path + (query.size ? '?' + query : ''), headers: token ? { 'X-Sidecar-Token': token } : {} };
+      const sep = path.includes('?') ? '&' : '?';
+      return { url: path + (query.size ? sep + query : ''), headers: token ? { 'X-Sidecar-Token': token } : {} };
     }
     async function saveSettings(patch) {
         if (savingSettings) return;
@@ -1764,53 +1774,10 @@ const UI_HTML = `<!DOCTYPE html>
       await fetch(api.url, { method: 'POST', headers: { ...api.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ channel: prefs.updateChannel }) });
       await refreshUpdateBox();
     });
-    async function loadDevBox() {
-      const panel = document.querySelector('[data-dev-panel]');
-      if (!panel) return;
-      try {
-        const cfgApi = apiOptions('/api/dev/config');
-        const cssApi = apiOptions('/api/dev/custom-css');
-        const [cfgRes, cssRes] = await Promise.all([fetch(cfgApi.url, { headers: cfgApi.headers }), fetch(cssApi.url, { headers: cssApi.headers })]);
-        const cfg = await cfgRes.json();
-        const cssObj = await cssRes.json();
-        for (const el of panel.querySelectorAll('[data-dev-toggle]')) el.checked = Boolean(cfg[el.dataset.devToggle]);
-        for (const el of panel.querySelectorAll('[data-dev-input]')) el.value = String(cfg[el.dataset.devInput] ?? '');
-        const area = panel.querySelector('[data-dev-css]');
-        if (area) area.value = String(cssObj?.css || '');
-      } catch {}
-    }
-    document.querySelector('[data-dev-btn="save"]')?.addEventListener('click', async () => {
-      const panel = document.querySelector('[data-dev-panel]');
-      const msgEl = panel?.querySelector('[data-dev-msg]');
-      if (!panel) return;
-      const patch = {};
-      for (const el of panel.querySelectorAll('[data-dev-toggle]')) patch[el.dataset.devToggle] = Boolean(el.checked);
-      for (const el of panel.querySelectorAll('[data-dev-input]')) patch[el.dataset.devInput] = Number(el.value);
-      const css = panel.querySelector('[data-dev-css]')?.value || '';
-      try {
-        const cApi = apiOptions('/api/dev/config');
-        const sApi = apiOptions('/api/dev/custom-css');
-        await fetch(cApi.url, { method: 'POST', headers: { ...cApi.headers, 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
-        await fetch(sApi.url, { method: 'POST', headers: { ...sApi.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ css }) });
-        if (msgEl) msgEl.textContent = '已保存 Dev 配置并热同步到桌面端。';
-      } catch {
-        if (msgEl) msgEl.textContent = '保存失败，请重试。';
-      }
-    });
-    document.querySelector('[data-dev-btn="copy-prompt"]')?.addEventListener('click', async () => {
-      const msgEl = document.querySelector('[data-dev-msg]');
-      try {
-        const api = apiOptions('/api/dev/prompt');
-        const res = await fetch(api.url, { headers: api.headers });
-        const obj = await res.json();
-        await navigator.clipboard?.writeText?.(obj.prompt || '');
-        if (msgEl) msgEl.textContent = '已复制 AI 开发 Prompt 到剪贴板。';
-      } catch {
-        if (msgEl) msgEl.textContent = '复制失败，请访问 /api/dev/prompt 查看。';
-      }
-    });
+    ${getDevConsoleClientScript()}
+    applyDevConsoleLocale(prefs.settingsLanguage || 'zh-CN');
     void refreshUpdateBox();
-    void loadDevBox();
+    void refreshDevConsole();
     function fmtK(n) {
       return presentation.formatTokens(n);
     }
@@ -2081,11 +2048,15 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
   app.page('/', () => UI_HTML);
   app.page('/ui.html', () => UI_HTML);
   app.page('/heatmap', () => HEATMAP_HTML);
-  app.api('/api/context', async (data) => ({
-    ...await inspectConversation(data?.conversationId || app.config.conversationId),
-    deckCdp: deckInjector?.status?.() ?? 'unknown',
-    composerModelText: deckInjector?.selectedModelText?.() || '',
-  }), 'GET');
+  app.api('/api/context', async (data) => {
+    const convId = data?.conversationId || app.config.conversationId || '';
+    if (convId) latestConvId = convId;
+    return {
+      ...await inspectConversation(convId),
+      deckCdp: deckInjector?.status?.() ?? 'unknown',
+      composerModelText: deckInjector?.selectedModelText?.() || '',
+    };
+  }, 'GET');
   app.api('/api/heatmap', (data) => heatmapAggregator.getSnapshot({ force: data?.force === '1' || data?.force === true }), 'GET');
   app.api('/api/settings', () => settingsStore.read(), 'GET');
   app.api('/api/settings', (data) => settingsStore.update(data), 'POST');
@@ -2096,7 +2067,67 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
   app.api('/api/dev/config', (data) => devStore.updateConfig(data), 'POST');
   app.api('/api/dev/custom-css', () => ({ css: devStore.readCustomCss() }), 'GET');
   app.api('/api/dev/custom-css', (data) => ({ css: devStore.writeCustomCss(data?.css || '') }), 'POST');
-  app.api('/api/dev/prompt', () => ({ prompt: buildAiDevPrompt({ pluginDir: PLUGIN_DIR, version: readCurrentPluginVersion() }) }), 'GET');
+  app.api('/api/dev/diagnostics', () => sanitizeDiagnostics({
+    sidecar: {
+      pid: process.pid,
+      port: Number(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) || null,
+      version: readCurrentPluginVersion(),
+      uptimeSec: Math.round((Date.now() - STARTED_AT) / 1000),
+      node: process.version,
+    },
+    cdp: deckInjector?.diagnostics?.() || { cdpState: deckInjector?.status?.() ?? 'unknown' },
+    quotaPoller: quotaPoller.getState(),
+    sqliteCacheSize: conversationCache.size(),
+    update: updater?.getStatus?.() || null,
+    extensions: extManager.listFiles(),
+    devConfig: devStore.readConfig(),
+  }), 'GET');
+  app.api('/api/dev/reinject', async () => {
+    if (!deckInjector?.reinject) return { ok: false };
+    return await deckInjector.reinject();
+  }, 'POST');
+  app.api('/api/dev/clear-cache', () => {
+    conversationCache.clear();
+    heatmapAggregator.clearCache();
+    updater?.clearCache?.();
+    return { ok: true };
+  }, 'POST');
+  app.api('/api/dev/restart', () => {
+    setTimeout(() => { void shutdownHandler?.('dev-console-restart'); }, 150).unref?.();
+    return { ok: true, restarting: true };
+  }, 'POST');
+  app.api('/api/dev/extensions', () => extManager.listFiles(), 'GET');
+  app.api('/api/dev/extensions/toggle', (data) => extManager.toggleExtension(data?.name, data?.enabled !== false), 'POST');
+  app.api('/api/dev/extensions/sample', (data) => extManager.createSampleExtension(data?.name || 'hello-lens.js'), 'POST');
+  app.api('/api/dev/extensions/reload', () => {
+    extReloadNonce++;
+    return { ok: true, reloadNonce: extReloadNonce };
+  }, 'POST');
+  app.api('/api/dev/prompt', async (data) => {
+    let schemaSample = null;
+    if (data?.includeSchema === '1' || data?.includeSchema === true) {
+      try {
+        const snap = await inspectConversation(latestConvId || app.config.conversationId || '');
+        schemaSample = sanitizeDiagnostics({
+          contextTokens: snap?.contextTokens,
+          maxContextTokens: snap?.maxContextTokens,
+          compactionThresholdTokens: snap?.compactionThresholdTokens,
+          stepModel: snap?.stepModel,
+          turnMetrics: snap?.turnMetrics,
+          quotaGroups: (snap?.quotaGroups || []).slice(0, 1),
+          requestError: snap?.requestError,
+        });
+      } catch {}
+    }
+    return {
+      prompt: buildAiDevPrompt({
+        pluginDir: PLUGIN_DIR,
+        extensionsDir: extManager.dir,
+        version: readCurrentPluginVersion(),
+        schemaSample,
+      }),
+    };
+  }, 'GET');
   app.run();
   installAsyncHostRoutes(app);
 }
@@ -2106,6 +2137,7 @@ if (hasSidecarRuntime) {
     getPrefs: () => settingsStore.read(),
     updateSettings: (patch) => settingsStore.update(patch),
     getDevState: () => ({ config: devStore.readConfig(), customCss: devStore.readCustomCss() }),
+    getDevExtensions: () => extManager.buildPayload(devStore.readConfig(), extReloadNonce),
     getUpdateStatus: () => updater.getStatus(),
     runUpdateAction: async (action) => {
       if (action?.type === 'apply') return await updater.applyUpdate({ channel: action.channel });

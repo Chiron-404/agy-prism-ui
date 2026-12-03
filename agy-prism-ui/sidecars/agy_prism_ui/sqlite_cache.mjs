@@ -37,5 +37,11 @@ export function createSqliteSnapshotCache(readSnapshot) {
         return previous?.value ?? null;
       }
     },
+    clear() {
+      entries.clear();
+    },
+    size() {
+      return entries.size;
+    },
   };
 }

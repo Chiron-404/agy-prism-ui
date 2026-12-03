@@ -10,7 +10,7 @@ import { createHeatmapRenderer } from '../agy-prism-ui/sidecars/agy_prism_ui/hea
 
 test('createExtensionBus supports isolated lenses, overview sections, heatmap themes, listeners, and dispose', () => {
   const bus = createExtensionBus();
-  assert.equal(bus.version, 1);
+  assert.equal(bus.version, 2);
 
   assert.equal(bus.registerLens('demo-lens', { order: 10, render: () => '<span>Demo</span>' }), true);
   assert.equal(bus.registerLens('../bad', { render: () => '' }), false);
@@ -62,7 +62,31 @@ test('createExtensionBus supports isolated lenses, overview sections, heatmap th
   // Verify serialized script runs cleanly in isolated VM
   const ctx = { globalThis: {} };
   vm.runInNewContext(getExtensionBusScript(), ctx);
-  assert.equal(ctx.globalThis.__agyPrismExt.version, 1);
+  assert.equal(ctx.globalThis.__agyPrismExt.version, 2);
+
+  // Scoped user extension execution, error isolation, and clean reload disposal
+  const ext = ctx.globalThis.__agyPrismExt;
+  assert.equal(ext.registerLens('manual-lens', { render: () => '<span>Manual</span>' }), true);
+  const r1 = ext.runUserExtensions({
+    hash: 'h1',
+    enabled: true,
+    scripts: [
+      { name: 'good.js', code: "ext.registerLens('u-lens', { render: () => 'U' }); ext.onSnapshot(() => {});" },
+      { name: 'bad.js', code: "ext.registerOverviewSection('u-sec', { render: () => 'S' }); throw new Error('bad ext');" },
+    ],
+  });
+  assert.equal(r1.scripts.length, 2);
+  assert.equal(r1.scripts[0].ok, true);
+  assert.equal(r1.scripts[1].ok, false);
+  assert.match(r1.scripts[1].error, /bad ext/);
+  assert.deepEqual([...ext.list().lenses], ['manual-lens', 'u-lens']);
+  assert.deepEqual([...ext.list().overviewSections], ['u-sec']);
+
+  // Reloading with disabled=false disposes only user-owned registrations, preserving manual-lens
+  const r2 = ext.runUserExtensions({ hash: 'h2', enabled: false, scripts: [] });
+  assert.equal(r2.enabled, false);
+  assert.deepEqual([...ext.list().lenses], ['manual-lens']);
+  assert.deepEqual([...ext.list().overviewSections], []);
 });
 
 test('createDevStore normalizes dev settings, caps custom CSS, and builds AI dev prompt', () => {
@@ -72,6 +96,7 @@ test('createDevStore normalizes dev settings, caps custom CSS, and builds AI dev
     uiFontScale: 1.25,
     insightsDefaultExpanded: false,
     enableUserExtensions: true,
+    disabledExtensions: [],
   });
   assert.equal(normalizeDevConfig({ overviewWidthPx: 200 }).overviewWidthPx, 0);
   assert.equal(sanitizeCustomCss('a\0b').includes('\0'), false);

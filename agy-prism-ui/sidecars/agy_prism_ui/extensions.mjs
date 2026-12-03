@@ -5,6 +5,13 @@ export function createExtensionBus() {
   const styles = new Map();
   const snapshotListeners = new Set();
   const heatmapListeners = new Set();
+  const userOwned = {
+    ids: new Set(),
+    unsubs: new Set(),
+  };
+  let lastExtHash = '';
+  let lastExtEnabled = true;
+  let scriptReports = [];
 
   function safeId(raw) {
     const s = String(raw || '').trim();
@@ -142,7 +149,114 @@ export function createExtensionBus() {
     };
   }
 
+  function disposeUserExtensions() {
+    for (const off of [...userOwned.unsubs]) {
+      try { off(); } catch {}
+    }
+    userOwned.unsubs.clear();
+    for (const id of [...userOwned.ids]) {
+      unregister(id);
+    }
+    userOwned.ids.clear();
+    scriptReports = [];
+  }
+
+  function runUserExtensions(payload = {}) {
+    const hash = String(payload?.hash || '');
+    const enabled = payload?.enabled !== false;
+    const force = Boolean(payload?.force);
+    if (!force && hash && hash === lastExtHash && enabled === lastExtEnabled) {
+      return getReport();
+    }
+    disposeUserExtensions();
+    lastExtHash = hash;
+    lastExtEnabled = enabled;
+    if (!enabled) {
+      return getReport();
+    }
+    const scripts = Array.isArray(payload?.scripts) ? payload.scripts : [];
+    for (const script of scripts) {
+      const name = String(script?.name || 'unnamed.js');
+      const started = Date.now();
+      const registered = [];
+      const scoped = {
+        version: 2,
+        registerLens(id, def) {
+          const key = safeId(id);
+          const ok = registerLens(id, def);
+          if (ok && key) { userOwned.ids.add(key); registered.push('lens:' + key); }
+          return ok;
+        },
+        registerOverviewSection(id, def) {
+          const key = safeId(id);
+          const ok = registerOverviewSection(id, def);
+          if (ok && key) { userOwned.ids.add(key); registered.push('overview:' + key); }
+          return ok;
+        },
+        registerHeatmapTheme(id, themeDef) {
+          const key = safeId(id);
+          const ok = registerHeatmapTheme(id, themeDef);
+          if (ok && key) { userOwned.ids.add(key); registered.push('theme:' + key); }
+          return ok;
+        },
+        registerStyle(id, cssText) {
+          const key = safeId(id);
+          const ok = registerStyle(id, cssText);
+          if (ok && key) { userOwned.ids.add(key); registered.push('style:' + key); }
+          return ok;
+        },
+        onSnapshot(fn) {
+          const off = onSnapshot(fn);
+          userOwned.unsubs.add(off);
+          registered.push('onSnapshot');
+          return off;
+        },
+        onHeatmap(fn) {
+          const off = onHeatmap(fn);
+          userOwned.unsubs.add(off);
+          registered.push('onHeatmap');
+          return off;
+        },
+        unregister,
+        list,
+      };
+      try {
+        const fn = new Function('ext', 'api', String(script?.code || ''));
+        fn(scoped, scoped);
+        scriptReports.push({
+          name,
+          ok: true,
+          error: '',
+          durationMs: Math.max(0, Date.now() - started),
+          registered,
+        });
+      } catch (err) {
+        scriptReports.push({
+          name,
+          ok: false,
+          error: String(err?.message || err || 'Execution error').slice(0, 300),
+          durationMs: Math.max(0, Date.now() - started),
+          registered,
+        });
+      }
+    }
+    return getReport();
+  }
+
+  function getReport() {
+    return {
+      version: 2,
+      enabled: lastExtEnabled,
+      hash: lastExtHash,
+      list: list(),
+      scripts: scriptReports.map(s => ({ ...s, registered: [...s.registered] })),
+    };
+  }
+
   function dispose() {
+    disposeUserExtensions();
+    lastExtHash = '';
+    lastExtEnabled = true;
     for (const key of [...styles.keys()]) {
       if (typeof document !== 'undefined') {
         document.querySelector(`style[data-agy-ext-style="${key}"]`)?.remove?.();
@@ -160,7 +274,7 @@ export function createExtensionBus() {
   }
 
   return {
-    version: 1,
+    version: 2,
     registerLens,
     registerOverviewSection,
     registerHeatmapTheme,
@@ -172,10 +286,12 @@ export function createExtensionBus() {
     getLenses,
     getOverviewSections,
     getHeatmapThemes,
+    runUserExtensions,
+    getReport,
     unregister,
     list,
     dispose,
   };
 }
 
-export const getExtensionBusScript = () => `if (globalThis.__agyPrismExt?.version !== 1) globalThis.__agyPrismExt = (${createExtensionBus.toString()})();`;
+export const getExtensionBusScript = () => `if (globalThis.__agyPrismExt?.version !== 2) globalThis.__agyPrismExt = (${createExtensionBus.toString()})();`;

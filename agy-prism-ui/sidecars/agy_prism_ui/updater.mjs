@@ -844,6 +844,16 @@ export function createUpdater(options = {}) {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   }
 
+  function clearCache() {
+    persisted.latestByChannel = {};
+    persisted.etag = '';
+    persisted.lastCheckedAt = 0;
+    persisted.lastCheckError = '';
+    persisted.backoffUntil = 0;
+    runtimeError = '';
+    savePersisted();
+  }
+
   return {
     getStatus,
     checkForUpdates,
@@ -851,5 +861,6 @@ export function createUpdater(options = {}) {
     maybeRunScheduledCheck,
     startScheduler,
     stopScheduler,
+    clearCache,
   };
 }

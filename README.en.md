@@ -25,10 +25,12 @@
 
 In addition to everything in `main`, the `develop` branch exposes developer extensibility and deep customization features:
 
-- **Restored Plugins Settings Tab**: Brings back the **Stats / Settings** view switcher in `… → Plugins → Agy Prism UI` with unified 4-locale selection, optical theme controls, context column ordering, 3-channel updater controls, and Dev preferences.
-- **Runtime Extension Bus (`globalThis.__agyPrismExt` · v1)**: Register extensions cleanly with automatic `dispose()` lifecycle management via `registerLens`, `registerOverviewSection`, `registerHeatmapTheme`, `registerStyle`, `onSnapshot`, `onHeatmap`, `unregister`, and `list`.
-- **Deep Customization (`dev_config.mjs`)**: Supports hot-injected `custom.css` overrides (up to 64 KB), `overviewWidthPx` (`320–520px`), `uiFontScale` (`0.85–1.25`), and extension toggles.
-- **Copy-Ready AI Dev Prompt**: Includes a one-click **Copy AI Dev Prompt** button inside the Settings pane carrying your live install path, extension APIs, and hot-reload workflow so any AI coding agent can extend the plugin safely.
+- **3-Tab Plugins Console (`Stats | Settings | Dev`)**: Separates everyday preferences from developer tooling inside `… → Plugins → Agy Prism UI` with a dedicated 4-locale **Dev** console tab:
+  - **Runtime & Diagnostics + One-Click Ops**: Live KPIs for Sidecar PID/uptime, CDP targets & injected module versions, Quota Poller active tier/conversations, and SQLite cache count, with one-click **Re-inject CDP**, **Clear Caches**, **Restart Sidecar**, and **Copy Diagnostics** (auto-sanitized).
+  - **File-Backed Extensions Manager (`~/.gemini/config/agy-prism-ui/extensions/*.js`)**: Automatically discovers, isolates, and runs persistent `*.js`/`*.mjs` scripts across reloads with per-file toggles, error capture, registry summary pills, **Generate Sample (`hello-lens.js`)**, and **Reload Extensions**.
+  - **Live Payload & API Inspector**: Inspect, keyword-filter, and copy live JSON from `/api/context`, `/api/heatmap`, `__agyPrismExt`, and Diagnostics directly in the sidebar, plus a Sidecar API cheat sheet and **Copy AI Dev Prompt** (with optional live `/api/context` schema).
+  - **Collapsible Style & Layout Lab**: Houses `custom.css` hot injection (up to 64 KB), `overviewWidthPx` (`320–520px`), `uiFontScale` (`0.85–1.25`), and `insightsDefaultExpanded`.
+- **Runtime Extension Bus (`globalThis.__agyPrismExt` · v2)**: Per-script scoped lifecycle cleanup & reload alongside `registerLens`, `registerOverviewSection`, `registerHeatmapTheme`, `registerStyle`, `onSnapshot`, `onHeatmap`, `runUserExtensions`, `getReport`, `unregister`, and `list`.
 
 ## Highlights
 

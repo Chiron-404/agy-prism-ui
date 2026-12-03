@@ -1,4 +1,4 @@
-# Agy Prism UI (`agy-prism-ui` · v2.1.0-dev)
+# Agy Prism UI (`agy-prism-ui` · v2.1.1-pre-dev)
 
 > **Provenance, Non-Originality & Credits (`IMMO-CHIRON` · `GNU GPL-3.0`)**
 >
@@ -22,9 +22,11 @@
   - **Request Failure Lens**: Appears when a request fails, classifying `Quota exhausted`, `Rate limited` (`429`), `Disconnected`, `Authentication error`, `Service busy`, or `Unknown reason` with raw diagnostics.
   - **4-level narrow-width fallback**: Degrades progressively on narrow composers while prioritizing speed visibility and zero overlap.
 
-## Plugins Statistics Pane (`… → Plugins → Agy Prism UI`)
+## Plugins 3-Tab Console (`… → Plugins → Agy Prism UI`)
 
-- Displays the full **Statistics** view (Step Model routing, Context/Cache breakdown, Quotas, Compaction/TPS charts, and expandable Turn/Request history).
+- **Statistics**: Step Model routing, Context/Cache breakdown, Quotas, Compaction/TPS charts, and expandable Turn/Request history.
+- **Settings**: 4-locale UI preferences, optical appearance controls, and 3-channel hot updater.
+- **Dev**: Runtime diagnostics & one-click ops (`Re-inject CDP`, `Clear Caches`, `Restart Sidecar`, `Copy Diagnostics`), persistent `~/.gemini/config/agy-prism-ui/extensions/*.js` manager, live `/api/context` & `/api/heatmap` & `__agyPrismExt` payload inspector + AI Dev Prompt, and collapsible Style & Layout Lab.
 
 ## Telemetry & Metric Definitions
 

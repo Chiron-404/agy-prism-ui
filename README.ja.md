@@ -25,10 +25,12 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 
 `main` 安定版の全機能に加え、`develop` ブランチでは二次開発・高度なカスタマイズ用の機能を利用できます：
 
-- **Plugins サイドバー「設定」タブ**：`… → Plugins → Agy Prism UI` に「統計／設定」切り替えタブを復活させ、4 言語選択、光学テーマ、コンテキスト列順序、3 チャンネル更新操作、Dev 設定を一元管理します。
-- **ランタイム拡張バス（`globalThis.__agyPrismExt` · v1）**：コアコードを改変せずに UI 要素やフックを登録し `dispose()` でクリーンアップ可能（`registerLens`、`registerOverviewSection`、`registerHeatmapTheme`、`registerStyle`、`onSnapshot`、`onHeatmap`、`unregister`、`list`）。
-- **高度なカスタマイズ（`dev_config.mjs`）**：カスタム `custom.css` のホット注入（上限 64 KB）、`overviewWidthPx`（`320–520px`）、`uiFontScale`（`0.85–1.25`）および拡張機能の有効化トグルに対応。
-- **AI 開発プロンプト ワンクリックコピー**：設定画面の「AI 開発プロンプトをコピー」ボタンから、現在の導入パス・拡張 API 仕様・ホットリロード手順付きプロンプトを即座に取得できます。
+- **Plugins 3 タブコンソール（`統計 | 設定 | 開発`）**：`… → Plugins → Agy Prism UI` で一般設定と開発ツールを分離し、4 言語対応の **「開発 (Dev)」** コンソールを独立搭載：
+  - **ランタイム診断・ワンクリック運用**：Sidecar PID/稼働時間、CDP 接続状況・注入モジュール版、クォータポーラーの動的状態、SQLite キャッシュ数を表示し、**CDP 再注入**・**キャッシュ消去**・**Sidecar 再起動**・**サニタイズ済み診断コピー** をワンクリック実行できます。
+  - **永続拡張マネージャー（`~/.gemini/config/agy-prism-ui/extensions/*.js`）**：リロード後も維持される `*.js`/`*.mjs` 拡張スクリプトを自動検出・隔離実行し、個別 ON/OFF、エラー記録、登録状況サマリー、**サンプル生成 (`hello-lens.js`)**、**拡張再読込** に対応。
+  - **ライブデータ ＆ API インスペクター**：`/api/context`・`/api/heatmap`・`__agyPrismExt`・診断スナップショットの JSON をサイドバー内で取得・検索・コピーでき、API 一覧と **AI 開発プロンプトコピー**（ライブスキーマ添付対応）も内蔵。
+  - **スタイル・レイアウト実験室（折りたたみ式）**：`custom.css` ホット注入（上限 64 KB）、`overviewWidthPx`（`320–520px`）、`uiFontScale`（`0.85–1.25`）、ホーム初期展開設定を集約。
+- **ランタイム拡張バス（`globalThis.__agyPrismExt` · v2）**：スクリプト単位の自動クリーンアップ＆リロードに対応（`registerLens`、`registerOverviewSection`、`registerHeatmapTheme`、`registerStyle`、`onSnapshot`、`onHeatmap`、`runUserExtensions`、`getReport`、`unregister`、`list`）。
 
 ## 主な機能
 

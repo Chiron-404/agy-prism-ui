@@ -76,5 +76,10 @@ test('a write during a read is detected by the next poll rather than frozen unde
     assert.equal(cache.read(file), 1);
     assert.equal(cache.read(file), 7);
     assert.equal(reads, 2);
+    assert.equal(cache.size(), 1);
+    cache.clear();
+    assert.equal(cache.size(), 0);
+    assert.equal(cache.read(file), 7);
+    assert.equal(reads, 3);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
