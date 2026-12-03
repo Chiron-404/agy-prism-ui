@@ -15,7 +15,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       hideUnavailableQuota: 'Hide absent quota windows',
       showCacheWarnings: 'Cache expiry alert',
       showContextWarnings: 'Context overload alert', showRequestErrors: 'Request failure lens',
-      highContextTip: 'Context usage is high. Consider compacting or starting a new chat.',
+      highContextTip: 'Approaching context compaction threshold. Consider compacting or starting a new chat.',
       overflowContextTip: 'Latest request exceeded the model context limit.',
       requestFailure: 'Request failure', retryAfter: 'Server-reported retry wait:',
       error_quota_exhausted: 'Quota exhausted', error_rate_limited: 'Rate limited', error_network_error: 'Disconnected', error_auth_error: 'Authentication error', error_service_unavailable: 'Service busy', error_unknown: 'Unknown reason',
@@ -84,7 +84,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       hideUnavailableQuota: '隐藏不存在的配额窗口',
       showCacheWarnings: '缓存过期提醒',
       showContextWarnings: '上下文过载提醒', showRequestErrors: '请求失败透镜',
-      highContextTip: '上下文占用较高，建议压缩或开启新对话。',
+      highContextTip: '已接近上下文压缩线，建议压缩或开启新对话。',
       overflowContextTip: '最近一次请求已超出上下文上限。',
       requestFailure: '请求失败', retryAfter: '服务端报告的重试等待：',
       error_quota_exhausted: '额度耗尽', error_rate_limited: '429 限流', error_network_error: '断连', error_auth_error: '验证异常', error_service_unavailable: '服务繁忙', error_unknown: '未知原因',
@@ -153,7 +153,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       hideUnavailableQuota: '隱藏不存在的配額視窗',
       showCacheWarnings: '快取過期提醒',
       showContextWarnings: '上下文過載提醒', showRequestErrors: '請求失敗透鏡',
-      highContextTip: '上下文佔用較高，建議壓縮或開啟新對話。',
+      highContextTip: '已接近上下文壓縮線，建議壓縮或開啟新對話。',
       overflowContextTip: '最近一次請求已超出上下文上限。',
       requestFailure: '請求失敗', retryAfter: '服務端回報的重試等待：',
       error_quota_exhausted: '額度耗盡', error_rate_limited: '429 限流', error_network_error: '斷連', error_auth_error: '驗證異常', error_service_unavailable: '服務繁忙', error_unknown: '未知原因',
@@ -222,7 +222,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       hideUnavailableQuota: '利用不可の枠を隠す',
       showCacheWarnings: 'キャッシュ期限警告',
       showContextWarnings: 'コンテキスト超過警告', showRequestErrors: 'リクエスト失敗レンズ',
-      highContextTip: 'コンテキスト使用率が高いため、圧縮または新規チャットを推奨します。',
+      highContextTip: 'コンテキスト圧縮ラインに近づいています。圧縮または新規チャットを推奨します。',
       overflowContextTip: '直前のリクエストがモデルの上限を超過しました。',
       requestFailure: 'リクエスト失敗', retryAfter: 'サーバー指定の待機時間:',
       error_quota_exhausted: '枠上限到達', error_rate_limited: '429 制限', error_network_error: '切断', error_auth_error: '認証エラー', error_service_unavailable: '混雑中', error_unknown: '不明なエラー',
@@ -384,8 +384,11 @@ export function createPresentation(turnFactory = createTurnPresentation) {
   }
   function alertView(data = {}, prefs = {}, t = dictionaries.en) {
     const kind = data.requestError?.kind || 'none';
-    const ratio = data.maxContextTokens > 0 ? (data.contextTokens || 0) / data.maxContextTokens : 0;
-    const contextTone = prefs.showContextWarnings === false ? '' : kind === 'context_overflow' || ratio >= .9 ? 'error' : ratio >= .75 ? 'warning' : '';
+    const compactAt = Number(data.compactionThresholdTokens) || 0;
+    const maxCtx = Number(data.maxContextTokens) || 0;
+    const warnLimit = compactAt > 0 && (maxCtx <= 0 || compactAt <= maxCtx) ? compactAt : maxCtx;
+    const ratio = warnLimit > 0 ? (data.contextTokens || 0) / warnLimit : 0;
+    const contextTone = prefs.showContextWarnings === false ? '' : kind === 'context_overflow' || ratio >= .95 ? 'error' : ratio >= .8 ? 'warning' : '';
     const contextTip = !contextTone ? '' : kind === 'context_overflow' ? t.overflowContextTip : t.highContextTip;
     const visible = prefs.showRequestErrors !== false && ['quota_exhausted', 'rate_limited', 'network_error', 'auth_error', 'service_unavailable', 'unknown'].includes(kind);
     const label = visible ? t['error_' + kind] : '';
@@ -1036,7 +1039,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       + `</div>`
       + breakdownHtml;
   }
-  return { version: 74, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, ...turnMethods };
+  return { version: 75, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 74) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 75) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;

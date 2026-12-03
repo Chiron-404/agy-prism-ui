@@ -22,14 +22,22 @@ test('request failure classification follows reported errors rather than quota p
 
 test('colors and request failure capsule are independent, with no cancellation/overflow failure capsule', () => {
   const ui = createPresentation();
-  const data = { contextTokens: 75, maxContextTokens: 100, requestError: classifyRequestError('429 Too Many Requests') };
+  const data = { contextTokens: 80, maxContextTokens: 100, requestError: classifyRequestError('429 Too Many Requests') };
+  assert.equal(ui.alertView({ ...data, contextTokens: 75 }).contextTone, '');
   assert.equal(ui.alertView(data).contextTone, 'warning');
   assert.equal(ui.alertView(data).visible, true);
   assert.equal(ui.alertView(data, { showContextWarnings: false }).visible, true);
   assert.equal(ui.alertView(data, { showContextWarnings: false }).contextTone, '');
   assert.equal(ui.alertView(data, { showRequestErrors: false }).contextTone, 'warning');
   assert.equal(ui.alertView(data, { showRequestErrors: false }).visible, false);
-  for (const percent of [90, 100, 125]) assert.equal(ui.alertView({ ...data, contextTokens: percent }).contextTone, 'error');
+  for (const percent of [95, 100, 125]) assert.equal(ui.alertView({ ...data, contextTokens: percent }).contextTone, 'error');
+  assert.equal(ui.alertView({ ...data, contextTokens: 90 }).contextTone, 'warning');
+
+  const compactData = { contextTokens: 400_000, maxContextTokens: 1_000_000, compactionThresholdTokens: 512_000, requestError: classifyRequestError('') };
+  assert.equal(ui.alertView(compactData).contextTone, '');
+  assert.equal(ui.alertView({ ...compactData, contextTokens: 409_600 }).contextTone, 'warning');
+  assert.equal(ui.alertView({ ...compactData, contextTokens: 486_400 }).contextTone, 'error');
+
   for (const error of ['context canceled by user', 'maximum context length exceeded', '']) {
     assert.equal(ui.alertView({ ...data, requestError: classifyRequestError(error) }).visible, false);
   }
