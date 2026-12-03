@@ -6,6 +6,28 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.1-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.1-dev) — 2026-12-03 (Dev Channel)
+
+### 中文
+
+- **晋升发布至 `v2.1.1-dev`（同步 `v2.1.1` 正式版全量更新）**：
+  - 集成 `v2.1.1` 正式版全部改进：上下文过载提醒对齐自动压缩线（`80%` / `95%`）、`quota_poller.mjs` 高并发四档自适应轮询、`updater.mjs` `-dev` 排序修复及四语言文档完善。
+- **全新三页签「开发（Dev）」控制台（`统计 | 设置 | 开发`）与扩展引擎 `__agyPrismExt` v3**：
+  - 独立四语言 `开发` 页签（`dev_console.mjs`），提供运行时诊断与一键运维（重注 CDP / 清空缓存 / 重启 Sidecar / 复制脱敏诊断报告）、实时 JSON 数据与 API 检查器、以及折叠收口的样式与布局实验区（`custom.css`、`overviewWidthPx`、`uiFontScale`、`insightsDefaultExpanded`）。
+  - 持久化本地扩展管理器（`~/.gemini/config/agy-prism-ui/extensions/*.js`），将 `__agyPrismExt` 升级至 `v3`（按注册类型隔离作用域、抛错自动回滚、Shadow DOM 样式镜像），支持单文件开关、示例生成（`hello-lens.js`）与一键重载。
+- **OpenAI Codex 审计加固**：修复 `UI_HTML` 启动 TDZ 竞态、补齐四语言动态状态文案、增强 Lab 草稿保护与跨脚本并发安全，新增真实 `UI_HTML` DOM-harness 端到端冒烟测试。
+
+### English
+
+- **Promoted to `v2.1.1-dev` (with full `v2.1.1` stable parity)**:
+  - Includes all `v2.1.1` stable updates: compaction-threshold context alerts (`80%` / `95%`), adaptive 4-tier `quota_poller.mjs`, `updater.mjs` `-dev` ranking fix, and 4-language documentation refinements.
+- **Redesigned 3-Tab Developer Console (`Stats | Settings | Dev`) & `__agyPrismExt` v3**:
+  - Dedicated 4-locale **Dev** tab (`dev_console.mjs`) featuring Runtime & Diagnostics one-click ops (Re-inject CDP, Clear Caches, Restart Sidecar, sanitized Copy Diagnostics), live Payload & API Inspector with AI Dev Prompt builder, and collapsible Style & Layout Lab (`custom.css`, `overviewWidthPx`, `uiFontScale`, `insightsDefaultExpanded`).
+  - File-backed Extensions Manager (`~/.gemini/config/agy-prism-ui/extensions/*.js`) upgrading `__agyPrismExt` to `v3` with typed per-script scoped cleanup, rollback-on-throw, Shadow DOM style mirroring, per-file toggles, `hello-lens.js` generator, and one-click reload.
+- **OpenAI Codex Audit Hardening**: Resolved `UI_HTML` startup TDZ boot crash, completed 4-locale dynamic status strings, added Lab draft protection and concurrency guards, plus real `UI_HTML` DOM-harness smoke tests.
+
+---
+
 ## v2.1.1-pre-dev (Dev Preview) — 2026-12-03
 
 ### 中文
