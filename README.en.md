@@ -49,7 +49,7 @@
 Shows context usage percentage, cache hit rate, and cache status (limits are read live for the current session and model).
 
 - **Cache expiry alert**: The Lens icon turns yellow three minutes after the last turn and red at four minutes to indicate an expired `Cache`; the panel's Cache row updates in sync.
-- **Context overload alert**: The Lens percentage turns yellow above 75% and red above 90%.
+- **Context overload alert**: The Lens percentage turns yellow at 80% and red at 95% of the context compaction threshold (falling back to model max context if unavailable).
 - **Generation speed & indicator**: Shows the speed (`tok/s`) of the latest completed request; a breathing dot shifts color while generating (red below 10 tok/s, yellow from 10 to under 25, green at 25 and above) and holds its color for 15 seconds after stopping before turning gray.
 - **Context breakdown, last request & turn metrics**: Splits context into `turn0`, `read`, `think`, and `write` with token counts and shares, alongside latest request duration (e.g. `4.5s–8.6s`) and cumulative turn stats.
 
