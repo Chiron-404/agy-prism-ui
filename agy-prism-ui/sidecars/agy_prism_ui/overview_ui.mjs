@@ -256,10 +256,28 @@ export function createOverviewRenderer() {
   height: 4px;
   background: rgba(142, 142, 147, 0.24);
   border-radius: 999px;
+  overflow: visible;
+  margin-bottom: 8px;
+}
+.progress-track-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
   display: flex;
   gap: 1.5px;
   overflow: hidden;
-  margin-bottom: 8px;
+}
+.compact-mark {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  border-radius: 1px;
+  background: #e0525c;
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--card, #141721) 45%, transparent);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 2;
 }
 .seg { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
 .list, .turn-bar-list {
@@ -642,9 +660,9 @@ export function createOverviewRenderer() {
       shadow = host.attachShadow({ mode: 'open' });
     }
     let wrap = shadow.getElementById('ov-telemetry-wrap');
-    if (!wrap || wrap.dataset.ovVer !== '6') {
+    if (!wrap || wrap.dataset.ovVer !== '7') {
       shadow.innerHTML = `<style>${CSS}</style>`
-        + `<div class="ov-wrap" id="ov-telemetry-wrap" data-ov-ver="6">`
+        + `<div class="ov-wrap" id="ov-telemetry-wrap" data-ov-ver="7">`
         + `<button type="button" class="ov-head" id="ov-toggle-btn" aria-expanded="false">`
         + `<span class="ov-title" id="ov-title">Telemetry</span>`
         + `<span class="ov-badge" id="ov-badge"></span>`
@@ -662,10 +680,13 @@ export function createOverviewRenderer() {
         + `<div class="used-fraction" id="ov-used-fraction" data-context-tip="overview">0 / --</div>`
         + `</div>`
         + `<div class="progress-track" data-context-tip="overview">`
+        + `<div class="progress-track-fill">`
         + `<div class="seg" id="ov-seg-turn0" style="width:0%;background:#d4940a"></div>`
         + `<div class="seg" id="ov-seg-read" style="width:0%;background:#388bfd"></div>`
         + `<div class="seg" id="ov-seg-think" style="width:0%;background:#00b386"></div>`
         + `<div class="seg" id="ov-seg-out" style="width:0%;background:#e86a24"></div>`
+        + `</div>`
+        + `<span class="compact-mark" id="ov-compact-mark" aria-hidden="true" hidden></span>`
         + `</div>`
         + `<div class="list">`
         + `<div class="item-row" data-context-tip="turn0"><span class="dot" style="background:#d4940a"></span><div class="item-body"><span class="item-label" data-i18n="turn0">Turn0</span><span class="item-k" id="ov-val-turn0-k">0</span><span class="item-pct" id="ov-val-turn0-pct">0%</span></div></div>`
@@ -752,6 +773,16 @@ export function createOverviewRenderer() {
     shadow.getElementById('ov-seg-read').style.width = (read * scale).toFixed(2) + '%';
     shadow.getElementById('ov-seg-think').style.width = (think * scale).toFixed(2) + '%';
     shadow.getElementById('ov-seg-out').style.width = (out * scale).toFixed(2) + '%';
+    const compactMarkEl = shadow.getElementById('ov-compact-mark');
+    if (compactMarkEl) {
+      const compactAt = Number(d.compactionThresholdTokens) || 0;
+      if (hasMax && compactAt > 0 && compactAt < maxCtx) {
+        compactMarkEl.style.left = ((compactAt / maxCtx) * 100).toFixed(2) + '%';
+        compactMarkEl.hidden = false;
+      } else {
+        compactMarkEl.hidden = true;
+      }
+    }
 
     const cache = presentation.cacheView(d, prefs);
     const valCacheHitEl = shadow.getElementById('ov-val-cache-hit');
@@ -781,9 +812,9 @@ export function createOverviewRenderer() {
   }
 
   return {
-    version: 6,
+    version: 7,
     renderOverviewTelemetry,
   };
 }
 
-export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== 6) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})();`;
+export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== 7) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})();`;

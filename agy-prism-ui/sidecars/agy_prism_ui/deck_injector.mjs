@@ -77,11 +77,11 @@ function pageMount(d) {
   }
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '125') {
+  if (root.getAttribute('data-deck-ver') !== '126') {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '125');
+    root.setAttribute('data-deck-ver', '126');
     root._speedActivity = null;
     root._motionPrev = null;
     root.style.cssText = [
@@ -363,6 +363,13 @@ function pageMount(d) {
           font-size: 13.5px;
           white-space: nowrap;
         }
+        #deck-metrics-strip .dk-cache-right {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          margin-left: auto;
+          flex-shrink: 0;
+        }
         #deck-metrics-strip .dk-cache-k {
           text-align: right;
           color: var(--muted-foreground, #8e8e93);
@@ -373,6 +380,30 @@ function pageMount(d) {
         }
         #deck-metrics-strip .dk-cache-k:empty {
           display: none;
+        }
+        #deck-metrics-strip .dk-expand-btn {
+          width: 22px;
+          height: 22px;
+          padding: 0;
+          border: none;
+          border-radius: 6px;
+          background: transparent;
+          color: var(--muted-foreground, #8e8e93);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          flex-shrink: 0;
+          transition: background-color 0.12s ease, color 0.12s ease;
+        }
+        #deck-metrics-strip .dk-expand-btn:hover,
+        #deck-metrics-strip .dk-expand-btn:focus-visible {
+          background: rgba(142, 142, 147, 0.14);
+          color: var(--foreground, #18181b);
+          outline: none;
+        }
+        #deck-metrics-strip .dk-expand-btn:focus-visible {
+          box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--primary, #2563eb) 60%, transparent);
         }
         #deck-metrics-strip .dk-summary-row {
           display: flex;
@@ -403,10 +434,28 @@ function pageMount(d) {
           height: 4px;
           background: rgba(142, 142, 147, 0.24);
           border-radius: 999px;
+          overflow: visible;
+          margin-bottom: 8.5px;
+        }
+        #deck-metrics-strip .dk-track-fill {
+          width: 100%;
+          height: 100%;
+          border-radius: inherit;
           display: flex;
           gap: 1.5px;
           overflow: hidden;
-          margin-bottom: 8.5px;
+        }
+        #deck-metrics-strip .dk-compact-mark {
+          position: absolute;
+          top: -3px;
+          bottom: -3px;
+          width: 2px;
+          border-radius: 1px;
+          background: #e0525c;
+          box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--card, #141721) 45%, transparent);
+          transform: translateX(-50%);
+          pointer-events: none;
+          z-index: 2;
         }
         #deck-metrics-strip .dk-seg {
           height: 100%;
@@ -626,17 +675,27 @@ function pageMount(d) {
           <div class="dk-panel-content">
           <div class="dk-cache-bar" data-el="rowCacheHit">
             <div class="dk-cache-left"><span data-i18n="cache">Cache</span><span class="dk-cache-pct" data-k="valCacheHit" data-el="valCacheHitEl">0%</span><span class="dk-dot" data-el="dotCached" style="display:inline-flex;align-items:center;justify-content:center;background:transparent"></span></div>
-            <div class="dk-cache-k" data-k="valCacheHitK"></div>
+            <div class="dk-cache-right">
+              <div class="dk-cache-k" data-k="valCacheHitK"></div>
+              <button type="button" class="dk-expand-btn" data-el="btnOpenOverview" aria-label="Open Overview Telemetry">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9.5 2.5h4v4"/><path d="M6.5 13.5h-4v-4"/><path d="M13.5 2.5L9 7"/><path d="M2.5 13.5L7 9"/>
+                </svg>
+              </button>
+            </div>
           </div>
           <div class="dk-summary-row">
             <div class="dk-used-pct" data-context-tip="overview"><span data-k="usedPctText">0%</span> <span data-i18n="used">used</span></div>
             <div class="dk-used-frac" data-k="usedFrac" data-context-tip="overview">0 / --</div>
           </div>
           <div class="dk-track" data-context-tip="overview">
-            <div class="dk-seg" data-el="segTurn0" style="width: 0%; background: #d4940a"></div>
-            <div class="dk-seg" data-el="segRead" style="width: 0%; background: #388bfd"></div>
-            <div class="dk-seg" data-el="segThink" style="width: 0%; background: #00b386"></div>
-            <div class="dk-seg" data-el="segOut" style="width: 0%; background: #e86a24"></div>
+            <div class="dk-track-fill">
+              <div class="dk-seg" data-el="segTurn0" style="width: 0%; background: #d4940a"></div>
+              <div class="dk-seg" data-el="segRead" style="width: 0%; background: #388bfd"></div>
+              <div class="dk-seg" data-el="segThink" style="width: 0%; background: #00b386"></div>
+              <div class="dk-seg" data-el="segOut" style="width: 0%; background: #e86a24"></div>
+            </div>
+            <span class="dk-compact-mark" data-el="compactMark" aria-hidden="true" hidden></span>
           </div>
           <div class="dk-list">
             <div class="dk-item-row" data-context-tip="turn0">
@@ -842,13 +901,6 @@ function pageMount(d) {
       grp.querySelector('.dk-pill').addEventListener('click', (event) => {
         event.stopPropagation();
         root._refreshCacheTooltip?.();
-        if (grp.dataset.el === 'grpCtx') {
-          closePinned();
-          grp.dataset.dismissed = 'true';
-          grp.querySelector('.dk-pill').setAttribute('aria-expanded', 'false');
-          syncElevation(false);
-          if (globalThis.__agyPrismDeck?.openOverviewTelemetry?.()) return;
-        }
         const wasPinned = root._pinnedGroup === grp;
         closePinned();
         if (wasPinned) {
@@ -865,6 +917,18 @@ function pageMount(d) {
         }
       });
     }
+    const openOverviewBtn = root.querySelector('[data-el="btnOpenOverview"]');
+    openOverviewBtn?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const ctxGrp = root.querySelector('[data-el="grpCtx"]');
+      closePinned(true);
+      if (ctxGrp) {
+        ctxGrp.dataset.dismissed = 'true';
+        ctxGrp.querySelector('.dk-pill')?.setAttribute('aria-expanded', 'false');
+      }
+      syncElevation(false);
+      globalThis.__agyPrismDeck?.openOverviewTelemetry?.({ forceOpen: true });
+    });
     root._onOutsideClick = (event) => { if (!event.composedPath().includes(root)) closePinned(); };
     root._onEscape = (event) => {
       if (event.key !== 'Escape') return;
@@ -940,6 +1004,11 @@ function pageMount(d) {
   const contextPill = root.querySelector('[data-el="grpCtx"] .dk-pill');
   contextPill.setAttribute('aria-label', labels.context);
   for (const node of [contextPill, ...contextPill.querySelectorAll('[title]')]) node.removeAttribute('title');
+  const openOverviewBtn = root.querySelector('[data-el="btnOpenOverview"]');
+  if (openOverviewBtn && labels.openOverviewTelemetry) {
+    openOverviewBtn.title = labels.openOverviewTelemetry;
+    openOverviewBtn.setAttribute('aria-label', labels.openOverviewTelemetry);
+  }
   root.querySelector('[data-el="grpQuota"] .dk-pill').setAttribute('aria-label', labels.quota);
 
   const setK = (k, val) => {
@@ -1337,6 +1406,15 @@ function pageMount(d) {
   if (segOut) segOut.style.width = d.segOutW;
   if (segThink) segThink.style.width = d.segThinkW;
   if (segTurn0) segTurn0.style.width = d.segTurn0W;
+  const compactMark = root.querySelector('[data-el="compactMark"]');
+  if (compactMark) {
+    if (Number.isFinite(d.compactMarkPct) && d.compactMarkPct > 0 && d.compactMarkPct < 100) {
+      compactMark.style.left = d.compactMarkPct + '%';
+      compactMark.hidden = false;
+    } else {
+      compactMark.hidden = true;
+    }
+  }
   if (ctxIconSvg) ctxIconSvg.style.color = d.ctxIconColor || '';
   if (dotCached && dotCached.innerHTML !== d.cacheIconSvg) {
     dotCached.innerHTML = d.cacheIconSvg;
@@ -1450,6 +1528,10 @@ function toView(d) {
   const segOutW = (out * scale).toFixed(2) + '%';
   const segThinkW = (think * scale).toFixed(2) + '%';
   const segTurn0W = (turn0 * scale).toFixed(2) + '%';
+  const compactAt = Number(d.compactionThresholdTokens) || 0;
+  const compactMarkPct = hasMax && compactAt > 0 && compactAt < maxCtx
+    ? Number(((compactAt / maxCtx) * 100).toFixed(2))
+    : null;
 
   const pctStr = (val) => (hasMax ? Math.round((val / maxCtx) * 100) + '%' : (ctx === 0 ? '0%' : '--%'));
   const readPct = pctStr(read);
@@ -1539,6 +1621,7 @@ function toView(d) {
     segOutW,
     segThinkW,
     segTurn0W,
+    compactMarkPct,
     cacheIconSvg,
     cacheValColor,
     cacheValDeco,
@@ -1836,7 +1919,7 @@ function installRuntime(owner, hash) {
     }
   };
 
-  const HM_NAV_BASE_CLS = 'agy-button agy-button-custom inline-flex items-center font-medium transition-colors select-none outline-none cursor-pointer disabled:opacity-50 flex-grow w-full justify-start select-none font-normal min-w-0 gap-1.5 px-2 rounded-lg py-1.5';
+  const HM_NAV_BASE_CLS = 'agy-button agy-button-custom inline-flex items-center font-medium transition-colors select-none outline-none cursor-pointer disabled:opacity-50 shrink-0 w-full justify-start select-none font-normal min-w-0 gap-1.5 px-2 rounded-lg py-1.5';
   const HM_NAV_IDLE_CLS = `${HM_NAV_BASE_CLS} bg-transparent text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground`;
   const HM_NAV_ACTIVE_CLS = `${HM_NAV_BASE_CLS} bg-sidebar-secondary text-foreground`;
 
@@ -1848,10 +1931,7 @@ function installRuntime(owner, hash) {
     if (heatmapOpen) document.documentElement.dataset.agyHmOpen = '1';
     else delete document.documentElement.dataset.agyHmOpen;
 
-    const cust = [...document.querySelectorAll('a[href="/customizations"], a, button')].find(
-      el => el.getAttribute?.('href') === '/customizations' || el.textContent?.trim() === 'Customizations',
-    );
-    const navParent = cust?.parentElement;
+    const { navParent, anchorRow } = resolveHeatmapNavPlacement(document, typeof getComputedStyle === 'function' ? getComputedStyle : null);
     if (navParent) {
       let navBtn = document.getElementById('agy-heatmap-nav-btn');
       if (!navBtn) {
@@ -1883,8 +1963,12 @@ function installRuntime(owner, hash) {
       navBtn.dataset.active = heatmapOpen ? 'true' : 'false';
       if (heatmapOpen) navBtn.setAttribute('aria-current', 'page');
       else navBtn.removeAttribute('aria-current');
-      if (navBtn.parentElement !== navParent || cust.nextElementSibling !== navBtn) {
-        cust.insertAdjacentElement('afterend', navBtn);
+      if (anchorRow && anchorRow.parentElement === navParent) {
+        if (navBtn.parentElement !== navParent || anchorRow.nextElementSibling !== navBtn) {
+          anchorRow.insertAdjacentElement('afterend', navBtn);
+        }
+      } else if (navBtn.parentElement !== navParent) {
+        navParent.appendChild(navBtn);
       }
 
       const insetFirst = document.querySelector('.agy-inset-shell > div')?.children?.[0];
@@ -1967,12 +2051,12 @@ function installRuntime(owner, hash) {
   syncOverviewTelemetry();
   const api = {
     owner, hash,
-    openOverviewTelemetry() {
+    openOverviewTelemetry(opts = {}) {
       if (disposed) return false;
       const ovBtn = document.querySelector('[data-testid="toggle-overview-panel"]');
       if (!ovBtn) return false;
       const isOvOpen = ovBtn.getAttribute('aria-pressed') === 'true';
-      if (isOvOpen && overviewExpanded) {
+      if (!opts?.forceOpen && isOvOpen && overviewExpanded) {
         ovBtn.click();
         return true;
       }
@@ -2089,15 +2173,84 @@ function installRuntime(owner, hash) {
   return true;
 }
 
+function resolveHeatmapNavPlacement(doc, getStyleFn = null) {
+  if (!doc) return { cust: null, navParent: null, anchorRow: null };
+  const navList = doc.querySelector?.('[data-testid="sidebar-navigation-items"]') || null;
+  const isPluginAnchor = (el) => {
+    if (!el || el.id === 'agy-heatmap-nav-btn') return false;
+    const href = el.getAttribute?.('href');
+    if (href === '/customizations' || href === '/plugins') return true;
+    const text = String(el.textContent || '').trim();
+    return text === 'Plugins' || text === 'Customizations';
+  };
+  const findAnchor = (scope) => {
+    const nodes = scope?.querySelectorAll?.('a[href="/customizations"], a[href="/plugins"], a, button') || [];
+    for (const el of nodes) {
+      if (isPluginAnchor(el)) return el;
+    }
+    return null;
+  };
+  const cust = (navList && findAnchor(navList)) || findAnchor(doc);
+
+  const isHorizContainer = (el) => {
+    if (!el || typeof getStyleFn !== 'function') return false;
+    const cs = getStyleFn(el);
+    if (!cs) return false;
+    const disp = String(cs.display || '');
+    const dir = String(cs.flexDirection || '');
+    if ((disp === 'flex' || disp === 'inline-flex') && /^row/i.test(dir)) return true;
+    if (disp === 'grid' || disp === 'inline-grid') {
+      const cols = String(cs.gridTemplateColumns || '').trim();
+      if (cols && cols !== 'none' && cols.split(/\s+/).length > 1) return true;
+    }
+    return false;
+  };
+
+  const hasOtherNavItem = (container, excludeChild) => {
+    for (const child of Array.from(container?.children || [])) {
+      if (child === excludeChild || child.id === 'agy-heatmap-nav-btn') continue;
+      const tag = String(child.tagName || '').toUpperCase();
+      if ((tag === 'A' && child.getAttribute?.('href')) || tag === 'BUTTON') return true;
+      if (child.querySelector?.('a[href], button:not(#agy-heatmap-nav-btn)')) return true;
+    }
+    return false;
+  };
+
+  if (cust) {
+    let anchorRow = cust;
+    let navParent = cust.parentElement;
+    while (navParent && navParent !== doc.body && navParent !== doc.documentElement) {
+      if (isHorizContainer(navParent)) {
+        anchorRow = navParent;
+        navParent = anchorRow.parentElement;
+        continue;
+      }
+      if (navList && navList.contains?.(navParent) && navParent !== navList && !hasOtherNavItem(navParent, anchorRow)) {
+        anchorRow = navParent;
+        navParent = anchorRow.parentElement;
+        continue;
+      }
+      break;
+    }
+    return { cust, navParent: navParent || null, anchorRow };
+  }
+
+  if (navList) {
+    const kids = Array.from(navList.children || []).filter(el => el.id !== 'agy-heatmap-nav-btn');
+    return { cust: null, navParent: navList, anchorRow: kids.at(-1) || null };
+  }
+  return { cust: null, navParent: null, anchorRow: null };
+}
+
 export function buildRuntimeBundle(owner = INSTANCE_TS) {
-  const functions = [fmtK, fmtColK, quotaColor, makeRingSvg, formatGroupTitle, toView, pageMount, installRuntime].map(fn => fn.toString()).join('\n');
+  const functions = [fmtK, fmtColK, quotaColor, makeRingSvg, formatGroupTitle, resolveHeatmapNavPlacement, toView, pageMount, installRuntime].map(fn => fn.toString()).join('\n');
   const source = getPresentationScript() + '\n' + getHeatmapRendererScript() + '\n' + getOpticalThemeScript() + '\n' + getOverviewRendererScript() + '\n' + functions;
   const hash = createHash('sha256').update(source).digest('hex').slice(0, 16);
   const code = `(()=>{const INSTANCE_TS=${Number(owner)};if(globalThis.__agyPrismDeck?.owner>INSTANCE_TS)return 'superseded';if(globalThis.__agyPrismDeck){try{globalThis.__agyPrismDeck.dispose();}catch{}}${getPresentationScript()}\n${getHeatmapRendererScript()}\n${getOpticalThemeScript()}\n${getOverviewRendererScript()}\nconst {escapeHtml,formatTokens,appearance,formatReset,cacheView}=globalThis.__agyPrismPresentation;\n${functions}\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)});})()`;
   return { code, hash };
 }
 
-export { pageMount, toView };
+export { pageMount, toView, resolveHeatmapNavPlacement };
 
 export function startDeckInjector(inspect, options = {}) {
   const owner = options.instanceTs ?? INSTANCE_TS;

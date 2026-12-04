@@ -6,37 +6,57 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
-## v2.1.1-pre (Preview) — 2026-12-03
+## [v2.1.2-pre](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.2-pre) — 2026-12-04
 
 ### 中文
 
-- **上下文过载提醒对齐自动压缩线（80% / 95%）**：底栏与侧栏上下文提醒由原先固定占模型上限 `75% / 90%`，调整为按**自动压缩触发线（`compactionThresholdTokens`）的 `80%` 变黄、`95%` 变红**（未获取到压缩线时自动回退至模型上限），提醒提示语同步更新为四语言。
-- **底部额度 Lens 高并发自适应轮询加速（`quota_poller.mjs`）**：将原本固定 `10s` 缓存升级为四档自适应轮询——紧急触发 `1s` 冷却（当前对话产生新步、新请求计数增加或新报错）、多对话并发突发 `1.5s`（通过 `fs.watch` 监听 `conversations/` 目录下 `.db` / `.db-wal` 写入，15 秒内检测到 2+ 对话并发写入或额度变化）、单对话活跃 `2s`、闲置自动回落 `10s`、失败退避 `3s`，叠加 `150ms` 内联竞速与并发去重，不阻塞 1 秒一次的上下文与速度刷新。
-- **修复更新器 `dev` 通道版本排序**：修正 `updater.mjs` 中 `preTagRank`，使 `-dev`（权重 `10`）高于 `-pre-dev`（权重 `8`）。
-- **四语言 README 与文档完善**：补齐 4 语言 README、三分支通道徽章与指引、外观/热更新指南、Releases 压缩包安装说明、环境要求与隐私本地只读声明，并将侧栏菜单路径修正为 `… → Plugins → Agy Prism UI`。
+- **上下文横条自动压缩线红竖线标记**：在底栏 Prism Lens 弹窗、`Overview → Telemetry` 与侧栏「统计」页的上下文分段进度条上，根据 `compactionThresholdTokens / maxContextTokens`（如 `512K / 1.0M`）动态绘制两端略超出横条的短红竖线标记。
+- **修复 Antigravity 2.38.0 侧边栏 `Insights` 导航错位与消失**：`resolveHeatmapNavPlacement` 自动爬出 `Plugins` 所在的水平 `flex-row` / 单项包裹层，将 `#agy-heatmap-nav-btn` 锚定在垂直导航列表直接子级并改用 `shrink-0 w-full`，恢复整行对齐与重渲染稳定性。
+- **优化上下文与输出速率 Lens 点击及放大展开**：点击底栏上下文/速率 Lens 改为固定或取消固定小窗格；小窗格右上角新增放大图标按钮（四语言提示），点击后关闭小窗格并展开定位到右侧 `Overview → Telemetry`。
+- **预览版更新通道过渡与兼容升级（`updater.mjs`）**：`preview` 通道同时追踪 `preview` 与更高版本的 `stable` 正式版；升级至 `v2.1.2-pre` 后，后续即使跳过 `-pre` 直接发布正式版，预览通道用户也能自动收到更新。
 
 ### English
 
-- **Compaction-Threshold Context Overload Alerts (`80%` / `95%`)**: Context warning thresholds now trigger at **80% (yellow)** and **95% (red)** of the session's auto-compaction threshold (`compactionThresholdTokens`, falling back to `maxContextTokens` when unavailable), with updated 4-locale alert tooltips.
-- **Adaptive High-Concurrency Quota Polling (`quota_poller.mjs`)**: Replaced the fixed `10s` cache with 4-tier adaptive polling (`1s` urgent step/request/error cooldown, `1.5s` multi-session burst via `fs.watch` on `.db`/`.db-wal` writes, `2s` active single-session, `10s` idle backoff, `3s` error backoff) plus `150ms` inline racing and request deduplication so footer animations stay smooth.
-- **Updater `dev` Channel Version Ranking Fix**: Adjusted `preTagRank` in `updater.mjs` so `-dev` (`10`) cleanly outranks `-pre-dev` (`8`).
-- **4-Language README & Documentation Refinements**: Added 4-locale READMEs, channel badges/banners, appearance & hot-updater guides, release ZIP instructions, privacy/requirements notes, and corrected the sidebar path to `… → Plugins → Agy Prism UI`.
+- **Context Bar Auto-Compaction Red Marker**: Added a vertical red tick mark slightly extending above and below the segmented context bar across the Prism Lens popover, `Overview → Telemetry`, and Sidebar Stats, positioned dynamically by `compactionThresholdTokens / maxContextTokens` (e.g., `512K / 1.0M`).
+- **Antigravity 2.38.0 Sidebar `Insights` Alignment Fix**: Added `resolveHeatmapNavPlacement` to escape horizontal `flex-row` / single-item wrappers around `Plugins`, keeping `#agy-heatmap-nav-btn` as a full-width `shrink-0` direct row in the vertical navigation list without jumping or disappearing.
+- **Context/Speed Lens Pin & Overview Expand Button**: Clicking the footer context/speed pill now toggles pinning of its popover; added a localized top-right expand icon button inside the popover to close it and open `Overview → Telemetry`.
+- **Preview Update Channel Bridge & Compatibility (`updater.mjs`)**: Allowed the `preview` release channel to track newer `stable` releases as normal upgrades without switch loops; updating to `v2.1.2-pre` ensures preview users automatically receive future stable-only releases.
 
 ---
 
-## v2.1.0-pre (Preview) — 2026-11-28
+## [v2.1.1](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.1) — 2026-12-03
+
+### 中文
+
+- **上下文过载提醒对齐自动压缩线（80% / 95%）**：底栏与侧栏上下文提醒调整为按自动压缩触发线（`compactionThresholdTokens`）的 **`80%` 变黄 / `95%` 变红**（未获取到压缩线时回退至模型上下文上限），并更新四语言提醒提示语。
+- **底部额度 Lens 高并发自适应轮询加速（`quota_poller.mjs`）**：由固定 `10s` 缓存升级为四档自适应轮询（`1s` 紧急触发、`1.5s` 多对话并发突发、`2s` 单会话活跃、`10s` 闲置回落、`3s` 失败退避），通过 `fs.watch` 监听 `.db`/`.db-wal` 写入并结合 `150ms` 内联竞速与并发去重，不阻塞 1 秒刷新的底栏动效。
+- **修复更新器 `dev` 通道版本排序**：修正 `preTagRank`，确保 `-dev`（`10`）优先于 `-pre-dev`（`8`）。
+- **四语言 README 与文档完善**：同步四语言文档、通道徽章与引导、外观/热更新指南及 `… → Plugins → Agy Prism UI` 菜单路径修正。
+
+### English
+
+- **Compaction-Threshold Context Overload Alerts (`80%` / `95%`)**: Context warnings now trigger at **80% (yellow)** and **95% (red)** of the session's auto-compaction threshold (`compactionThresholdTokens`, falling back to `maxContextTokens` if unavailable), with updated 4-locale tooltips.
+- **Adaptive High-Concurrency Quota Polling (`quota_poller.mjs`)**: Replaced the fixed `10s` cache with 4-tier adaptive polling (`1s` urgent cooldown, `1.5s` multi-session burst via `.db`/`.db-wal` file watcher, `2s` active session, `10s` idle, `3s` error backoff) plus `150ms` inline racing and deduplication without blocking the 1s footer marquee.
+- **Updater `dev` Channel Version Ranking Fix**: Updated `preTagRank` so `-dev` (`10`) outranks `-pre-dev` (`8`).
+- **4-Language README & Docs Refinements**: Synced 4-locale documentation, channel badges, appearance/updater guides, and corrected the menu path to `… → Plugins → Agy Prism UI`.
+
+---
+
+## [v2.1.0](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.0) — 2026-11-29
 
 ### 中文
 
 - **全模块四语言适配（`zh-CN` / `zh-TW` / `en` / `ja`）**：为 `settings.mjs`、`ui.mjs`、`turn_ui.mjs`、`heatmap_ui.mjs`（Insights 52 周看板、首页卡片、更新与外观浮窗）及 `optical_theme.mjs`（长代码块折叠按钮）完整补齐 **简体中文、繁體中文、English、日本語** 四套语言支持，彻底移除 Insights 中的硬编码简体中文。
 - **Insights「外观」浮窗内置语言切换器**：在 Insights 顶部「外观」浮窗新增轻量语言切换行（`简中` / `繁中` / `EN` / `日本語`），切换后实时同步更新 Prism Lens、Overview Telemetry、Insights 看板、首页活动卡片与代码块按钮文案。
 - **窄宽与长文案多语言防溢出优化**：针对英文与日文文案宽度调优 `Overview → Telemetry`（锁定原生 `320px`）、上下文与速率浮窗、外观浮窗与更新浮窗布局，确保四语言均无换行错位或文字遮挡。
+- **三通道更新器增强**：完善 `*-dev` 与 `-pre-dev` 预发布标签分类，保持 `ETag` (`304`) 缓存与无限流限制的 `releases.atom` 自动回退。
 
 ### English
 
 - **Full 4-Locale Multilingual Support (`zh-CN` / `zh-TW` / `en` / `ja`)**: Added complete **Simplified Chinese, Traditional Chinese, English, and Japanese** dictionaries across `settings.mjs`, `ui.mjs`, `turn_ui.mjs`, `heatmap_ui.mjs` (Insights 52-week dashboard, Home card, Appearance & Update popovers), and `optical_theme.mjs` (code block fold controls), eliminating all hardcoded Simplified Chinese strings from Insights.
 - **In-Popover Language Switcher in Insights Appearance**: Added a compact language selector (`简中` / `繁中` / `EN` / `日本語`) inside the Insights **Appearance** popover that updates Prism Lens, Overview Telemetry, Insights, Home card, and code-folding labels live.
 - **Multilingual Layout Hardening**: Tuned popover and `320px` `Overview → Telemetry` spacing/wrapping across compact (`zh-*`) and wide (`en`, `ja`) locales for zero text overlap or horizontal clipping.
+- **Updater Channel Refinements**: Improved `-pre` and `-pre-dev` tag classification across the 3 update channels, retaining `ETag` (`304`) caching and automatic `releases.atom` fallback.
 
 ---
 
