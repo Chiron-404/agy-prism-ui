@@ -71,6 +71,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       updatesSection: 'Updates', updateChannel: 'Release channel',
       updateChannelStable: 'Stable', updateChannelPreview: 'Preview', updateChannelDev: 'Dev',
       autoCheckUpdates: 'Auto-check at 09:00 & 19:00',
+      openOverviewTelemetry: 'Open Overview Telemetry',
     },
     'zh-CN': {
       cache: '缓存', turn0: '首轮', read: '读取', think: '思考', write: '写入',
@@ -140,6 +141,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       updatesSection: '软件更新', updateChannel: '更新通道',
       updateChannelStable: '正式版', updateChannelPreview: '预览版', updateChannelDev: '开发版',
       autoCheckUpdates: '每日 09:00 / 19:00 自动检查更新',
+      openOverviewTelemetry: '在 Overview 遥测面板中展开详情',
     },
     'zh-TW': {
       cache: '快取', turn0: '首輪', read: '讀取', think: '思考', write: '寫入',
@@ -209,6 +211,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       updatesSection: '軟體更新', updateChannel: '更新通道',
       updateChannelStable: '正式版', updateChannelPreview: '預覽版', updateChannelDev: '開發版',
       autoCheckUpdates: '每日 09:00 / 19:00 自動檢查更新',
+      openOverviewTelemetry: '在 Overview 遙測面板中展開詳情',
     },
     ja: {
       cache: 'キャッシュ', turn0: '初回', read: '読込', think: '思考', write: '書込',
@@ -278,6 +281,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       updatesSection: 'アップデート', updateChannel: 'リリースチャンネル',
       updateChannelStable: '安定版', updateChannelPreview: 'プレビュー', updateChannelDev: '開発版',
       autoCheckUpdates: '毎日 09:00 / 19:00 に自動確認',
+      openOverviewTelemetry: 'Overview テレメトリで詳細を開く',
     },
   };
   const SUPPORTED_LOCALES = ['en', 'zh-CN', 'zh-TW', 'ja'];
@@ -1039,7 +1043,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       + `</div>`
       + breakdownHtml;
   }
-  return { version: 75, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, ...turnMethods };
+  return { version: 76, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 75) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 76) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;

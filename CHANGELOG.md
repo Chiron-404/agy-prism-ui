@@ -6,6 +6,24 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.2](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.2) — 2026-12-04
+
+### 中文
+
+- **上下文横条自动压缩线红竖线标记**：在底栏 Prism Lens 弹窗、`Overview → Telemetry` 与侧栏「统计」页的上下文分段进度条上，根据 `compactionThresholdTokens / maxContextTokens`（如 `512K / 1.0M`）动态绘制两端略超出横条的短红竖线标记。
+- **修复 Antigravity 2.38.0 侧边栏 `Insights` 导航错位与消失**：`resolveHeatmapNavPlacement` 自动爬出 `Plugins` 所在的水平 `flex-row` / 单项包裹层，将 `#agy-heatmap-nav-btn` 锚定在垂直导航列表直接子级并改用 `shrink-0 w-full`，恢复整行对齐与重渲染稳定性。
+- **优化上下文与输出速率 Lens 点击及放大展开**：点击底栏上下文/速率 Lens 改为固定或取消固定小窗格；小窗格右上角新增放大图标按钮（四语言提示），点击后关闭小窗格并展开定位到右侧 `Overview → Telemetry`。
+- **预览版更新通道向下兼容更高正式版（`updater.mjs`）**：`preview` 通道同时追踪 `preview` 与更高版本的 `stable` 正式版，确保后续跳过 `-pre` 直接发布正式版时预览通道用户也能无感升级。
+
+### English
+
+- **Context Bar Auto-Compaction Red Marker**: Added a vertical red tick mark slightly extending above and below the segmented context bar across the Prism Lens popover, `Overview → Telemetry`, and Sidebar Stats, positioned dynamically by `compactionThresholdTokens / maxContextTokens` (e.g., `512K / 1.0M`).
+- **Antigravity 2.38.0 Sidebar `Insights` Alignment Fix**: Added `resolveHeatmapNavPlacement` to escape horizontal `flex-row` / single-item wrappers around `Plugins`, keeping `#agy-heatmap-nav-btn` as a full-width `shrink-0` direct row in the vertical navigation list without jumping or disappearing.
+- **Context/Speed Lens Pin & Overview Expand Button**: Clicking the footer context/speed pill now toggles pinning of its popover; added a localized top-right expand icon button inside the popover to close it and open `Overview → Telemetry`.
+- **Preview Update Channel Compatibility (`updater.mjs`)**: Allowed the `preview` release channel to also track newer `stable` releases as normal upgrades without switch loops, so preview users receive future stable-only releases automatically.
+
+---
+
 ## [v2.1.1](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.1) — 2026-12-03
 
 ### 中文
