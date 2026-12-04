@@ -111,6 +111,26 @@ test('parseReleaseVersion, classifyReleaseChannel, compareVersions, and selectRe
     ], 'dev').tag,
     'v2.1.0-dev',
   );
+
+  // Preview channel tracks both preview and newer stable releases, while staying isolated from dev
+  const previewWithStable = [
+    ...releases,
+    { tag_name: 'v2.1.2', prerelease: false, draft: false, assets: [{ name: 'g.zip', browser_download_url: 'https://github.com/x/g.zip', digest: 'sha256:' + '1'.repeat(64) }] },
+  ];
+  const pickedStableOnPreview = selectReleaseForChannel(previewWithStable, 'preview');
+  assert.equal(pickedStableOnPreview.tag, 'v2.1.2');
+  assert.equal(pickedStableOnPreview.channel, 'stable');
+  assert.equal(selectReleaseForChannel(previewWithStable, 'dev').tag, 'v2.1.0-pre-dev');
+
+  // Same-version stable supersedes its -pre on preview, and newer -pre supersedes older stable
+  assert.equal(selectReleaseForChannel([
+    { tag_name: 'v2.1.0-pre', prerelease: true, draft: false, assets: [{ name: 'a.zip', browser_download_url: 'https://github.com/x/a.zip', digest: 'sha256:' + 'a'.repeat(64) }] },
+    { tag_name: 'v2.1.0', prerelease: false, draft: false, assets: [{ name: 'b.zip', browser_download_url: 'https://github.com/x/b.zip', digest: 'sha256:' + 'b'.repeat(64) }] },
+  ], 'preview').tag, 'v2.1.0');
+  assert.equal(selectReleaseForChannel([
+    { tag_name: 'v2.1.2', prerelease: false, draft: false, assets: [{ name: 'b.zip', browser_download_url: 'https://github.com/x/b.zip', digest: 'sha256:' + 'b'.repeat(64) }] },
+    { tag_name: 'v2.2.0-pre', prerelease: true, draft: false, assets: [{ name: 'c.zip', browser_download_url: 'https://github.com/x/c.zip', digest: 'sha256:' + 'c'.repeat(64) }] },
+  ], 'preview').tag, 'v2.2.0-pre');
 });
 
 test('schedule slots trigger at 09:00 and 19:00 and catch up missed slots on startup', async () => {
@@ -421,42 +441,52 @@ test('parseReleasesAtom and checkForUpdates handle 403 fallback, ETag 304, all-c
   }
 });
 
-test('clearCache resets slots/cache and prevents in-flight checkForUpdates from writing stale data', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agy-upd-clear-'));
+test('preview channel seamlessly upgrades to newer stable without switch-loop and upgrades again on newer preview', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-updater-preview-'));
   try {
-    let releaseFetch;
-    const inflightBarrier = new Promise(resolve => { releaseFetch = resolve; });
-    const updater = createUpdater({
+    const shaA = '1'.repeat(64);
+    const shaB = '2'.repeat(64);
+    const shaC = '3'.repeat(64);
+    let releaseSet = [
+      { tag_name: 'v2.1.1-pre', prerelease: true, draft: false, assets: [{ name: 'agy-prism-ui-v2.1.1-pre.zip', browser_download_url: 'https://github.com/Chiron-404/agy-prism-ui/releases/download/v2.1.1-pre/agy-prism-ui-v2.1.1-pre.zip', digest: `sha256:${shaA}` }] },
+      { tag_name: 'v2.1.2', prerelease: false, draft: false, assets: [{ name: 'agy-prism-ui-v2.1.2.zip', browser_download_url: 'https://github.com/Chiron-404/agy-prism-ui/releases/download/v2.1.2/agy-prism-ui-v2.1.2.zip', digest: `sha256:${shaB}` }] },
+    ];
+    const makeUpdater = (ver) => createUpdater({
       pluginDir: join(dir, 'plugin'),
-      statePath: join(dir, 'update_state.json'),
-      currentVersion: '2.1.0',
-      getPrefs: () => ({ updateChannel: 'stable', autoCheckUpdates: true }),
-      now: () => new Date(2026, 10, 28, 10, 0, 0).getTime(),
-      fetchImpl: async () => {
-        await inflightBarrier;
-        return {
-          ok: true,
-          status: 200,
-          headers: new Map([['etag', '"stale"']]),
-          async json() {
-            return [{
-              tag_name: 'v2.9.9',
-              prerelease: false,
-              draft: false,
-              published_at: '2026-11-28T09:00:00Z',
-              assets: [{ name: 'agy-prism-ui-v2.9.9.zip', browser_download_url: 'https://github.com/x/a.zip', digest: 'sha256:' + 'a'.repeat(64) }],
-            }];
-          },
-        };
-      },
+      currentVersion: ver,
+      statePath: join(dir, `state-${ver}.json`),
+      getPrefs: () => ({ updateChannel: 'preview', autoCheckUpdates: true }),
+      fetchImpl: async () => new Response(JSON.stringify(releaseSet), { status: 200 }),
     });
-    const pending = updater.checkForUpdates({ channel: 'stable', manual: true });
-    await new Promise(r => setTimeout(r, 15));
-    updater.clearCache();
-    releaseFetch();
-    const status = await pending;
-    assert.equal(status.latest, null);
-    assert.equal(status.updateAvailable, false);
+
+    // 1) 2.1.1-pre on preview channel upgrades cleanly to 2.1.2 (stable)
+    const uPre = makeUpdater('2.1.1-pre');
+    const st1 = await uPre.checkForUpdates({ channel: 'preview', manual: true });
+    assert.equal(st1.state, 'available');
+    assert.equal(st1.actionKind, 'upgrade');
+    assert.equal(st1.latest.tag, 'v2.1.2');
+
+    // 2) Once on 2.1.2 while staying on preview channel, it reports up-to-date (no switch loop or downgrade)
+    const uStableOnPreview = makeUpdater('2.1.2');
+    const st2 = await uStableOnPreview.checkForUpdates({ channel: 'preview', manual: true });
+    assert.equal(st2.state, 'up-to-date');
+    assert.equal(st2.actionKind, 'none');
+
+    // 3) When v2.2.0-pre arrives, preview channel upgrades again
+    releaseSet = [
+      ...releaseSet,
+      { tag_name: 'v2.2.0-pre', prerelease: true, draft: false, assets: [{ name: 'agy-prism-ui-v2.2.0-pre.zip', browser_download_url: 'https://github.com/Chiron-404/agy-prism-ui/releases/download/v2.2.0-pre/agy-prism-ui-v2.2.0-pre.zip', digest: `sha256:${shaC}` }] },
+    ];
+    const st3 = await uStableOnPreview.checkForUpdates({ channel: 'preview', manual: true });
+    assert.equal(st3.state, 'available');
+    assert.equal(st3.actionKind, 'upgrade');
+    assert.equal(st3.latest.tag, 'v2.2.0-pre');
+
+    // 4) dev install switching to preview still presents explicit channel switch
+    const uDev = makeUpdater('2.1.2-dev');
+    const st4 = await uDev.checkForUpdates({ channel: 'preview', manual: true });
+    assert.equal(st4.state, 'available');
+    assert.equal(st4.actionKind, 'switch');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

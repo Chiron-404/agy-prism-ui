@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startDeckInjector, buildRuntimeBundle } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
+import { startDeckInjector, buildRuntimeBundle, resolveHeatmapNavPlacement } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
 import { createOverviewRenderer } from '../agy-prism-ui/sidecars/agy_prism_ui/overview_ui.mjs';
 import { createPresentation } from '../agy-prism-ui/sidecars/agy_prism_ui/ui.mjs';
 import { UI_HTML } from '../agy-prism-ui/sidecars/agy_prism_ui/server.mjs';
@@ -59,18 +59,122 @@ test('capsule overflow priority keeps token speed visible ahead of context and w
   assert.ok(!code.includes("!mode.classes.includes('dk-hide-speed') ? ['dk-hide-speed', ...mode.classes]"));
 });
 
-test('Insights nav button preserves hover feedback and mutually exclusive active state', () => {
+test('Insights nav button preserves hover feedback, mutually exclusive active state, and escapes flex-row wrappers', () => {
   const { code } = buildRuntimeBundle(1);
   assert.ok(code.includes('HM_NAV_IDLE_CLS'));
   assert.ok(code.includes('HM_NAV_ACTIVE_CLS'));
+  assert.ok(code.includes('shrink-0 w-full'));
+  assert.ok(!code.includes('flex-grow w-full'));
   assert.ok(code.includes('hover:bg-sidebar-muted hover:text-foreground'));
   assert.ok(code.includes('dataset.agyHmOpen'));
   assert.ok(!code.includes('.replace(/\\bbg-sidebar-muted\\b/g'));
+
+  // Simulate Antigravity 2.38.0 sidebar where Plugins is inside a flex-row wrapper
+  // nested under the vertical [data-testid="sidebar-navigation-items"] list.
+  const makeNode = (tag, { id = '', attrs = {}, text = '', style = { display: 'flex', flexDirection: 'column' } } = {}) => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      id,
+      attrs,
+      textContent: text,
+      style,
+      parentElement: null,
+      children: [],
+      getAttribute(k) { return this.attrs[k] ?? null; },
+      append(...kids) {
+        for (const k of kids) {
+          k.parentElement = this;
+          this.children.push(k);
+        }
+      },
+      contains(target) {
+        let cur = target;
+        while (cur) {
+          if (cur === this) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const c of n.children) {
+            if (sel.includes('a') && c.tagName === 'A') out.push(c);
+            else if (sel.includes('button') && c.tagName === 'BUTTON') out.push(c);
+            walk(c);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) {
+        if (sel === '[data-testid="sidebar-navigation-items"]') {
+          const findAttr = (n) => {
+            for (const c of n.children) {
+              if (c.getAttribute('data-testid') === 'sidebar-navigation-items') return c;
+              const hit = findAttr(c);
+              if (hit) return hit;
+            }
+            return null;
+          };
+          return findAttr(this);
+        }
+        return this.querySelectorAll(sel)[0] || null;
+      },
+    };
+    return node;
+  };
+
+  const body = makeNode('body');
+  const navList = makeNode('div', { attrs: { 'data-testid': 'sidebar-navigation-items' }, style: { display: 'flex', flexDirection: 'column' } });
+  const newChat = makeNode('button', { text: 'New Conversation' });
+  const automations = makeNode('a', { attrs: { href: '/automations' }, text: 'Automations' });
+  const rowWrapper = makeNode('div', { style: { display: 'flex', flexDirection: 'row' } });
+  const pluginsAnchor = makeNode('a', { attrs: { href: '/customizations' }, text: 'Plugins' });
+  rowWrapper.append(pluginsAnchor);
+  navList.append(newChat, automations, rowWrapper);
+  body.append(navList);
+
+  const doc = {
+    body,
+    documentElement: body,
+    querySelector: (sel) => body.querySelector(sel),
+    querySelectorAll: (sel) => body.querySelectorAll(sel),
+  };
+  const placed = resolveHeatmapNavPlacement(doc, (el) => el.style);
+  assert.equal(placed.cust, pluginsAnchor);
+  assert.equal(placed.navParent, navList);
+  assert.equal(placed.anchorRow, rowWrapper);
+
+  // Also climbs out of a single-item column wrapper inside navList
+  const innerWrap = makeNode('div', { style: { display: 'flex', flexDirection: 'column' } });
+  const row2 = makeNode('div', { style: { display: 'flex', flexDirection: 'row' } });
+  const pluginsV2 = makeNode('a', { attrs: { href: '/plugins' }, text: 'Plugins' });
+  row2.append(pluginsV2);
+  innerWrap.append(row2);
+  navList.children = [newChat, automations, innerWrap];
+  innerWrap.parentElement = navList;
+  const placedNested = resolveHeatmapNavPlacement(doc, (el) => el.style);
+  assert.equal(placedNested.navParent, navList);
+  assert.equal(placedNested.anchorRow, innerWrap);
+
+  // Transient frame when Plugins disappears keeps navParent on navList
+  navList.children = [newChat, automations];
+  const fallback = resolveHeatmapNavPlacement(doc, (el) => el.style);
+  assert.equal(fallback.cust, null);
+  assert.equal(fallback.navParent, navList);
+  assert.equal(fallback.anchorRow, automations);
 });
 
-test('clicking context footer pill jumps to Overview telemetry and old sidebar jump is removed', () => {
+test('context lens pins on click, expands to Overview telemetry via top-right button, and renders compaction marker', () => {
   const { code } = buildRuntimeBundle(1);
   assert.ok(code.includes('openOverviewTelemetry'));
+  assert.ok(code.includes('btnOpenOverview'));
+  assert.ok(code.includes('openOverviewTelemetry?.({ forceOpen: true })'));
+  assert.ok(code.includes('!opts?.forceOpen && isOvOpen && overviewExpanded'));
+  assert.ok(!code.includes("if (grp.dataset.el === 'grpCtx')"));
+  assert.ok(code.includes('dk-track-fill'));
+  assert.ok(code.includes('dk-compact-mark'));
   assert.ok(code.includes('agy-overview-telemetry-host'));
   assert.ok(code.includes('toggle-overview-panel'));
   assert.ok(code.includes('overview-panel'));
@@ -79,12 +183,16 @@ test('clicking context footer pill jumps to Overview telemetry and old sidebar j
   assert.ok(!code.includes('agy-prism-ui:select-view'));
   assert.ok(!code.includes('data-agy-prism-silent-menu'));
   assert.ok(!UI_HTML.includes('agy-prism-ui:select-view'));
+  assert.ok(UI_HTML.includes('progress-track-fill'));
+  assert.ok(UI_HTML.includes('id="compact-mark"'));
 
   const overview = createOverviewRenderer();
-  assert.equal(overview.version, 8);
+  assert.equal(overview.version, 9);
   const ovSrc = createOverviewRenderer.toString();
   assert.ok(ovSrc.includes('ov-context-card'));
   assert.ok(ovSrc.includes('ov-history-root'));
+  assert.ok(ovSrc.includes('progress-track-fill'));
+  assert.ok(ovSrc.includes('ov-compact-mark'));
   assert.ok(ovSrc.includes('contain: inline-size'));
   assert.ok(ovSrc.includes("titleEl.textContent = 'Telemetry'"));
   assert.ok(!ovSrc.includes('会话遥测'));
@@ -105,13 +213,18 @@ test('clicking context footer pill jumps to Overview telemetry and old sidebar j
   assert.ok(createPresentation);
 });
 
-test('toView renders --% for null quota remainingFraction and drops unused context fields', async () => {
+test('toView renders --% for null quota remainingFraction, computes compactMarkPct, and drops unused context fields', async () => {
   const { toView } = await import('../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs');
   const view = toView({
-    contextTokens: 1000,
-    maxContextTokens: 10000,
+    contextTokens: 108_000,
+    maxContextTokens: 1_000_000,
+    compactionThresholdTokens: 512_000,
     quotaGroups: [{ displayName: 'Gemini', buckets: [{ window: '5h', remainingFraction: null }] }],
   });
+  assert.equal(view.compactMarkPct, 51.2);
+  assert.equal(toView({ contextTokens: 1000, maxContextTokens: 1_000_000, compactionThresholdTokens: 840_000 }).compactMarkPct, 84);
+  assert.equal(toView({ contextTokens: 1000, maxContextTokens: 200_000, compactionThresholdTokens: 200_000 }).compactMarkPct, null);
+  assert.equal(toView({ contextTokens: 1000, maxContextTokens: 1_000_000 }).compactMarkPct, null);
   assert.equal(view.quotaSummaryGroups[0].q5h, '--%');
   assert.ok(view.quotaHtml.includes('dk-q-pct notranslate" translate="no">--%</span>'));
   assert.equal('usedPctText' in view, false);
@@ -120,7 +233,7 @@ test('toView renders --% for null quota remainingFraction and drops unused conte
 
 test('Overview turn & request history rows hide details until expanded, preserve tooltip, and reset across conversations', () => {
   const ui = createPresentation();
-  assert.equal(ui.version, 75);
+  assert.equal(ui.version, 76);
   assert.equal(ui.localeWidthClass('en'), 'wide');
   assert.equal(ui.localeWidthClass('ja'), 'wide');
   assert.equal(ui.localeWidthClass('zh-CN'), 'compact');

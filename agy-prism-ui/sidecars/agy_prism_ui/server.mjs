@@ -822,10 +822,28 @@ const UI_HTML = `<!DOCTYPE html>
       height: 4px;
       background: rgba(142, 142, 147, 0.24);
       border-radius: 999px;
+      overflow: visible;
+      margin-bottom: 8px;
+    }
+    .progress-track-fill {
+      width: 100%;
+      height: 100%;
+      border-radius: inherit;
       display: flex;
       gap: 1.5px;
       overflow: hidden;
-      margin-bottom: 8px;
+    }
+    .compact-mark {
+      position: absolute;
+      top: -3px;
+      bottom: -3px;
+      width: 2px;
+      border-radius: 1px;
+      background: #e0525c;
+      box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--card, #141721) 45%, transparent);
+      transform: translateX(-50%);
+      pointer-events: none;
+      z-index: 2;
     }
     .seg {
       height: 100%;
@@ -1333,10 +1351,13 @@ const UI_HTML = `<!DOCTYPE html>
         </div>
 
         <div class="progress-track" id="progress-track" data-context-tip="overview">
-          <div class="seg" id="seg-turn0" style="width: 0%; background: #d4940a"></div>
-          <div class="seg" id="seg-read" style="width: 0%; background: #388bfd"></div>
-          <div class="seg" id="seg-think" style="width: 0%; background: #00b386"></div>
-          <div class="seg" id="seg-out" style="width: 0%; background: #e86a24"></div>
+          <div class="progress-track-fill">
+            <div class="seg" id="seg-turn0" style="width: 0%; background: #d4940a"></div>
+            <div class="seg" id="seg-read" style="width: 0%; background: #388bfd"></div>
+            <div class="seg" id="seg-think" style="width: 0%; background: #00b386"></div>
+            <div class="seg" id="seg-out" style="width: 0%; background: #e86a24"></div>
+          </div>
+          <span class="compact-mark" id="compact-mark" aria-hidden="true" hidden></span>
         </div>
 
         <div class="list">
@@ -1941,6 +1962,16 @@ const UI_HTML = `<!DOCTYPE html>
         document.getElementById('seg-out').style.width = (out * scale).toFixed(2) + '%';
         document.getElementById('seg-think').style.width = (think * scale).toFixed(2) + '%';
         document.getElementById('seg-turn0').style.width = (turn0 * scale).toFixed(2) + '%';
+        const compactMarkEl = document.getElementById('compact-mark');
+        if (compactMarkEl) {
+          const compactAt = Number(d.compactionThresholdTokens) || 0;
+          if (hasMax && compactAt > 0 && compactAt < maxCtx) {
+            compactMarkEl.style.left = ((compactAt / maxCtx) * 100).toFixed(2) + '%';
+            compactMarkEl.hidden = false;
+          } else {
+            compactMarkEl.hidden = true;
+          }
+        }
 
         const cache = presentation.cacheView(d, prefs);
         const valCacheHitEl = document.getElementById('val-cache-hit');

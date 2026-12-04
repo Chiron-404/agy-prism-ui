@@ -6,6 +6,28 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.2-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.2-dev) — 2026-12-04 (Dev Channel)
+
+### 中文
+
+- **同步 `v2.1.2` 正式版全部改进与修复**：
+  - **上下文横条自动压缩线红竖线标记**：底栏 Prism Lens 弹窗、`Overview → Telemetry` 与侧栏「统计」页三端进度条同步按 `compactionThresholdTokens / maxContextTokens` 绘制两端略超出横条的短红竖线。
+  - **修复 Antigravity 2.38.0 侧边栏 `Insights` 导航错位与消失**：`resolveHeatmapNavPlacement` 自动爬出 `Plugins` 所在的水平 `flex-row` / 单项包裹层，锚定至垂直导航列表直接子级并改用 `shrink-0 w-full`。
+  - **优化上下文与输出速率 Lens 点击及放大展开**：点击底栏上下文/速率 Lens 改为固定/取消固定小窗格，右上角新增四语言提示的放大图标按钮，点击后关闭小窗格并展开定位到 `Overview → Telemetry`。
+  - **预览版更新通道兼容升级（`updater.mjs`）**：允许 `preview` 通道同时追踪更高版本的 `stable` 正式版。
+- **保留 `dev` 通道全部专属能力**：完整集成三页签「开发（Dev）」控制台（`统计 | 设置 | 开发`）、`~/.gemini/config/agy-prism-ui/extensions/*.js` 持久化扩展管理器与 `__agyPrismExt v3`、实时 Payload 检查器与样式实验区。
+
+### English
+
+- **Includes all `v2.1.2` stable improvements & fixes**:
+  - **Context Bar Auto-Compaction Red Marker**: Dynamic vertical red marker slightly extending above and below the context bar across the Prism Lens popover, `Overview → Telemetry`, and Sidebar Stats.
+  - **Antigravity 2.38.0 Sidebar `Insights` Alignment Fix**: `resolveHeatmapNavPlacement` escapes horizontal `flex-row` / single-item wrappers around `Plugins` and keeps `#agy-heatmap-nav-btn` as a full-width `shrink-0` direct row in the vertical nav list.
+  - **Context/Speed Lens Pin & Overview Expand Button**: Footer context/speed pill now toggles popover pinning, with a localized top-right expand button to close it and open `Overview → Telemetry`.
+  - **Preview Channel Compatibility (`updater.mjs`)**: Allows the `preview` update channel to track newer `stable` releases automatically.
+- **Preserves all `dev`-channel exclusive capabilities**: Retains the 3-tab Developer Console (`Stats | Settings | Dev`), file-backed `~/.gemini/config/agy-prism-ui/extensions/*.js` manager with `__agyPrismExt v3`, live Payload Inspector, and Style & Layout Lab.
+
+---
+
 ## [v2.1.1-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.1-dev) — 2026-12-03 (Dev Channel)
 
 ### 中文
@@ -84,17 +106,23 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ## [v2.1.0-pre](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.0-pre) (Preview) — 2026-11-28
 
+---
+
+## [v2.1.0](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.0) — 2026-11-29
+
 ### 中文
 
 - **全模块四语言适配（`zh-CN` / `zh-TW` / `en` / `ja`）**：为 `settings.mjs`、`ui.mjs`、`turn_ui.mjs`、`heatmap_ui.mjs`（Insights 52 周看板、首页卡片、更新与外观浮窗）及 `optical_theme.mjs`（长代码块折叠按钮）完整补齐 **简体中文、繁體中文、English、日本語** 四套语言支持，彻底移除 Insights 中的硬编码简体中文。
 - **Insights「外观」浮窗内置语言切换器**：在 Insights 顶部「外观」浮窗新增轻量语言切换行（`简中` / `繁中` / `EN` / `日本語`），切换后实时同步更新 Prism Lens、Overview Telemetry、Insights 看板、首页活动卡片与代码块按钮文案。
 - **窄宽与长文案多语言防溢出优化**：针对英文与日文文案宽度调优 `Overview → Telemetry`（锁定原生 `320px`）、上下文与速率浮窗、外观浮窗与更新浮窗布局，确保四语言均无换行错位或文字遮挡。
+- **三通道更新器增强**：完善 `*-dev` 与 `-pre-dev` 预发布标签分类，保持 `ETag` (`304`) 缓存与无限流限制的 `releases.atom` 自动回退。
 
 ### English
 
 - **Full 4-Locale Multilingual Support (`zh-CN` / `zh-TW` / `en` / `ja`)**: Added complete **Simplified Chinese, Traditional Chinese, English, and Japanese** dictionaries across `settings.mjs`, `ui.mjs`, `turn_ui.mjs`, `heatmap_ui.mjs` (Insights 52-week dashboard, Home card, Appearance & Update popovers), and `optical_theme.mjs` (code block fold controls), eliminating all hardcoded Simplified Chinese strings from Insights.
 - **In-Popover Language Switcher in Insights Appearance**: Added a compact language selector (`简中` / `繁中` / `EN` / `日本語`) inside the Insights **Appearance** popover that updates Prism Lens, Overview Telemetry, Insights, Home card, and code-folding labels live.
 - **Multilingual Layout Hardening**: Tuned popover and `320px` `Overview → Telemetry` spacing/wrapping across compact (`zh-*`) and wide (`en`, `ja`) locales for zero text overlap or horizontal clipping.
+- **Updater Channel Refinements**: Improved `-pre` and `-pre-dev` tag classification across the 3 update channels, retaining `ETag` (`304`) caching and automatic `releases.atom` fallback.
 
 ---
 

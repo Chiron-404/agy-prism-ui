@@ -204,7 +204,8 @@ export function selectReleaseForChannel(releases = [], channel = 'stable') {
   const candidates = [];
   for (const rel of Array.isArray(releases) ? releases : []) {
     const ch = classifyReleaseChannel(rel);
-    if (ch !== target) continue;
+    const matchesTarget = target === 'preview' ? (ch === 'preview' || ch === 'stable') : ch === target;
+    if (!matchesTarget) continue;
     const assets = Array.isArray(rel.assets) ? rel.assets : [];
     const zipAsset = assets.find(a => /\.zip$/i.test(String(a?.name || '')) && a?.browser_download_url);
     if (!zipAsset) continue;
@@ -217,7 +218,7 @@ export function selectReleaseForChannel(releases = [], channel = 'stable') {
         tag,
         version: tag.replace(/^v/i, ''),
         name: String(rel.name || tag),
-        channel: target,
+        channel: ch,
         prerelease: Boolean(rel.prerelease),
         publishedAt: String(rel.published_at || ''),
         htmlUrl: String(rel.html_url || ''),
@@ -524,7 +525,11 @@ export function createUpdater(options = {}) {
   function computeAvailability(latest, channel) {
     if (!latest) return { updateAvailable: false, actionKind: 'none' };
     const installedCh = currentInstalledChannel();
-    if (latest.channel !== installedCh) {
+    const targetCh = normalizeChannel(channel);
+    const isPreviewTrack = targetCh === 'preview'
+      && (installedCh === 'preview' || installedCh === 'stable')
+      && (latest.channel === 'preview' || latest.channel === 'stable');
+    if (!isPreviewTrack && latest.channel !== installedCh) {
       return { updateAvailable: true, actionKind: 'switch' };
     }
     if (compareVersions(latest.tag, currentVersion) > 0) {
