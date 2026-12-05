@@ -8,7 +8,7 @@ import { createSettingsStore, DEFAULT_SETTINGS } from '../agy-prism-ui/sidecars/
 
 test('optical theme defaults and clean-room CSS cover all 4 palettes and visual layers safely', () => {
   const engine = createOpticalThemeEngine();
-  assert.equal(engine.version, 14);
+  assert.equal(engine.version, 15);
   assert.equal(typeof engine.refreshPointer, 'function');
   assert.deepEqual(engine.DEFAULT_OPTICAL, {
     opticalLightTheme: 'crystal',
@@ -55,6 +55,10 @@ test('optical theme defaults and clean-room CSS cover all 4 palettes and visual 
   assert.ok(css.includes('::highlight(agy-ink-3)'));
   assert.ok(css.includes('data-agy-opt-sticky-head="1"'));
   assert.ok(css.includes('data-agy-opt-folded="1"'));
+  assert.ok(css.includes('.agy-button:not([role="switch"])'));
+  assert.ok(css.includes('html[data-agy-opt-hidden="1"]'));
+  assert.ok(css.includes('animation-play-state: paused !important;'));
+  assert.ok(css.includes(':has(> table)'));
 });
 
 test('optical settings validate and persist independently alongside display settings', () => {
@@ -158,7 +162,17 @@ test('optical refreshPointer ignores disabled state, updates composer CSS vars w
     assert.equal(composer.style.getPropertyValue('--agy-py'), '40px');
     assert.equal(composer.style.getPropertyValue('--agy-near-alpha'), '1.000');
 
+    // Visibility hidden puts animations to sleep and cleans up on dispose
+    assert.equal(htmlEl.dataset.agyOptHidden, '0');
+    fakeDoc.hidden = true;
+    docListeners.get('visibilitychange')?.();
+    assert.equal(htmlEl.dataset.agyOptHidden, '1');
+    fakeDoc.hidden = false;
+    docListeners.get('visibilitychange')?.();
+    assert.equal(htmlEl.dataset.agyOptHidden, '0');
+
     engine.dispose();
+    assert.equal(htmlEl.dataset.agyOptHidden, undefined);
     assert.equal(composer.getAttribute('data-agy-opt-near'), null);
     assert.equal(composer.style.getPropertyValue('--agy-near-alpha'), '0');
     assert.equal(composer.style.getPropertyValue('--agy-px'), '');

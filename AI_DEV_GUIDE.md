@@ -15,6 +15,7 @@ agy-prism-ui/
     ├── sidecar.json                         # Sidecar entrypoint & restart_policy: "always"
     ├── server.mjs                           # HTTP pages/APIs, SQLite protobuf telemetry, LS quota
     ├── deck_injector.mjs                    # CDP WebSocket transport & renderer bundle injector
+    ├── host_selectors.mjs                   # Centralized Antigravity Desktop host DOM selector registry
     ├── optical_theme.mjs                    # Optical palettes, prism halo, stream fade, code tools
     ├── overview_ui.mjs                      # Right-hand Overview -> Telemetry drawer (Shadow DOM)
     ├── heatmap.mjs                          # Multi-source SQLite aggregator & dynamic color grading

@@ -347,11 +347,15 @@ html[data-agy-opt-motion="1"]::highlight(agy-ink-2) {
 html[data-agy-opt-motion="1"]::highlight(agy-ink-3) {
   color: color-mix(in srgb, var(--foreground, currentColor) 86%, transparent);
 }
-html[data-agy-opt-motion="1"] .agy-button {
+html[data-agy-opt-motion="1"] .agy-button:not([role="switch"]) {
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 160ms cubic-bezier(0.22, 1.08, 0.36, 1) !important;
 }
-html[data-agy-opt-motion="1"] .agy-button:active:not(:disabled) {
+html[data-agy-opt-motion="1"] .agy-button:not([role="switch"]):active:not(:disabled) {
   transform: scale(0.985);
+}
+html[data-agy-opt-any="1"] :is([data-testid="agent-response"], [data-testid="planner-response-text"]) :has(> table) {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 /* 4. Sticky Code Header & Manual Long-Code Fold */
@@ -404,9 +408,15 @@ html[data-agy-opt-code="1"] pre[data-agy-opt-folded="1"] {
   html[data-agy-opt-prism="1"][data-agy-opt-running="1"] .hidden-if-empty:has(> [data-testid="queued-messages-card"])::after {
     animation: none !important;
   }
-  html[data-agy-opt-motion="1"] .agy-button {
+  html[data-agy-opt-motion="1"] .agy-button:not([role="switch"]) {
     transition: none !important;
   }
+}
+html[data-agy-opt-hidden="1"] .surface-composer::before,
+html[data-agy-opt-hidden="1"] .surface-composer::after,
+html[data-agy-opt-hidden="1"] [data-testid="queued-messages-card"]::before,
+html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messages-card"])::after {
+  animation-play-state: paused !important;
 }
 `;
   }
@@ -425,6 +435,36 @@ html[data-agy-opt-code="1"] pre[data-agy-opt-folded="1"] {
   let inkTimer = 0;
   let codeObserver = null;
   let codeTimer = 0;
+  let onVisibilityChange = null;
+
+  function hostSel(key, fallback) {
+    return globalThis.__agyPrismHostSelectors?.[key] || fallback;
+  }
+
+  function syncVisibilityState() {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    const isHidden = Boolean(document.hidden);
+    document.documentElement.dataset.agyOptHidden = isHidden ? '1' : '0';
+    if (isHidden) {
+      clearInkHighlights();
+    }
+  }
+
+  function syncVisibilityWatcher(enabled) {
+    if (typeof document === 'undefined') return;
+    if (!enabled) {
+      if (onVisibilityChange) {
+        document.removeEventListener?.('visibilitychange', onVisibilityChange);
+        onVisibilityChange = null;
+      }
+      return;
+    }
+    if (!onVisibilityChange) {
+      onVisibilityChange = () => syncVisibilityState();
+      document.addEventListener?.('visibilitychange', onVisibilityChange, { passive: true });
+    }
+    syncVisibilityState();
+  }
 
   function ensureStyle() {
     if (typeof document === 'undefined' || !document.head) return null;
@@ -498,7 +538,7 @@ html[data-agy-opt-code="1"] pre[data-agy-opt-folded="1"] {
   }
 
   function refreshPointer(pt) {
-    if (!pointerBound || typeof document === 'undefined') return;
+    if (!pointerBound || typeof document === 'undefined' || document.hidden) return;
     if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
       lastPointer = { x: pt.x, y: pt.y };
     }
@@ -632,11 +672,11 @@ html[data-agy-opt-code="1"] pre[data-agy-opt-folded="1"] {
   }
 
   function scanStreamingInk(isRunning) {
-    if (!currentPrefs.opticalMotion || !isRunning || typeof document === 'undefined' || !globalThis.CSS?.highlights || typeof globalThis.Highlight !== 'function') {
+    if (typeof document === 'undefined' || document.hidden || !currentPrefs.opticalMotion || !isRunning || !globalThis.CSS?.highlights || typeof globalThis.Highlight !== 'function') {
       if (!isRunning && inkWaves.length === 0) clearInkHighlights();
       return;
     }
-    const responses = document.querySelectorAll('[data-testid="agent-response"], [data-testid="planner-response-text"]');
+    const responses = document.querySelectorAll(hostSel('agentResponse', '[data-testid="agent-response"], [data-testid="planner-response-text"]'));
     const last = responses[responses.length - 1];
     if (!last) return;
     const walker = document.createTreeWalker(last, NodeFilter.SHOW_TEXT);
@@ -768,6 +808,7 @@ html[data-agy-opt-code="1"] pre[data-agy-opt-folded="1"] {
 
     active = true;
     ensureStyle();
+    syncVisibilityWatcher(true);
     html.dataset.agyOptAny = '1';
     html.dataset.agyOptLight = currentPrefs.opticalLightTheme;
     html.dataset.agyOptDark = currentPrefs.opticalDarkTheme;
@@ -776,9 +817,11 @@ html[data-agy-opt-code="1"] pre[data-agy-opt-folded="1"] {
     html.dataset.agyOptMotion = currentPrefs.opticalMotion ? '1' : '0';
     html.dataset.agyOptCode = currentPrefs.opticalCodeTools ? '1' : '0';
 
-    const isRunning = !!document.querySelector('[data-testid="input-cancel-button"]');
+    const cancelSel = hostSel('cancelButton', '[data-testid="input-cancel-button"]');
+    const queueSel = hostSel('queuedMessagesCard', '[data-testid="queued-messages-card"]');
+    const isRunning = !!document.querySelector(cancelSel);
     html.dataset.agyOptRunning = isRunning ? '1' : '0';
-    html.dataset.agyOptHasQueue = document.querySelector('[data-testid="queued-messages-card"]') ? '1' : '0';
+    html.dataset.agyOptHasQueue = document.querySelector(queueSel) ? '1' : '0';
 
     syncPointerTracker(currentPrefs.opticalPrismRim);
     scanStreamingInk(isRunning);
@@ -793,14 +836,14 @@ html[data-agy-opt-code="1"] pre[data-agy-opt-folded="1"] {
 
     if ((currentPrefs.opticalPrismRim || currentPrefs.opticalMotion || currentPrefs.opticalCodeTools) && !codeObserver && document.body) {
       codeObserver = new MutationObserver(() => {
-        const runningNow = !!document.querySelector('[data-testid="input-cancel-button"]');
+        const runningNow = !!document.querySelector(cancelSel);
         html.dataset.agyOptRunning = runningNow ? '1' : '0';
-        html.dataset.agyOptHasQueue = document.querySelector('[data-testid="queued-messages-card"]') ? '1' : '0';
+        html.dataset.agyOptHasQueue = document.querySelector(queueSel) ? '1' : '0';
         if (currentPrefs.opticalMotion && runningNow) scanStreamingInk(true);
         if (currentPrefs.opticalCodeTools && !codeTimer) {
           codeTimer = setTimeout(() => {
             codeTimer = 0;
-            enhanceCodeBlocks(!!document.querySelector('[data-testid="input-cancel-button"]'));
+            enhanceCodeBlocks(!!document.querySelector(cancelSel));
           }, 300);
         }
       });
@@ -815,6 +858,7 @@ html[data-agy-opt-code="1"] pre[data-agy-opt-folded="1"] {
 
   function dispose() {
     active = false;
+    syncVisibilityWatcher(false);
     syncPointerTracker(false);
     clearInkHighlights();
     clearCodeEnhancements();
@@ -830,14 +874,14 @@ html[data-agy-opt-code="1"] pre[data-agy-opt-folded="1"] {
     removeStyle();
     if (typeof document !== 'undefined') {
       const html = document.documentElement;
-      for (const attr of ['agyOptAny', 'agyOptLight', 'agyOptDark', 'agyOptPrism', 'agyOptGlass', 'agyOptMotion', 'agyOptCode', 'agyOptRunning', 'agyOptHasQueue']) {
+      for (const attr of ['agyOptAny', 'agyOptLight', 'agyOptDark', 'agyOptPrism', 'agyOptGlass', 'agyOptMotion', 'agyOptCode', 'agyOptRunning', 'agyOptHasQueue', 'agyOptHidden']) {
         delete html.dataset[attr];
       }
     }
   }
 
   return {
-    version: 14,
+    version: 15,
     DEFAULT_OPTICAL,
     LIGHT_PALETTES,
     DARK_PALETTES,
@@ -849,4 +893,4 @@ html[data-agy-opt-code="1"] pre[data-agy-opt-folded="1"] {
   };
 }
 
-export const getOpticalThemeScript = () => `if (globalThis.__agyPrismOptical?.version !== 14) globalThis.__agyPrismOptical = (${createOpticalThemeEngine.toString()})();`;
+export const getOpticalThemeScript = () => `if (globalThis.__agyPrismOptical?.version !== 15) globalThis.__agyPrismOptical = (${createOpticalThemeEngine.toString()})();`;

@@ -260,9 +260,22 @@ test('estimateRequestCostUsd prioritizes Hydrogen family over generic Orchestrat
   assert.ok(Math.abs(orchWorkerCost - 3.75) < 1e-6);
 
   const ui = createHeatmapRenderer();
-  assert.equal(ui.version, 32);
+  assert.equal(ui.version, 33);
   assert.equal(typeof ui.buildDynamicPalette, 'function');
   assert.equal(typeof ui.cleanupHeatmapRoot, 'function');
+  assert.equal(typeof ui.buildDayPopInner, 'function');
+
+  // Zero-value suppression in daily popover
+  const emptyDayHtml = ui.buildDayPopInner({ d: '2026-12-01', t: 0, i: 0, c: 0, o: 0, n: 0, usd: 0, l: 0 }, ui.THEMES.blue.light, 'en');
+  assert.ok(!emptyDayHtml.includes('hm-dp-grid'));
+  assert.ok(!emptyDayHtml.includes('hm-dp-bar'));
+  const noCacheDayHtml = ui.buildDayPopInner({ d: '2026-12-02', t: 1000, i: 700, c: 0, o: 300, n: 1, usd: 0, l: 1 }, ui.THEMES.blue.light, 'en');
+  assert.ok(noCacheDayHtml.includes('hm-dp-grid'));
+  assert.ok(!noCacheDayHtml.includes(ui.HM_I18N.en.dpCache));
+  assert.ok(!noCacheDayHtml.includes(ui.HM_I18N.en.dpEstCost));
+  const fullDayHtml = ui.buildDayPopInner({ d: '2026-12-03', t: 2000, i: 500, c: 1000, o: 500, n: 2, usd: 0.42, l: 2 }, ui.THEMES.blue.light, 'en');
+  assert.ok(fullDayHtml.includes(ui.HM_I18N.en.dpCache));
+  assert.ok(fullDayHtml.includes(ui.HM_I18N.en.dpEstCost));
   const src = createHeatmapRenderer.toString();
   assert.ok(src.includes('day.r ?? day.reqs'));
   assert.ok(src.includes('day.th ?? day.k'));

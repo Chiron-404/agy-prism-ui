@@ -6,6 +6,30 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.3](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.3) — 2026-12-05
+
+### 中文
+
+- **Deck 胶囊浮窗居中对齐**：`deck_injector.mjs`（`data-deck-ver="127"`）优化 `_layoutPopovers()` 定位计算，使底部胶囊触发的 Insights / Overview / Prism Lens 浮窗相对窗口宽度居中展示。
+- **配额网格对齐与 Insights 日历浮窗精简**：
+  - `server.mjs` 在窄栏统计视图（`@container stats (max-width: 419.98px)`）中通过 CSS `subgrid` 统一各分组配额行三列对齐，并将 `.quota-mid` 调整为左对齐。
+  - `heatmap_ui.mjs`（v33）精简 `buildDayPopInner()`：无活动日省略 4 格统计与堆叠条，零值时隐藏 Cache / Cost 格并让相邻奇数格占满整行宽度。
+- **光学主题后台休眠与宿主样式兼容**：`optical_theme.mjs`（v15）新增隐藏窗口 `visibilitychange` 触发 `0fps` 动画休眠（`data-agy-opt-hidden="1"`）、Antigravity `2.38.0` `.agy-overlay [role="switch"]` 开关样式豁免，以及宽 Markdown 表格容器自动横向滚动（`overflow-x: auto`）。
+- **宿主 DOM 选择器集中管理与兼容测试**：新增 `host_selectors.mjs` 统一维护 Antigravity 宿主 DOM 选择器，并在 `deck_injector.mjs` / `optical_theme.mjs` 与 `test/host-compat.test.mjs` 中补充 `2.37` / `2.38` 夹具校验。
+- **更新器限流窗口持久化**：`updater.mjs` 持久化 GitHub API `403` / `429` 限流冷却窗口（`apiRateLimitUntil`），冷却期内自动跳过冗余 API 请求并在恢复 `200`/`304` 后清除标记。
+
+### English
+
+- **Centered Deck Capsule Popovers**: `deck_injector.mjs` (`data-deck-ver="127"`) updates `_layoutPopovers()` positioning so footer capsule popovers (Insights / Overview / Prism Lens) center cleanly within the window.
+- **Quota Subgrid Alignment & Insights Popover Cleanup**:
+  - `server.mjs` aligns quota rows across groups via CSS `subgrid` in narrow `@container stats (max-width: 419.98px)` sidebars and left-aligns `.quota-mid`.
+  - `heatmap_ui.mjs` (v33) simplifies `buildDayPopInner()`: omits the 4-cell stat grid and breakdown bar on zero-activity days, hides zero Cache / Cost cells, and lets an odd trailing cell span the full row.
+- **Optical Theme Idle Sleep & Host Style Compatibility**: `optical_theme.mjs` (v15) adds `visibilitychange`-driven `0fps` animation sleep (`data-agy-opt-hidden="1"`) when hidden, exempts Antigravity `2.38.0` `.agy-overlay [role="switch"]` controls from button pill overrides, and enables `overflow-x: auto` on wide Markdown tables.
+- **Centralized Host Selector Registry & Fixture Tests**: Adds `host_selectors.mjs` as the single registry for host DOM selectors across `deck_injector.mjs` and `optical_theme.mjs`, backed by Antigravity `2.37` / `2.38` DOM compatibility tests in `test/host-compat.test.mjs`.
+- **Persisted Updater Rate-Limit Cooldown**: `updater.mjs` persists `apiRateLimitUntil` across GitHub API `403`/`429` responses to skip redundant API checks until the reset window passes, clearing it upon `200`/`304`.
+
+---
+
 ## [v2.1.2](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.2) — 2026-12-04
 
 ### 中文

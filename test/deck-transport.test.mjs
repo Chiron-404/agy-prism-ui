@@ -168,6 +168,8 @@ test('Insights nav button preserves hover feedback, mutually exclusive active st
 
 test('context lens pins on click, expands to Overview telemetry via top-right button, and renders compaction marker', () => {
   const { code } = buildRuntimeBundle(1);
+  assert.ok(code.includes('__agyPrismHostSelectors'));
+  assert.ok(code.includes('pill.left + (pill.width - width) / 2'));
   assert.ok(code.includes('openOverviewTelemetry'));
   assert.ok(code.includes('btnOpenOverview'));
   assert.ok(code.includes('openOverviewTelemetry?.({ forceOpen: true })'));
