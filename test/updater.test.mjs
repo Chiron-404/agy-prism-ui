@@ -413,9 +413,9 @@ test('parseReleasesAtom and checkForUpdates handle 403 fallback, ETag 304, all-c
     channel = 'stable';
     assert.equal(await updater.maybeRunScheduledCheck(), false);
 
-    // 2) ETag 200 -> 304 saves quota & preserves cached release
+    // 2) After rate-limit reset passes, ETag 200 -> 304 saves quota & preserves cached release
     mode = 'api-200';
-    nowMs += 120_000;
+    nowMs += 3600_000;
     const s2 = await updater.checkForUpdates({ channel: 'stable', manual: true });
     assert.equal(s2.state, 'up-to-date');
     assert.equal(s2.latest.tag, 'v2.0.3');
@@ -487,6 +487,75 @@ test('preview channel seamlessly upgrades to newer stable without switch-loop an
     const st4 = await uDev.checkForUpdates({ channel: 'preview', manual: true });
     assert.equal(st4.state, 'available');
     assert.equal(st4.actionKind, 'switch');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('updater persists apiRateLimitUntil on 403 and skips redundant REST API calls until reset window passes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-updater-rl-'));
+  try {
+    let nowMs = new Date(2026, 11, 5, 10, 0, 0).getTime();
+    const resetEpochSec = Math.floor((nowMs + 20 * 60_000) / 1000);
+    let apiCalls = 0;
+    let atomCalls = 0;
+    let apiMode = '403';
+    const shaStable = 'a'.repeat(64);
+    const atomXml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>Agy Prism UI v2.1.2</title>
+    <link rel="alternate" type="text/html" href="https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.2"/>
+    <updated>2026-12-05T02:00:00Z</updated>
+    <content type="html">&lt;p&gt;Asset: agy-prism-ui-v2.1.2.zip SHA-256: ${shaStable}&lt;/p&gt;</content>
+  </entry>
+</feed>`;
+
+    const statePath = join(dir, 'update_state.json');
+    const mkUpdater = () => createUpdater({
+      pluginDir: join(dir, 'plugin'),
+      currentVersion: '2.1.1',
+      statePath,
+      getPrefs: () => ({ updateChannel: 'stable', autoCheckUpdates: true }),
+      now: () => nowMs,
+      fetchImpl: async (url) => {
+        if (url.includes('/releases.atom')) {
+          atomCalls++;
+          return new Response(atomXml, { status: 200, headers: { 'Content-Type': 'application/atom+xml' } });
+        }
+        apiCalls++;
+        if (apiMode === '403') {
+          return new Response('rate limited', { status: 403, headers: { 'x-ratelimit-reset': String(resetEpochSec) } });
+        }
+        return new Response(JSON.stringify([
+          { tag_name: 'v2.1.2', prerelease: false, draft: false, assets: [{ name: 'agy-prism-ui-v2.1.2.zip', browser_download_url: 'https://github.com/Chiron-404/agy-prism-ui/releases/download/v2.1.2/agy-prism-ui-v2.1.2.zip', digest: `sha256:${shaStable}` }] },
+        ]), { status: 200 });
+      },
+    });
+
+    // 1) First call hits 403, records apiRateLimitUntil, and falls back to Atom
+    const s1 = await mkUpdater().checkForUpdates({ channel: 'stable', manual: true });
+    assert.equal(s1.state, 'available');
+    assert.equal(s1.latest.tag, 'v2.1.2');
+    assert.equal(apiCalls, 1);
+    assert.equal(atomCalls, 1);
+    const savedState = JSON.parse(readFileSync(statePath, 'utf8'));
+    assert.ok(savedState.apiRateLimitUntil > nowMs);
+
+    // 2) New updater instance inside rate-limit window skips REST API completely and uses Atom directly
+    nowMs += 5 * 60_000;
+    const s2 = await mkUpdater().checkForUpdates({ channel: 'stable', manual: true });
+    assert.equal(s2.state, 'available');
+    assert.equal(apiCalls, 1);
+    assert.equal(atomCalls, 2);
+
+    // 3) After reset window passes, REST API is retried and clears apiRateLimitUntil on 200
+    apiMode = '200';
+    nowMs += 20 * 60_000;
+    const s3 = await mkUpdater().checkForUpdates({ channel: 'stable', manual: true });
+    assert.equal(s3.state, 'available');
+    assert.equal(apiCalls, 2);
+    assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).apiRateLimitUntil, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

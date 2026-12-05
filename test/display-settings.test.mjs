@@ -288,6 +288,8 @@ test('sidebar stats uses container-responsive layout and fluid quota rows withou
   assert.match(UI_HTML, /@container stats \(min-width:\s*420px\)/);
   assert.match(UI_HTML, /@container stats \(min-width:\s*540px\)/);
   assert.match(UI_HTML, /\.quota-meter\s*\{[^}]*max-width:\s*none;/s);
+  assert.match(UI_HTML, /\.quota-mid\s*\{[^}]*text-align:\s*left;/s);
+  assert.match(UI_HTML, /@container stats \(max-width:\s*419\.98px\)[\s\S]*?grid-template-columns:\s*subgrid/);
   assert.match(UI_HTML, /body\[data-quota-indicator="bar"\] \.quota-line1\s*\{\s*grid-template-columns:\s*54px minmax\(0,\s*1fr\)/);
 });
 
@@ -414,7 +416,7 @@ test('column field order is adjustable, applied via CSS order, and edited inside
 test('failure panel shares matched height and quota-style placement; countdown sample follows display language', () => {
   const deck = readFileSync(new URL('../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs', import.meta.url), 'utf8');
   assert.ok(deck.includes("if (errorPop && !errorPop.closest('.dk-grp').hidden) pops.push(errorPop);"));
-  assert.ok(deck.includes('let left = Math.max(stripLeft, pill.right - width);'));
+  assert.ok(deck.includes('const centered = pill.left + (pill.width - width) / 2;'));
   assert.ok(!deck.includes("grp.dataset.el === 'grpError' ? pill.right - width"));
   assert.ok(UI_HTML.includes('<span data-stats-i18n="localizedTimeSample"></span>'));
   assert.ok(!UI_HTML.includes('<span data-i18n="localizedTimeSample"></span>'));

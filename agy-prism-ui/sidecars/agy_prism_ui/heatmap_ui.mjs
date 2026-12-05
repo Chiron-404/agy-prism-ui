@@ -616,7 +616,7 @@ export function createHeatmapRenderer() {
   function buildUpdatePanelHtml({ updateStatus, prefs, updOpen, hasUpdateControl, lang = 'zh-CN' }) {
     if (!hasUpdateControl) return '';
     const upd = updateStatus || {};
-    const curVer = String(upd.currentVersion || '2.1.2-dev').replace(/^v/i, '');
+    const curVer = String(upd.currentVersion || '2.1.3-dev').replace(/^v/i, '');
     const channel = ['stable', 'preview', 'dev'].includes(prefs?.updateChannel || upd.channel) ? (prefs?.updateChannel || upd.channel) : 'stable';
     const autoCheck = prefs?.autoCheckUpdates !== undefined ? prefs.autoCheckUpdates !== false : upd.autoCheckUpdates !== false;
     const latest = upd.latest || null;
@@ -975,6 +975,9 @@ export function createHeatmapRenderer() {
           flex-direction: column;
           gap: 1px;
         }
+        .hm-dp-grid > .hm-dp-cell:last-child:nth-child(odd) {
+          grid-column: 1 / -1;
+        }
         .hm-dp-k {
           font-size: 10.5px;
           color: var(--muted-foreground, ${dark ? '#94a3b8' : '#64748b'});
@@ -1001,22 +1004,28 @@ export function createHeatmapRenderer() {
     const reqLabel = fmtCountUnit(reqs, 'reqsUnit', lang);
     const subParts = [convLabel];
     if (reqs > 0) subParts.push(reqLabel);
-    const costLabel = day.usd > 0 ? fmtUsd(day.usd) : '—';
+    const costLabel = day.usd > 0 ? fmtUsd(day.usd) : '';
     const cacheText = c > 0 ? `${fmtTok(c)} (${hitPct}%)` : '0';
     const outText = think > 0 ? `${fmtTok(o)} (${hmFmt(lang, 'inclThink', { val: fmtTok(think) })})` : fmtTok(o);
+
+    const cells = t > 0
+      ? [
+          `<div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpInput'))}</span><span class="hm-dp-v">${esc(fmtTok(i))}</span></div>`,
+          ...(c > 0 ? [`<div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpCache'))}</span><span class="hm-dp-v">${esc(cacheText)}</span></div>`] : []),
+          `<div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpOutput'))}</span><span class="hm-dp-v">${esc(outText)}</span></div>`,
+          ...(costLabel ? [`<div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpEstCost'))}</span><span class="hm-dp-v">${esc(costLabel)}</span></div>`] : []),
+        ]
+      : [];
 
     return `<div class="hm-dp-head">`
       + `  <div class="hm-dp-date-wrap"><span class="hm-dp-dot" style="background:${dotColor}"></span><span class="hm-dp-date">${esc(day.d)}</span>${wk ? `<span class="hm-dp-wk">${esc(wk)}</span>` : ''}</div>`
       + `  <button type="button" class="hm-dp-close" data-hm-dp-close aria-label="${esc(hmT(lang, 'close'))}">×</button>`
       + `</div>`
       + `<div class="hm-dp-hero"><span class="hm-dp-total">${esc(fmtTok(t))}</span><span class="hm-dp-sub">${esc(subParts.join(' · '))}</span></div>`
-      + `<div class="hm-dp-bar">${t > 0 ? `<span class="hm-dp-seg-in" style="width:${(i / sum * 100).toFixed(1)}%"></span><span class="hm-dp-seg-ca" style="width:${(c / sum * 100).toFixed(1)}%"></span><span class="hm-dp-seg-out" style="width:${(o / sum * 100).toFixed(1)}%"></span>` : ''}</div>`
-      + `<div class="hm-dp-grid">`
-      + `  <div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpInput'))}</span><span class="hm-dp-v">${esc(fmtTok(i))}</span></div>`
-      + `  <div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpCache'))}</span><span class="hm-dp-v">${esc(cacheText)}</span></div>`
-      + `  <div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpOutput'))}</span><span class="hm-dp-v">${esc(outText)}</span></div>`
-      + `  <div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpEstCost'))}</span><span class="hm-dp-v">${esc(costLabel)}</span></div>`
-      + `</div>`;
+      + (t > 0
+          ? `<div class="hm-dp-bar"><span class="hm-dp-seg-in" style="width:${(i / sum * 100).toFixed(1)}%"></span><span class="hm-dp-seg-ca" style="width:${(c / sum * 100).toFixed(1)}%"></span><span class="hm-dp-seg-out" style="width:${(o / sum * 100).toFixed(1)}%"></span></div>`
+          : '')
+      + (cells.length ? `<div class="hm-dp-grid">${cells.join('')}</div>` : '');
   }
 
   function bindDayPopover(root, containerEl, cells, attrName, palette, onHover, lang = 'zh-CN') {
@@ -2734,7 +2743,7 @@ ${getDayPopCss(accent, dark)}
   } catch {}
 
   return {
-    version: 35,
+    version: 36,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2746,6 +2755,7 @@ ${getDayPopCss(accent, dark)}
     registerTheme,
     unregisterTheme,
     buildDynamicPalette,
+    buildDayPopInner,
     buildFullHtml,
     buildHomeHtml,
     renderFullHeatmap,
@@ -2754,4 +2764,4 @@ ${getDayPopCss(accent, dark)}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 35) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 36) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;

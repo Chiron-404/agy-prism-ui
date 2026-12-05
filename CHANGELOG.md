@@ -6,6 +6,28 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.3-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.3-dev) — 2026-12-05 (Dev Channel)
+
+### 中文
+
+- **同步 `v2.1.3` 正式版全部改进与修复**：
+  - **Deck 胶囊浮窗居中对齐**：`deck_injector.mjs`（Dev 通道 `data-deck-ver="130"`）同步优化 `_layoutPopovers()` 定位计算，使底部胶囊触发的浮窗相对窗口宽度居中展示。
+  - **配额网格对齐与 Insights 日历浮窗精简**：`server.mjs` 在窄栏统计视图（`@container stats (max-width: 419.98px)`）中通过 CSS `subgrid` 对齐配额行并左对齐 `.quota-mid`；`heatmap_ui.mjs`（Dev 通道 `v36`）精简 `buildDayPopInner()` 无活动日与零值 Cache/Cost 单元格展示。
+  - **光学主题后台休眠与宿主样式兼容**：`optical_theme.mjs`（`v15`）新增隐藏窗口 `visibilitychange` `0fps` 动画休眠（`data-agy-opt-hidden="1"`）、Antigravity `2.38.0` `.agy-overlay [role="switch"]` 开关样式豁免及宽 Markdown 表格容器自动横向滚动。
+  - **宿主 DOM 选择器集中管理与兼容测试**：引入 `host_selectors.mjs` 与 `test/host-compat.test.mjs`，同时保留 Dev 通道 `__agyPrismExt` 扩展总线、自定义样式/CSS 注入与 Dev Console 全部特性。
+  - **更新器限流窗口持久化**：`updater.mjs` 持久化 GitHub API `403` / `429` 限流冷却窗口（`apiRateLimitUntil`），与 Dev 通道 `cacheEpoch` 并发保护共同生效。
+
+### English
+
+- **Merged all `v2.1.3` changes**:
+  - **Centered Deck Capsule Popovers**: `deck_injector.mjs` (Dev `data-deck-ver="130"`) centers footer capsule popovers within the window via `_layoutPopovers()`.
+  - **Quota Subgrid Alignment & Insights Popover Cleanup**: `server.mjs` adds CSS `subgrid` alignment for `@container stats (max-width: 419.98px)` and left-aligns `.quota-mid`; `heatmap_ui.mjs` (Dev `v36`) omits empty-day breakdown bars and zero Cache/Cost cells in `buildDayPopInner()`.
+  - **Optical Theme Idle Sleep & Host Compatibility**: `optical_theme.mjs` (`v15`) adds `visibilitychange` `0fps` hidden sleep (`data-agy-opt-hidden="1"`), `.agy-overlay [role="switch"]` exemption for Antigravity `2.38.0`, and horizontal scrolling on wide Markdown tables.
+  - **Host Selector Registry & Compatibility Tests**: Integrates `host_selectors.mjs` and `test/host-compat.test.mjs` while preserving all Dev Console, custom styling, and `__agyPrismExt` extension bus capabilities.
+  - **Persisted Updater Rate-Limit Cooldown**: `updater.mjs` persists `apiRateLimitUntil` on HTTP `403`/`429` alongside Dev's `cacheEpoch` concurrency guard.
+
+---
+
 ## [v2.1.2-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.2-dev) — 2026-12-04 (Dev Channel)
 
 ### 中文

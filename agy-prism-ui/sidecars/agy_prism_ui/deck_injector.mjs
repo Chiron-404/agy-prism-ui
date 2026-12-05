@@ -9,6 +9,7 @@ import { getHeatmapRendererScript } from './heatmap_ui.mjs';
 import { getOpticalThemeScript } from './optical_theme.mjs';
 import { getOverviewRendererScript } from './overview_ui.mjs';
 import { getExtensionBusScript } from './extensions.mjs';
+import { getHostSelectorsScript } from './host_selectors.mjs';
 
 const { escapeHtml, formatTokens, appearance, formatReset, cacheView } = createPresentation();
 
@@ -29,7 +30,11 @@ function pageMount(d) {
   if (d.instanceTs) {
     window.__deckOwnerTs = d.instanceTs;
   }
-  const footerLeft = document.querySelector('.agy-composer-footer > div:first-child');
+  const HS = globalThis.__agyPrismHostSelectors || {};
+  const footerLeftSel = HS.composerFooterLeft || '.agy-composer-footer > div:first-child';
+  const cancelBtnSel = HS.cancelButton || '[data-testid="input-cancel-button"]';
+  const permTriggerSel = HS.permissionsTrigger || '[data-testid="permissions-selector-trigger"]';
+  const footerLeft = document.querySelector(footerLeftSel);
   if (!footerLeft) {
     window.__agyPrismCleanup?.();
     return 'no-footer';
@@ -54,7 +59,7 @@ function pageMount(d) {
     node._layoutRaf = 0;
     node._turboTarget?.removeAttribute('data-deck-turbo-collapsed');
     const classes = ['dk-fl-squeezed', 'dk-model-squeezed', 'dk-model-squeezed-hard', 'dk-squeeze-box', 'dk-squeeze-item'];
-    for (const footer of new Set([node._observedFooterLeft, document.querySelector('.agy-composer-footer > div:first-child')])) {
+    for (const footer of new Set([node._observedFooterLeft, document.querySelector(footerLeftSel)])) {
       if (!footer) continue;
       for (const element of [footer, ...footer.querySelectorAll(classes.map(c => '.' + c).join(','))]) element.classList.remove(...classes);
     }
@@ -78,11 +83,11 @@ function pageMount(d) {
   }
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '129') {
+  if (root.getAttribute('data-deck-ver') !== '130') {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '129');
+    root.setAttribute('data-deck-ver', '130');
     root._speedActivity = null;
     root._motionPrev = null;
     root.style.cssText = [
@@ -872,9 +877,8 @@ function pageMount(d) {
       const width = pop?.getBoundingClientRect().width;
       if (!width) return;
       const pill = grp.querySelector('.dk-pill').getBoundingClientRect();
-      const stripLeft = root.getBoundingClientRect().left;
-      let left = Math.max(stripLeft, pill.right - width);
-      left = Math.max(minLeft, Math.min(left, maxRight - width));
+      const centered = pill.left + (pill.width - width) / 2;
+      const left = Math.max(minLeft, Math.min(centered, maxRight - width));
       pop.style.left = (left - grp.getBoundingClientRect().left) + 'px';
     };
     for (const grp of root.querySelectorAll('.dk-grp')) {
@@ -977,7 +981,7 @@ function pageMount(d) {
   const now = Date.now();
   const turnKey = location.pathname + ':' + (d.turnSpeed?.userStepIndex ?? 'none');
   const requestIndex = d.turnSpeed?.generation?.requestIndex ?? null;
-  const running = !!d.turnSpeed?.hasActiveStep || !!footerLeft.parentElement.querySelector('[data-testid="input-cancel-button"]');
+  const running = !!d.turnSpeed?.hasActiveStep || !!footerLeft.parentElement.querySelector(cancelBtnSel);
   const hasSpeed = Number.isFinite(tps) && tps >= 0;
   const motionEnabled = d.prefs?.speedAnimation === true;
   pillSpeed.hidden = d.prefs?.showSpeed === false || (!d.turnSpeed && !running);
@@ -1063,7 +1067,7 @@ function pageMount(d) {
       return;
     }
     grpModel.dataset.phase = mv.phase;
-    const isLive = !mv.readyPending && (!!q.turnSpeed?.hasActiveStep || !!mv.liveRunning || !!footerLeft.parentElement?.querySelector('[data-testid="input-cancel-button"]'));
+    const isLive = !mv.readyPending && (!!q.turnSpeed?.hasActiveStep || !!mv.liveRunning || !!footerLeft.parentElement?.querySelector(cancelBtnSel));
     grpModel.dataset.live = String(isLive);
     const modelPill = grpModel.querySelector('.dk-pill');
     if (modelPill) modelPill.setAttribute('aria-label', `${curLabels.stepModel}: ${mv.displayName}`);
@@ -1228,7 +1232,7 @@ function pageMount(d) {
     const children = Array.from(footerLeft.children);
     const nativeChildren = children.slice(0, children.indexOf(host)).filter(el => visible(el) || el.classList.contains('dk-model-squeezed'));
     const modelTargets = nativeChildren.filter((c) => c.textContent && c.textContent.trim().length > 0);
-    const turbo = footer.querySelector('[data-testid="permissions-selector-trigger"]');
+    const turbo = footer.querySelector(permTriggerSel);
     if (root._turboTarget && root._turboTarget !== turbo) root._turboTarget.removeAttribute('data-deck-turbo-collapsed');
     root._turboTarget = turbo;
 
@@ -1751,9 +1755,16 @@ function installRuntime(owner, hash) {
   let overviewScrollPending = false;
   let lastHomeHost = null;
   let lastPageHost = null;
+  const HS = globalThis.__agyPrismHostSelectors || {};
+  const footerLeftSel = HS.composerFooterLeft || '.agy-composer-footer > div:first-child';
+  const overviewPanelSel = HS.overviewPanel || '[data-testid="overview-panel"]';
+  const overviewToggleSel = HS.overviewToggle || '[data-testid="toggle-overview-panel"]';
+  const convRowSel = HS.conversationRow || '[data-testid="conversation-row-sidebar"]';
+  const sidebarNavSel = HS.sidebarNavItems || '[data-testid="sidebar-navigation-items"]';
+  const insetShellSel = HS.insetShell || '.agy-inset-shell';
 
   const readFooterModelText = () => {
-    const footer = document.querySelector('.agy-composer-footer > div:first-child');
+    const footer = document.querySelector(footerLeftSel);
     const host = document.getElementById('agy-prism-host');
     let text = '';
     if (footer) {
@@ -1768,7 +1779,7 @@ function installRuntime(owner, hash) {
     if (disposed) return;
     const ovUi = globalThis.__agyPrismOverviewUI;
     if (!ovUi) return;
-    const ovPanel = document.querySelector('[data-testid="overview-panel"]');
+    const ovPanel = document.querySelector(overviewPanelSel);
     const scrollBody = ovPanel?.children?.[1];
     if (!scrollBody) return;
     let host = document.getElementById('agy-overview-telemetry-host');
@@ -1816,9 +1827,9 @@ function installRuntime(owner, hash) {
     let cid = hoveredCascadeId;
     const titleText = popup.querySelector('.text-foreground')?.textContent?.trim() || '';
     if (titleText) {
-      const curRow = cid ? document.querySelector(`[data-testid="conversation-row-sidebar"][data-cascade-id="${cid}"]`) : null;
+      const curRow = cid ? document.querySelector(`${convRowSel}[data-cascade-id="${cid}"]`) : null;
       if (!curRow || !(curRow.textContent || '').includes(titleText)) {
-        const match = [...document.querySelectorAll('[data-testid="conversation-row-sidebar"][data-cascade-id]')].find(el => (el.textContent || '').includes(titleText));
+        const match = [...document.querySelectorAll(`${convRowSel}[data-cascade-id]`)].find(el => (el.textContent || '').includes(titleText));
         if (match) cid = match.getAttribute('data-cascade-id') || cid;
       }
     }
@@ -1853,7 +1864,7 @@ function installRuntime(owner, hash) {
     const hmUi = globalThis.__agyPrismHeatmapUI;
     if (!hmUi) return;
 
-    const pane = document.querySelector('.agy-inset-shell > div')?.children?.[2];
+    const pane = document.querySelector(`${insetShellSel} > div`)?.children?.[2];
     let pageHost = document.getElementById('agy-heatmap-page-host');
     if (heatmapOpen && pane) {
       if (!pageHost) {
@@ -2035,7 +2046,7 @@ function installRuntime(owner, hash) {
         navParent.appendChild(navBtn);
       }
 
-      const insetFirst = document.querySelector('.agy-inset-shell > div')?.children?.[0];
+      const insetFirst = document.querySelector(`${insetShellSel} > div`)?.children?.[0];
       const sidebarRoot = (insetFirst && insetFirst.contains(navParent))
         ? insetFirst
         : (navParent.closest('aside, nav') || navParent.parentElement?.parentElement || navParent);
@@ -2047,7 +2058,7 @@ function installRuntime(owner, hash) {
         sidebarListener = (ev) => {
           const hit = ev.target?.closest?.('#agy-heatmap-nav-btn');
           if (hit) return;
-          if (heatmapOpen && ev.target?.closest?.('[data-testid="sidebar-navigation-items"] a, [data-testid="sidebar-navigation-items"] button, [data-testid="conversation-row-sidebar"], a[href]')) {
+          if (heatmapOpen && ev.target?.closest?.(`${sidebarNavSel} a, ${sidebarNavSel} button, ${convRowSel}, a[href]`)) {
             heatmapOpen = false;
             ensureHeatmapChrome();
           }
@@ -2071,7 +2082,7 @@ function installRuntime(owner, hash) {
   };
 
   const onSidebarPointerOver = (ev) => {
-    const row = ev.target?.closest?.('[data-testid="conversation-row-sidebar"][data-cascade-id]');
+    const row = ev.target?.closest?.(`${convRowSel}[data-cascade-id]`);
     if (row) hoveredCascadeId = row.getAttribute('data-cascade-id') || '';
   };
   document.addEventListener('pointerover', onSidebarPointerOver, { passive: true, capture: true });
@@ -2117,7 +2128,7 @@ function installRuntime(owner, hash) {
     owner, hash,
     openOverviewTelemetry(opts = {}) {
       if (disposed) return false;
-      const ovBtn = document.querySelector('[data-testid="toggle-overview-panel"]');
+      const ovBtn = document.querySelector(overviewToggleSel);
       if (!ovBtn) return false;
       const isOvOpen = ovBtn.getAttribute('aria-pressed') === 'true';
       if (!opts?.forceOpen && isOvOpen && overviewExpanded) {
@@ -2137,7 +2148,7 @@ function installRuntime(owner, hash) {
       ensureHeatmapChrome();
       syncConvHoverCard();
       syncOverviewTelemetry();
-      const footer = document.querySelector('.agy-composer-footer > div:first-child');
+      const footer = document.querySelector(footerLeftSel);
       const footerModelText = readFooterModelText();
       const heatmapOnHome = isHomeRoute() && !!document.getElementById('agy-heatmap-home-host');
       const wantInterval = (heatmapOpen || heatmapOnHome) ? 30000 : 60000;
@@ -2283,7 +2294,9 @@ function installRuntime(owner, hash) {
 
 function resolveHeatmapNavPlacement(doc, getStyleFn = null) {
   if (!doc) return { cust: null, navParent: null, anchorRow: null };
-  const navList = doc.querySelector?.('[data-testid="sidebar-navigation-items"]') || null;
+  const HS = globalThis.__agyPrismHostSelectors || {};
+  const navList = doc.querySelector?.(HS.sidebarNavItems || '[data-testid="sidebar-navigation-items"]') || null;
+  const pluginAnchorsSel = HS.sidebarPluginAnchors || 'a[href="/customizations"], a[href="/plugins"], a, button';
   const isPluginAnchor = (el) => {
     if (!el || el.id === 'agy-heatmap-nav-btn') return false;
     const href = el.getAttribute?.('href');
@@ -2292,7 +2305,7 @@ function resolveHeatmapNavPlacement(doc, getStyleFn = null) {
     return text === 'Plugins' || text === 'Customizations';
   };
   const findAnchor = (scope) => {
-    const nodes = scope?.querySelectorAll?.('a[href="/customizations"], a[href="/plugins"], a, button') || [];
+    const nodes = scope?.querySelectorAll?.(pluginAnchorsSel) || [];
     for (const el of nodes) {
       if (isPluginAnchor(el)) return el;
     }
@@ -2352,9 +2365,9 @@ function resolveHeatmapNavPlacement(doc, getStyleFn = null) {
 
 export function buildRuntimeBundle(owner = INSTANCE_TS) {
   const functions = [fmtK, fmtColK, quotaColor, makeRingSvg, formatGroupTitle, resolveHeatmapNavPlacement, toView, pageMount, installRuntime].map(fn => fn.toString()).join('\n');
-  const source = getPresentationScript() + '\n' + getHeatmapRendererScript() + '\n' + getOpticalThemeScript() + '\n' + getOverviewRendererScript() + '\n' + getExtensionBusScript() + '\n' + functions;
+  const source = getHostSelectorsScript() + '\n' + getPresentationScript() + '\n' + getHeatmapRendererScript() + '\n' + getOpticalThemeScript() + '\n' + getOverviewRendererScript() + '\n' + getExtensionBusScript() + '\n' + functions;
   const hash = createHash('sha256').update(source).digest('hex').slice(0, 16);
-  const code = `(()=>{const INSTANCE_TS=${Number(owner)};if(globalThis.__agyPrismDeck?.owner>INSTANCE_TS)return 'superseded';if(globalThis.__agyPrismDeck){try{globalThis.__agyPrismDeck.dispose();}catch{}}${getPresentationScript()}\n${getHeatmapRendererScript()}\n${getOpticalThemeScript()}\n${getOverviewRendererScript()}\n${getExtensionBusScript()}\nconst {escapeHtml,formatTokens,appearance,formatReset,cacheView}=globalThis.__agyPrismPresentation;\n${functions}\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)});})()`;
+  const code = `(()=>{const INSTANCE_TS=${Number(owner)};if(globalThis.__agyPrismDeck?.owner>INSTANCE_TS)return 'superseded';if(globalThis.__agyPrismDeck){try{globalThis.__agyPrismDeck.dispose();}catch{}}${getHostSelectorsScript()}\n${getPresentationScript()}\n${getHeatmapRendererScript()}\n${getOpticalThemeScript()}\n${getOverviewRendererScript()}\n${getExtensionBusScript()}\nconst {escapeHtml,formatTokens,appearance,formatReset,cacheView}=globalThis.__agyPrismPresentation;\n${functions}\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)});})()`;
   return { code, hash };
 }
 

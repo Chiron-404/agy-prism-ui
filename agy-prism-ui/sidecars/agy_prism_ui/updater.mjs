@@ -479,7 +479,7 @@ export function createUpdater(options = {}) {
   const pollIntervalMs = options.pollIntervalMs ?? 60_000;
   const restartDelayMs = options.restartDelayMs ?? 350;
 
-  let persisted = { lastSlotByChannel: {}, lastCheckedAt: 0, lastCheckError: '', latestByChannel: {}, etag: '', backoffUntil: 0 };
+  let persisted = { lastSlotByChannel: {}, lastCheckedAt: 0, lastCheckError: '', latestByChannel: {}, etag: '', backoffUntil: 0, apiRateLimitUntil: 0 };
   try {
     if (existsSync(statePath)) {
       const raw = JSON.parse(readFileSync(statePath, 'utf8'));
@@ -491,6 +491,7 @@ export function createUpdater(options = {}) {
           latestByChannel: raw.latestByChannel && typeof raw.latestByChannel === 'object' ? raw.latestByChannel : {},
           etag: typeof raw.etag === 'string' ? raw.etag : '',
           backoffUntil: Number(raw.backoffUntil) || 0,
+          apiRateLimitUntil: Number(raw.apiRateLimitUntil) || 0,
         };
       }
     }
@@ -632,41 +633,52 @@ export function createUpdater(options = {}) {
           headers['If-None-Match'] = persisted.etag;
         }
         let apiErrMsg = '';
-        try {
-          const res = await fetchImpl(url, {
-            headers,
-            signal: AbortSignal.timeout(15_000),
-          });
-          if (res.status === 304 && hasCached) {
-            if (cacheEpoch !== startEpoch) return;
-            const ts = now();
-            persisted.lastCheckedAt = ts;
-            persisted.lastCheckError = '';
-            persisted.backoffUntil = 0;
-            markAllChannelSlots(ts);
-            savePersisted();
-            return;
+        const skipApi = persisted.apiRateLimitUntil > now();
+        if (!skipApi) {
+          try {
+            const res = await fetchImpl(url, {
+              headers,
+              signal: AbortSignal.timeout(15_000),
+            });
+            if (res.status === 304 && hasCached) {
+              if (cacheEpoch !== startEpoch) return;
+              const ts = now();
+              persisted.lastCheckedAt = ts;
+              persisted.lastCheckError = '';
+              persisted.backoffUntil = 0;
+              persisted.apiRateLimitUntil = 0;
+              markAllChannelSlots(ts);
+              savePersisted();
+              return;
+            }
+            if (res.ok) {
+              const releases = await res.json();
+              if (!Array.isArray(releases)) throw new Error('Invalid GitHub Releases response');
+              if (cacheEpoch !== startEpoch) return;
+              persisted.etag = res.headers?.get?.('etag') || '';
+              persisted.apiRateLimitUntil = 0;
+              storeReleases(releases, now());
+              savePersisted();
+              return;
+            }
+            if (res.status === 403 || res.status === 429) {
+              const ts = now();
+              const resetSec = Number(res.headers?.get?.('x-ratelimit-reset') || 0);
+              const resetMs = resetSec > 0 && resetSec * 1000 > ts
+                ? Math.min(resetSec * 1000, ts + 2 * 3600_000)
+                : ts + 15 * 60_000;
+              persisted.apiRateLimitUntil = resetMs;
+              savePersisted();
+              const resetNote = resetSec > 0
+                ? ` (reset ${new Date(resetSec * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })})`
+                : '';
+              apiErrMsg = `GitHub API HTTP ${res.status}${resetNote}`;
+            } else {
+              apiErrMsg = `GitHub API HTTP ${res.status}`;
+            }
+          } catch (err) {
+            apiErrMsg = err?.message || String(err);
           }
-          if (res.ok) {
-            const releases = await res.json();
-            if (!Array.isArray(releases)) throw new Error('Invalid GitHub Releases response');
-            if (cacheEpoch !== startEpoch) return;
-            persisted.etag = res.headers?.get?.('etag') || '';
-            storeReleases(releases, now());
-            savePersisted();
-            return;
-          }
-          if (res.status === 403 || res.status === 429) {
-            const resetSec = Number(res.headers?.get?.('x-ratelimit-reset') || 0);
-            const resetNote = resetSec > 0
-              ? ` (reset ${new Date(resetSec * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })})`
-              : '';
-            apiErrMsg = `GitHub API HTTP ${res.status}${resetNote}`;
-          } else {
-            apiErrMsg = `GitHub API HTTP ${res.status}`;
-          }
-        } catch (err) {
-          apiErrMsg = err?.message || String(err);
         }
 
         // Fall back to GitHub's rate-limit-free releases.atom feed when REST API fails or is throttled.
