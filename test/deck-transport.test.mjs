@@ -63,9 +63,14 @@ test('Insights nav button preserves hover feedback, mutually exclusive active st
   const { code } = buildRuntimeBundle(1);
   assert.ok(code.includes('HM_NAV_IDLE_CLS'));
   assert.ok(code.includes('HM_NAV_ACTIVE_CLS'));
+  assert.ok(code.includes('gap-2 px-2.5 rounded-lg py-1.5'));
+  assert.ok(code.includes('bg-transparent text-foreground hover:bg-sidebar-muted'));
+  assert.ok(code.includes('stroke-width="1.55"'));
+  assert.ok(code.includes("navBtn.dataset.iconVer !== HM_NAV_ICON_VER"));
+  assert.ok(code.includes('bindOpticalTooltips'));
+  assert.ok(code.includes('OPTICAL_TOOLTIP_CSS'));
   assert.ok(code.includes('shrink-0 w-full'));
   assert.ok(!code.includes('flex-grow w-full'));
-  assert.ok(code.includes('hover:bg-sidebar-muted hover:text-foreground'));
   assert.ok(code.includes('dataset.agyHmOpen'));
   assert.ok(!code.includes('.replace(/\\bbg-sidebar-muted\\b/g'));
 
@@ -189,7 +194,7 @@ test('context lens pins on click, expands to Overview telemetry via top-right bu
   assert.ok(UI_HTML.includes('id="compact-mark"'));
 
   const overview = createOverviewRenderer();
-  assert.equal(overview.version, 7);
+  assert.equal(overview.version, 8);
   const ovSrc = createOverviewRenderer.toString();
   assert.ok(ovSrc.includes('ov-context-card'));
   assert.ok(ovSrc.includes('ov-history-root'));
@@ -227,6 +232,9 @@ test('toView renders --% for null quota remainingFraction, computes compactMarkP
   assert.equal(toView({ contextTokens: 1000, maxContextTokens: 1_000_000, compactionThresholdTokens: 840_000 }).compactMarkPct, 84);
   assert.equal(toView({ contextTokens: 1000, maxContextTokens: 200_000, compactionThresholdTokens: 200_000 }).compactMarkPct, null);
   assert.equal(toView({ contextTokens: 1000, maxContextTokens: 1_000_000 }).compactMarkPct, null);
+  const est = { modelKey: 'gemini-4-neon', modelLabel: 'Gemini 4 Neon', family: 'gemini', probs: [0.98, 0.9, 0.85, 0.8, 0.72, 0.65, 0.55, 0.45, 0.02], warnSec: 600, coldSec: 3600, totalSamples: 42, crossMinSamples: 20, source: 'learned' };
+  const estView = toView({ contextTokens: 1000, maxContextTokens: 1_000_000, cacheEstimate: est });
+  assert.equal(estView.cache.cacheEstimate.modelKey, 'gemini-4-neon');
   assert.equal(view.quotaSummaryGroups[0].q5h, '--%');
   assert.ok(view.quotaHtml.includes('dk-q-pct notranslate" translate="no">--%</span>'));
   assert.equal('usedPctText' in view, false);
@@ -235,7 +243,7 @@ test('toView renders --% for null quota remainingFraction, computes compactMarkP
 
 test('Overview turn & request history rows hide details until expanded, preserve tooltip, and reset across conversations', () => {
   const ui = createPresentation();
-  assert.equal(ui.version, 76);
+  assert.equal(ui.version, 77);
   assert.equal(ui.localeWidthClass('en'), 'wide');
   assert.equal(ui.localeWidthClass('ja'), 'wide');
   assert.equal(ui.localeWidthClass('zh-CN'), 'compact');

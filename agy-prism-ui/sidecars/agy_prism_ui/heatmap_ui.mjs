@@ -616,7 +616,7 @@ export function createHeatmapRenderer() {
   function buildUpdatePanelHtml({ updateStatus, prefs, updOpen, hasUpdateControl, lang = 'zh-CN' }) {
     if (!hasUpdateControl) return '';
     const upd = updateStatus || {};
-    const curVer = String(upd.currentVersion || '2.1.3').replace(/^v/i, '');
+    const curVer = String(upd.currentVersion || '2.1.4').replace(/^v/i, '');
     const channel = ['stable', 'preview', 'dev'].includes(prefs?.updateChannel || upd.channel) ? (prefs?.updateChannel || upd.channel) : 'stable';
     const autoCheck = prefs?.autoCheckUpdates !== undefined ? prefs.autoCheckUpdates !== false : upd.autoCheckUpdates !== false;
     const latest = upd.latest || null;
@@ -1179,6 +1179,10 @@ export function createHeatmapRenderer() {
       root._hmHomeNearCleanup();
       root._hmHomeNearCleanup = null;
     }
+    if (root._tipDispose) {
+      root._tipDispose();
+      root._tipDispose = null;
+    }
     root._hmHomeShellKey = '';
     root._hmUpdateHomeData = null;
     root._hmLastPointer = null;
@@ -1728,9 +1732,12 @@ export function createHeatmapRenderer() {
         .hm-kpi-pop {
           position: absolute;
           top: calc(100% + 6px);
-          left: 0;
-          min-width: 224px;
-          padding: 10px 12px;
+          left: -1px;
+          min-width: calc(100% + 2px);
+          width: max-content;
+          max-width: min(320px, calc(100vw - 32px));
+          box-sizing: border-box;
+          padding: 12px 16px;
           border-radius: 12px;
           background: var(--glass, ${dark ? 'rgba(20, 23, 33, 0.96)' : 'rgba(255, 255, 255, 0.96)'});
           -webkit-backdrop-filter: blur(20px) saturate(1.25);
@@ -1742,7 +1749,7 @@ export function createHeatmapRenderer() {
           flex-direction: column;
           gap: 5px;
           font-size: 12px;
-          transform-origin: top left;
+          transform-origin: top center;
           opacity: 0;
           transform: translateY(-4px) scale(0.96);
           visibility: hidden;
@@ -1832,6 +1839,7 @@ export function createHeatmapRenderer() {
           text-align: center;
         }
 ${getDayPopCss(accent, dark)}
+${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
       </style>`;
 
     const sources = [
@@ -2203,6 +2211,7 @@ ${getDayPopCss(accent, dark)}
         .hm-legend { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
         .hm-legend-box { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
 ${getDayPopCss(accent, dark)}
+${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
       </style>`;
 
     const iconSvg = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.4" opacity="0.45"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1.4" opacity="0.75"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.4" opacity="0.75"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.4"/></svg>';
@@ -2272,6 +2281,8 @@ ${getDayPopCss(accent, dark)}
       return;
     }
     root._hmRenderKey = renderKey;
+    root._tipDispose?.();
+    root._tipDispose = null;
 
     root.innerHTML = buildFullHtml(data, {
       source: state.source,
@@ -2429,6 +2440,7 @@ ${getDayPopCss(accent, dark)}
     root.querySelector('[data-hm-action="close"]')?.addEventListener('click', () => {
       callbacks.onClose?.();
     });
+    root._tipDispose = globalThis.__agyPrismPresentation?.bindOpticalTooltips?.(root) || null;
   }
 
   function renderHomeHeatmapCard(root, data, callbacks = {}) {
@@ -2458,8 +2470,11 @@ ${getDayPopCss(accent, dark)}
     }
     root._hmHomeKey = renderKey;
     root._hmHomeShellKey = shellKey;
+    root._tipDispose?.();
+    root._tipDispose = null;
 
     root.innerHTML = buildHomeHtml(data, { themeName, dark, collapsed: curCollapsed, updateStatus: callbacks.updateStatus || null, prefs: callbacks.prefs || null });
+    root._tipDispose = globalThis.__agyPrismPresentation?.bindOpticalTooltips?.(root) || null;
 
     let curData = data;
     let curCallbacks = callbacks;
@@ -2485,6 +2500,10 @@ ${getDayPopCss(accent, dark)}
     if (root._hmHomeNearCleanup) {
       root._hmHomeNearCleanup();
       root._hmHomeNearCleanup = null;
+    }
+    if (root._tipDispose) {
+      root._tipDispose();
+      root._tipDispose = null;
     }
     let applyNearAt = null;
     let bodyAnimCleanup = null;
@@ -2706,7 +2725,7 @@ ${getDayPopCss(accent, dark)}
   }
 
   return {
-    version: 33,
+    version: 34,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2725,4 +2744,4 @@ ${getDayPopCss(accent, dark)}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 33) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 34) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;

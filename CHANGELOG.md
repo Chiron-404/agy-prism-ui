@@ -6,6 +6,26 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.4](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.4) — 2026-12-08
+
+### 中文
+
+- **修复 Antigravity 2.38 侧边栏表面配色与 `New Conversation` 按钮样式**：`optical_theme.mjs`（v18）补全 `--shell`、`--shell-canvas` 与 `--onyx-*` 变量映射，使侧边栏与标题栏壳层正确随 Frost / Ivory / Noir / Graphite 主题切换，并为 `New Conversation` 提供克制的中性卡片浮起质感与主/次层级。
+- **统一侧边栏 `Insights` 导航视觉风格与对齐**：`deck_injector.mjs`（`data-deck-ver="128"`）将 `#agy-heatmap-nav-btn` 对齐至原生 `gap-2 px-2.5` 与 `text-foreground`，并将图标更换为与 `Plugins` / `Automations` 一致的 `16×16` 空心细线条图标。
+- **动态缓存过期提示（纯本地只读统计）**：`heatmap.mjs` 复用现有 SQLite 只读扫描按具体子模型（`modelId`）统计近 30 天未压缩请求间隔命中率，结合家族先验平滑与加权单调递减回归（PAVA）动态推算存活概率，经 `server.mjs` / `deck_injector.mjs` 传入 `ui.mjs` 驱动胶囊告警并在 Tooltip 展示预计存活率与本地样本数。
+- **修复 `Insights` 顶部 KPI 卡片展开浮窗对齐**：`heatmap_ui.mjs`（v34）调整 `.hm-kpi-pop` 为 `left: -1px`、`min-width: calc(100% + 2px)` 与匹配内边距，使展开详情浮窗与上方 KPI 卡片左右对齐。
+- **一次性统一全插件悬浮详情框风格**：在 `ui.mjs`（v77）中实现 `OPTICAL_TOOLTIP_CSS` 与 `bindOpticalTooltips`，全面接管 Prism Lens、`Overview → Telemetry`（`overview_ui.mjs` v8）、`Insights` 与侧栏统计/设置页（含 `.metric-help`）的所有悬浮详情，彻底消除系统原生尖角黑边 `title` 提示框。
+
+### English
+
+- **Antigravity 2.38 Sidebar Shell & `New Conversation` Card Fix**: `optical_theme.mjs` (v18) maps `--shell`, `--shell-canvas`, and `--onyx-*` tokens cleanly across Frost / Ivory / Noir / Graphite palettes and restores crisp elevated neutral card styling on `New Conversation`.
+- **Unified Sidebar `Insights` Nav Icon, Color & Alignment**: `deck_injector.mjs` (`data-deck-ver="128"`) aligns `#agy-heatmap-nav-btn` to native `gap-2 px-2.5` and `text-foreground` with a `16×16` hollow thin-stroke analytics icon matching `Plugins` and `Automations`.
+- **Dynamic Per-Model Cache Expiry Estimation (Local Read-Only)**: `heatmap.mjs` piggybacks on its read-only SQLite scan to aggregate 30-day same-model request interval survival per `modelId` using Beta prior smoothing and weighted PAVA monotonic decay, wiring localized survival estimates and sample counts through `server.mjs` and `deck_injector.mjs` into `ui.mjs`.
+- **Aligned Insights KPI Popover Width**: `heatmap_ui.mjs` (v34) aligns `.hm-kpi-pop` flush with `.hm-card` outer borders and horizontal padding.
+- **Unified Optical Glass Tooltips Across All Surfaces**: `ui.mjs` (v77) introduces `OPTICAL_TOOLTIP_CSS` and `bindOpticalTooltips`, replacing native OS sharp-bordered `title` boxes with frosted-glass rounded tooltips across Prism Lens, `Overview → Telemetry` (`overview_ui.mjs` v8), `Insights` (`heatmap_ui.mjs` v34), and Sidebar Stats/Settings (`server.mjs`, including `.metric-help`).
+
+---
+
 ## [v2.1.3](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.3) — 2026-12-05
 
 ### 中文

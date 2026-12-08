@@ -54,6 +54,8 @@ function pageMount(d) {
     if (node._onResize) window.removeEventListener('resize', node._onResize);
     node._modelObserver?.disconnect();
     node._resizeObserver?.disconnect();
+    node._tipDispose?.();
+    node._tipDispose = null;
     if (node._layoutRaf) cancelAnimationFrame(node._layoutRaf);
     node._layoutRaf = 0;
     node._turboTarget?.removeAttribute('data-deck-turbo-collapsed');
@@ -82,11 +84,11 @@ function pageMount(d) {
   }
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '127') {
+  if (root.getAttribute('data-deck-ver') !== '128') {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '127');
+    root.setAttribute('data-deck-ver', '128');
     root._speedActivity = null;
     root._motionPrev = null;
     root.style.cssText = [
@@ -657,6 +659,7 @@ function pageMount(d) {
         #deck-metrics-strip .dk-item-label { order: var(--agy-order-label, 0); }
         #deck-metrics-strip .dk-item-k { order: var(--agy-order-value, 1); }
         #deck-metrics-strip .dk-item-pct { order: var(--agy-order-percent, 2); }
+        ${presentation.OPTICAL_TOOLTIP_CSS || ''}
       </style>
 
       <!-- Step Model & Thinking Effort Capsule + Popover -->
@@ -809,6 +812,8 @@ function pageMount(d) {
       if (window.__agyPrismCleanup === root._dispose) delete window.__agyPrismCleanup;
     };
     window.__agyPrismCleanup = root._dispose;
+    root._tipDispose?.();
+    root._tipDispose = presentation.bindOpticalTooltips?.(root.getRootNode?.() || root.parentNode) || null;
 
     const clearElevation = () => {
       if (!Array.isArray(root._elevatedAncestors)) return;
@@ -1616,7 +1621,7 @@ function toView(d) {
     stepModel: d.stepModel || null,
     requestError: d.requestError || { kind: 'none' },
     cloudPaygo: d.cloudPaygo === true,
-    cache: { contextTokens: ctx, cachedIn: cached, lastStepEpochMs: d.lastStepEpochMs || 0 },
+    cache: { contextTokens: ctx, cachedIn: cached, lastStepEpochMs: d.lastStepEpochMs || 0, cacheEstimate: d.cacheEstimate || null },
     contextData: { contextTokens: ctx, maxContextTokens: maxCtx, compactionThresholdTokens: d.compactionThresholdTokens || 0, cachedIn: cached, uncachedIn: d.uncachedIn, turn0Tokens: turn0, totalOutputTokens: out, totalThinkingTokens: think },
     pillCtx: hasMax ? usedPctRound + '%' : (ctx === 0 ? '0%' : '--%'),
     ctxIconColor,
@@ -1930,9 +1935,10 @@ function installRuntime(owner, hash) {
     }
   };
 
-  const HM_NAV_BASE_CLS = 'agy-button agy-button-custom inline-flex items-center font-medium transition-colors select-none outline-none cursor-pointer disabled:opacity-50 shrink-0 w-full justify-start select-none font-normal min-w-0 gap-1.5 px-2 rounded-lg py-1.5';
-  const HM_NAV_IDLE_CLS = `${HM_NAV_BASE_CLS} bg-transparent text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground`;
+  const HM_NAV_BASE_CLS = 'agy-button agy-button-custom inline-flex items-center font-medium transition-colors select-none outline-none cursor-pointer disabled:opacity-50 shrink-0 w-full justify-start select-none font-normal min-w-0 gap-2 px-2.5 rounded-lg py-1.5';
+  const HM_NAV_IDLE_CLS = `${HM_NAV_BASE_CLS} bg-transparent text-foreground hover:bg-sidebar-muted`;
   const HM_NAV_ACTIVE_CLS = `${HM_NAV_BASE_CLS} bg-sidebar-secondary text-foreground`;
+  const HM_NAV_ICON_VER = '2';
 
   const ensureHeatmapChrome = () => {
     if (disposed) return;
@@ -1949,15 +1955,6 @@ function installRuntime(owner, hash) {
         navBtn = document.createElement('button');
         navBtn.id = 'agy-heatmap-nav-btn';
         navBtn.type = 'button';
-        navBtn.innerHTML =
-          '<span class="shrink-0 flex items-center">' +
-          '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
-          '<rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.4" opacity="0.45"/>' +
-          '<rect x="9" y="1.5" width="5.5" height="5.5" rx="1.4" opacity="0.75"/>' +
-          '<rect x="1.5" y="9" width="5.5" height="5.5" rx="1.4" opacity="0.75"/>' +
-          '<rect x="9" y="9" width="5.5" height="5.5" rx="1.4"/>' +
-          '</svg></span>' +
-          '<span class="truncate">Insights</span>';
         navBtn.addEventListener('click', (e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -1968,6 +1965,16 @@ function installRuntime(owner, hash) {
           }
           ensureHeatmapChrome();
         });
+      }
+      if (navBtn.dataset.iconVer !== HM_NAV_ICON_VER) {
+        navBtn.dataset.iconVer = HM_NAV_ICON_VER;
+        navBtn.innerHTML =
+          '<span class="shrink-0 flex items-center"><span class="flex shrink-0 [&amp;_svg]:size-4">' +
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<rect x="3.5" y="3.5" width="17" height="17" rx="2.75"/>' +
+          '<path d="M8.5 16v-4.5M12 16V8.5M15.5 16v-3"/>' +
+          '</svg></span></span>' +
+          '<span class="truncate">Insights</span>';
       }
       const nextCls = heatmapOpen ? HM_NAV_ACTIVE_CLS : HM_NAV_IDLE_CLS;
       if (navBtn.className !== nextCls) navBtn.className = nextCls;
