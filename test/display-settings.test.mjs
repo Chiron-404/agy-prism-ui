@@ -499,3 +499,159 @@ test('createSettingsStore propagates rapid same-size updates across instances', 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('dynamic cacheEstimate drives per-model cacheView & cacheTooltip across locales while preserving mute', () => {
+  const ui = createPresentation();
+  const ts = 1700000000000;
+  const neonEst = {
+    modelKey: 'gemini-4-neon',
+    modelLabel: 'Gemini 4 Neon',
+    family: 'gemini',
+    probs: [0.99, 0.94, 0.9, 0.85, 0.78, 0.65, 0.55, 0.4, 0.02],
+    bucketBounds: [0, 60, 120, 180, 300, 600, 1200, 1800, 3600],
+    warnSec: 700,
+    coldSec: 2800,
+    crossMinSamples: 30,
+    totalSamples: 120,
+    source: 'learned',
+  };
+  const data = { contextTokens: 100000, cachedIn: 90000, lastStepEpochMs: ts, cacheEstimate: neonEst };
+
+  // At 5 minutes, Neon is still >70% warm so it stays fresh instead of prematurely turning cold!
+  const v5m = ui.cacheView(data, { showCacheWarnings: true }, ts + 300_000);
+  assert.equal(v5m.status, 'fresh');
+  const tip5m = ui.cacheTooltip(data, ui.dictionaries['zh-CN'], ts + 300_000, { showCacheWarnings: true });
+  assert.match(tip5m, /预计存活 ~\d+%（Gemini 4 Neon · 本机 120 条记录）/);
+
+  // At 15 minutes, Neon transitions to warning with remaining minutes countdown
+  const v15m = ui.cacheView(data, { showCacheWarnings: true }, ts + 900_000);
+  assert.equal(v15m.status, 'warning');
+  assert.match(v15m.countdown, /^~\d+m$/);
+
+  // Past 60m -> cold + learned cold label
+  const v65m = ui.cacheView(data, { showCacheWarnings: true }, ts + 3900_000);
+  assert.equal(v65m.status, 'cold');
+  const tip65m = ui.cacheTooltip(data, ui.dictionaries.en, ts + 3900_000, { showCacheWarnings: true });
+  assert.match(tip65m, /likely cold \(Gemini 4 Neon · 120 local samples\)/);
+
+  // Prior fallback when crossMinSamples < 10
+  const priorTip = ui.cacheTooltip(
+    { ...data, cacheEstimate: { ...neonEst, source: 'prior', crossMinSamples: 0, totalSamples: 0 } },
+    ui.dictionaries['zh-CN'],
+    ts + 120_000,
+    { showCacheWarnings: true },
+  );
+  assert.match(priorTip, /默认估算/);
+
+  // Suppressed when showCacheWarnings is false
+  assert.equal(ui.cacheView(data, { showCacheWarnings: false }, ts + 3900_000).status, 'fresh');
+  assert.doesNotMatch(ui.cacheTooltip(data, ui.dictionaries.en, ts + 3900_000, { showCacheWarnings: false }), /Est\. warm/);
+});
+
+test('bindOpticalTooltips migrates title to data-agy-tip, compensates containing-block offset, and cleans up', () => {
+  const ui = createPresentation();
+  assert.ok(ui.OPTICAL_TOOLTIP_CSS.includes('.agy-opt-tip-box'));
+  assert.equal(typeof ui.bindOpticalTooltips, 'function');
+
+  const listeners = {};
+  const winListeners = {};
+  const origDoc = globalThis.document;
+  const origWin = globalThis.window;
+
+  function makeEl(tag, initialAttrs = {}, rect = { left: 100, top: 200, width: 40, height: 20, right: 140, bottom: 220 }) {
+    const attrs = new Map(Object.entries(initialAttrs));
+    const el = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      attrs,
+      children: [],
+      parentNode: null,
+      isConnected: true,
+      style: {},
+      className: '',
+      _text: '',
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      appendChild(c) { c.parentNode = el; el.children.push(c); return c; },
+      remove() {
+        if (el.parentNode) {
+          el.parentNode.children = el.parentNode.children.filter(c => c !== el);
+          el.parentNode = null;
+        }
+      },
+      get textContent() { return el._text; },
+      set textContent(v) { el._text = String(v); if (v === '') el.children = []; },
+      getBoundingClientRect() {
+        if (el.className === 'agy-opt-tip') {
+          // Simulate ancestor backdrop-filter/transform offset at (10, 20)
+          return { left: 10 + (parseFloat(el.style.left) || 0), top: 20 + (parseFloat(el.style.top) || 0), width: 140, height: 40 };
+        }
+        if (el.className === 'agy-opt-tip-box') {
+          return { width: 140, height: 40 };
+        }
+        return rect;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const c of n.children || []) {
+            if ((sel === '[title]' && c.hasAttribute('title')) || (sel === '.agy-opt-tip' && c.className === 'agy-opt-tip')) out.push(c);
+            walk(c);
+          }
+        };
+        walk(el);
+        return out;
+      },
+    };
+    return el;
+  }
+
+  const target = makeEl('div', { title: 'Line 1\nLine 2' });
+  const root = makeEl('shadow-root');
+  root.appendChild(target);
+  root.addEventListener = (ev, fn) => { (listeners[ev] ||= []).push(fn); };
+  root.removeEventListener = (ev, fn) => { listeners[ev] = (listeners[ev] || []).filter(f => f !== fn); };
+
+  try {
+    globalThis.document = {
+      documentElement: { clientWidth: 1280, clientHeight: 800 },
+      createElement: (tag) => makeEl(tag),
+      addEventListener: (ev, fn) => { (listeners['doc:' + ev] ||= []).push(fn); },
+      removeEventListener: (ev, fn) => { listeners['doc:' + ev] = (listeners['doc:' + ev] || []).filter(f => f !== fn); },
+    };
+    globalThis.window = {
+      innerWidth: 1280,
+      innerHeight: 800,
+      addEventListener: (ev, fn) => { (winListeners[ev] ||= []).push(fn); },
+      removeEventListener: (ev, fn) => { winListeners[ev] = (winListeners[ev] || []).filter(f => f !== fn); },
+    };
+
+    const dispose = ui.bindOpticalTooltips(root);
+    assert.equal(target.hasAttribute('title'), false);
+    assert.equal(target.getAttribute('data-agy-tip'), 'Line 1\nLine 2');
+    const tipEl = root.querySelectorAll('.agy-opt-tip')[0];
+    assert.ok(tipEl);
+
+    // Focus triggers immediate display + containing-block offset compensation (origin 10,20)
+    listeners.focusin[0]({ target });
+    assert.equal(tipEl.getAttribute('data-open'), 'true');
+    assert.equal(tipEl.children[0].children.length, 2);
+    assert.equal(tipEl.children[0].children[0].textContent, 'Line 1');
+    assert.equal(tipEl.children[0].children[1].textContent, 'Line 2');
+    // rect.top(200) - 40 - 8 = 152 minus origin.top(20) = 132px; rect.left(100)+20-70=50 minus origin.left(10)=40px
+    assert.equal(tipEl.style.top, '132px');
+    assert.equal(tipEl.style.left, '40px');
+
+    // Escape closes tooltip
+    listeners['doc:keydown'][0]({ key: 'Escape' });
+    assert.equal(tipEl.hasAttribute('data-open'), false);
+
+    dispose();
+    assert.equal(root.querySelectorAll('.agy-opt-tip').length, 0);
+  } finally {
+    globalThis.document = origDoc;
+    globalThis.window = origWin;
+  }
+});

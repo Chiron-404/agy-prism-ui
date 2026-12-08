@@ -664,9 +664,11 @@ export function createOverviewRenderer() {
       shadow = host.attachShadow({ mode: 'open' });
     }
     let wrap = shadow.getElementById('ov-telemetry-wrap');
-    if (!wrap || wrap.dataset.ovVer !== '8') {
-      shadow.innerHTML = `<style>${CSS}</style>`
-        + `<div class="ov-wrap" id="ov-telemetry-wrap" data-ov-ver="8">`
+    if (!wrap || wrap.dataset.ovVer !== '9') {
+      host._tipDispose?.();
+      host._tipDispose = null;
+      shadow.innerHTML = `<style>${CSS}\n${presentation.OPTICAL_TOOLTIP_CSS || ''}</style>`
+        + `<div class="ov-wrap" id="ov-telemetry-wrap" data-ov-ver="9">`
         + `<button type="button" class="ov-head" id="ov-toggle-btn" aria-expanded="false">`
         + `<span class="ov-title" id="ov-title">Telemetry</span>`
         + `<span class="ov-badge" id="ov-badge"></span>`
@@ -714,6 +716,7 @@ export function createOverviewRenderer() {
           shadow.getElementById('ov-row-cached').title = presentation.cacheTooltip(host._latestData, host._labels, Date.now(), host._prefs);
         }
       });
+      host._tipDispose = presentation.bindOpticalTooltips?.(shadow) || null;
     }
     return { shadow, wrap };
   }
@@ -859,9 +862,9 @@ export function createOverviewRenderer() {
   }
 
   return {
-    version: 9,
+    version: 10,
     renderOverviewTelemetry,
   };
 }
 
-export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== 9) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})();`;
+export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== 10) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})();`;

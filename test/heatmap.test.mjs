@@ -5,11 +5,14 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  buildCacheDecayModels,
   buildHeatmapData,
   computeDynamicHeatmapScale,
   createHeatmapAggregator,
   estimateRequestCostUsd,
+  normalizeCacheModelKey,
   readConversationHeatmapRecord,
+  resolveCacheEstimate,
 } from '../agy-prism-ui/sidecars/agy_prism_ui/heatmap.mjs';
 import { createHeatmapRenderer } from '../agy-prism-ui/sidecars/agy_prism_ui/heatmap_ui.mjs';
 
@@ -199,6 +202,9 @@ test('createHeatmapRenderer defaults to blue theme and renders both full dashboa
   assert.ok(!full.includes('>0</text>'));
   assert.ok(full.includes('hm-kpi-hover'));
   assert.ok(full.includes('hm-kpi-pop'));
+  assert.ok(full.includes('left: -1px;'));
+  assert.ok(full.includes('min-width: calc(100% + 2px);'));
+  assert.ok(full.includes('box-sizing: border-box;'));
   assert.ok(full.includes('非缓存输入 (In)'));
   assert.ok(full.includes('缓存读取 (Cache)'));
   assert.ok(full.includes('输出 (Out)'));
@@ -260,7 +266,7 @@ test('estimateRequestCostUsd prioritizes Hydrogen family over generic Orchestrat
   assert.ok(Math.abs(orchWorkerCost - 3.75) < 1e-6);
 
   const ui = createHeatmapRenderer();
-  assert.equal(ui.version, 36);
+  assert.equal(ui.version, 37);
   assert.equal(typeof ui.buildDynamicPalette, 'function');
   assert.equal(typeof ui.cleanupHeatmapRoot, 'function');
   assert.equal(typeof ui.buildDayPopInner, 'function');
@@ -743,4 +749,101 @@ test('Insights update UI renders channel controls, one-click update button, and 
   const home = ui.buildHomeHtml(data, { updateStatus });
   assert.ok(home.includes('data-hm-home="update"'));
   assert.ok(home.includes('新版本 v2.0.4'));
+});
+
+test('dynamic cache decay models learn per-sub-model curves, preserve monotonicity, and fall back safely', () => {
+  const hydro = normalizeCacheModelKey('gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)');
+  const neon = normalizeCacheModelKey('gemini-4-neon-high', 'Gemini 4 Neon (High)');
+  const claude = normalizeCacheModelKey('claude-opus-5-5', 'Claude Opus 5.5');
+  assert.equal(hydro.family, 'gemini');
+  assert.equal(neon.family, 'gemini');
+  assert.equal(claude.family, 'claude');
+  assert.notEqual(hydro.key, neon.key);
+
+  const nowMs = new Date(2026, 11, 8, 12, 0, 0).getTime();
+  const recentDay = '2026-12-07';
+  const oldDay = '2026-10-01';
+
+  const makeRow = (n, w) => [n, w];
+  const emptyDay = () => Array.from({ length: 9 }, () => [0, 0]);
+  const hydroBuckets = emptyDay();
+  hydroBuckets[0] = makeRow(40, 39);
+  hydroBuckets[1] = makeRow(12, 9);
+  hydroBuckets[2] = makeRow(10, 6);
+  hydroBuckets[3] = makeRow(10, 4);
+  hydroBuckets[4] = makeRow(12, 2);
+  hydroBuckets[5] = makeRow(8, 1);
+
+  // Give Neon noisy non-monotonic data in 3-5m vs 5-10m to confirm PAVA smoothing.
+  const neonOldBuckets = emptyDay();
+  neonOldBuckets[0] = makeRow(30, 30);
+  neonOldBuckets[3] = makeRow(10, 8);
+  neonOldBuckets[4] = makeRow(12, 11);
+  neonOldBuckets[5] = makeRow(8, 6);
+  neonOldBuckets[7] = makeRow(6, 4);
+
+  const models = buildCacheDecayModels([
+    {
+      cacheStats: {
+        [hydro.key]: { family: 'gemini', label: hydro.label, days: { [recentDay]: hydroBuckets } },
+        [neon.key]: { family: 'gemini', label: neon.label, days: { [oldDay]: neonOldBuckets } },
+      },
+    },
+  ], nowMs);
+
+  const hydroEst = resolveCacheEstimate(models, 'gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)');
+  const neonEst = resolveCacheEstimate(models, 'gemini-4-neon-high', 'Gemini 4 Neon (High)');
+  const claudePrior = resolveCacheEstimate(models, 'claude-opus-5-5', 'Claude Opus 5.5');
+
+  assert.equal(hydroEst.source, 'learned');
+  assert.equal(neonEst.source, 'learned'); // Fell back to all-time because 30d had <10 cross-min samples
+  assert.equal(claudePrior.source, 'prior');
+  assert.ok(claudePrior.coldSec <= 360);
+  assert.ok(neonEst.warnSec > hydroEst.warnSec);
+  for (let i = 1; i < hydroEst.probs.length; i++) {
+    assert.ok(hydroEst.probs[i - 1] >= hydroEst.probs[i], `hydro non-increasing at ${i}`);
+    assert.ok(neonEst.probs[i - 1] >= neonEst.probs[i], `neon non-increasing at ${i}`);
+  }
+
+  // Test real SQLite extraction + aggregator getCacheEstimate
+  const dir = mkdtempSync(join(tmpdir(), 'agy-cache-decay-'));
+  try {
+    const dbPath = join(dir, 'conv-cache.db');
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB); CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);');
+    const baseSec = Math.floor(nowMs / 1000) - 3600;
+    const stepStmt = db.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)');
+    const genStmt = db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)');
+    const times = [baseSec, baseSec + 90, baseSec + 270];
+    times.forEach((sec, idx) => {
+      stepStmt.run(idx, fieldBytes(1, fieldVarint(1, sec)));
+      const usage = Buffer.concat([
+        fieldVarint(2, idx === 0 ? 10000 : 1000),
+        fieldVarint(5, idx === 0 ? 0 : 9500),
+        fieldVarint(3, 500),
+      ]);
+      const m1 = Buffer.concat([
+        fieldVarint(3, 100),
+        fieldBytes(4, usage),
+        fieldBytes(19, Buffer.from('gemini-4-neon-high')),
+        fieldBytes(21, Buffer.from('Gemini 4 Neon (High)')),
+      ]);
+      genStmt.run(idx, Buffer.concat([fieldBytes(1, m1), fieldVarint(2, idx)]));
+    });
+    db.close();
+
+    const rec = readConversationHeatmapRecord(dbPath, 'app');
+    assert.ok(rec?.cacheStats?.[neon.key]);
+    const agg = createHeatmapAggregator({
+      sources: [{ key: 'app', dir }],
+      summariesPath: '',
+    });
+    const immediatePrior = agg.getCacheEstimate('gemini-4-neon-high', 'Gemini 4 Neon (High)', { triggerWarmup: false });
+    assert.equal(immediatePrior.source, 'prior');
+    agg.getSnapshot({ force: true, nowMs });
+    const afterSnap = agg.getCacheEstimate('gemini-4-neon-high', 'Gemini 4 Neon (High)', { triggerWarmup: false });
+    assert.equal(afterSnap.totalSamples, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -587,7 +587,7 @@ export function buildDevConsoleStyles() {
   `;
 }
 
-export function buildDevConsoleMarkup({ version = '2.1.3-dev', extensionsDir = '' } = {}) {
+export function buildDevConsoleMarkup({ version = '2.1.4-dev', extensionsDir = '' } = {}) {
   const esc = (s) => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
   const extDirText = extensionsDir || '~/.gemini/config/agy-prism-ui/extensions';
   return `

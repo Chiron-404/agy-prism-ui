@@ -264,6 +264,185 @@ function fileStamp(path) {
   }
 }
 
+export const CACHE_DECAY_BUCKETS = Object.freeze([
+  { key: '0-1m', lo: 0, hi: 60 },
+  { key: '1-2m', lo: 60, hi: 120 },
+  { key: '2-3m', lo: 120, hi: 180 },
+  { key: '3-5m', lo: 180, hi: 300 },
+  { key: '5-10m', lo: 300, hi: 600 },
+  { key: '10-20m', lo: 600, hi: 1200 },
+  { key: '20-30m', lo: 1200, hi: 1800 },
+  { key: '30-60m', lo: 1800, hi: 3600 },
+  { key: '>60m', lo: 3600, hi: Infinity },
+]);
+
+const CACHE_BUCKET_BOUNDS = Object.freeze(CACHE_DECAY_BUCKETS.map(b => b.lo));
+const CACHE_BUCKET_CENTERS = Object.freeze([30, 90, 150, 240, 450, 900, 1500, 2700, 4500]);
+
+export function normalizeCacheModelKey(modelId = '', modelName = '') {
+  const rawId = String(modelId || '').trim();
+  const rawName = String(modelName || '').trim();
+  const combined = `${rawId} ${rawName}`.toLowerCase();
+  const family = /claude|opus|sonnet|haiku/.test(combined)
+    ? 'claude'
+    : /gemini|hydrogen|neon|argon|helium|lithium|orchestrator/.test(combined)
+      ? 'gemini'
+      : /gpt|openai|\bo1\b|\bo3\b|\bo4\b/.test(combined)
+        ? 'gpt'
+        : 'other';
+  const key = (rawId || rawName || family).toLowerCase();
+  const fallbackLabel = family === 'claude' ? 'Claude' : family === 'gemini' ? 'Gemini' : family === 'gpt' ? 'GPT' : 'Model';
+  return { key, label: rawName || rawId || fallbackLabel, family };
+}
+
+export function getCachePriorCurve(family = 'other') {
+  if (family === 'claude') {
+    return { probs: [0.98, 0.94, 0.88, 0.45, 0.05, 0.02, 0.01, 0.01, 0.0], alpha: 6, hardCapSec: 360 };
+  }
+  if (family === 'gemini') {
+    return { probs: [0.97, 0.88, 0.84, 0.75, 0.58, 0.42, 0.36, 0.30, 0.02], alpha: 5, hardCapSec: 3600 };
+  }
+  if (family === 'gpt') {
+    return { probs: [0.97, 0.90, 0.84, 0.72, 0.45, 0.20, 0.10, 0.05, 0.01], alpha: 6, hardCapSec: 3600 };
+  }
+  return { probs: [0.96, 0.85, 0.78, 0.55, 0.30, 0.15, 0.10, 0.05, 0.01], alpha: 6, hardCapSec: 3600 };
+}
+
+function pavaNonIncreasing(values, weights) {
+  const blocks = [];
+  for (let i = 0; i < values.length; i++) {
+    const w = Math.max(1e-6, Number(weights[i]) || 1);
+    const v = Number(values[i]) || 0;
+    blocks.push({ sumWV: w * v, sumW: w, count: 1 });
+    while (blocks.length >= 2) {
+      const curr = blocks[blocks.length - 1];
+      const prev = blocks[blocks.length - 2];
+      if ((prev.sumWV / prev.sumW) >= (curr.sumWV / curr.sumW)) break;
+      blocks.pop();
+      prev.sumWV += curr.sumWV;
+      prev.sumW += curr.sumW;
+      prev.count += curr.count;
+    }
+  }
+  const out = [];
+  for (const b of blocks) {
+    const avg = Math.max(0, Math.min(1, b.sumWV / b.sumW));
+    for (let k = 0; k < b.count; k++) out.push(Number(avg.toFixed(4)));
+  }
+  return out;
+}
+
+function findThresholdSec(probs, targetProb, fallbackSec) {
+  if (!Array.isArray(probs) || probs.length === 0) return fallbackSec;
+  if (probs[0] < targetProb) return CACHE_BUCKET_CENTERS[0];
+  for (let i = 0; i < probs.length - 1; i++) {
+    const p1 = probs[i];
+    const p2 = probs[i + 1];
+    if (p1 >= targetProb && p2 <= targetProb) {
+      const span = p1 - p2;
+      const frac = span > 1e-6 ? (p1 - targetProb) / span : 0;
+      return Math.round(CACHE_BUCKET_CENTERS[i] + frac * (CACHE_BUCKET_CENTERS[i + 1] - CACHE_BUCKET_CENTERS[i]));
+    }
+  }
+  return fallbackSec;
+}
+
+function finalizeCacheModel(modelKey, label, family, counts, source) {
+  const prior = getCachePriorCurve(family);
+  const smoothed = [];
+  const weights = [];
+  let totalSamples = 0;
+  let crossMinSamples = 0;
+  let warmPastCap = false;
+  for (let i = 0; i < CACHE_DECAY_BUCKETS.length; i++) {
+    const [n, warm] = counts[i] || [0, 0];
+    totalSamples += n;
+    if (i >= 1) crossMinSamples += n;
+    if (CACHE_DECAY_BUCKETS[i].lo >= prior.hardCapSec && warm > 0) warmPastCap = true;
+    const w = n + prior.alpha;
+    smoothed.push((warm + prior.alpha * prior.probs[i]) / w);
+    weights.push(w);
+  }
+  const probs = pavaNonIncreasing(smoothed, weights);
+  const warnSec = Math.max(120, Math.min(3300, findThresholdSec(probs, 0.70, 180)));
+  let coldSec = findThresholdSec(probs, 0.35, prior.hardCapSec);
+  if (!warmPastCap) coldSec = Math.min(coldSec, prior.hardCapSec);
+  coldSec = Math.max(warnSec + 60, coldSec);
+  return {
+    modelKey,
+    modelLabel: label,
+    family,
+    probs,
+    bucketBounds: [...CACHE_BUCKET_BOUNDS],
+    warnSec,
+    coldSec,
+    crossMinSamples,
+    totalSamples,
+    source,
+  };
+}
+
+export function buildCacheDecayModels(records = [], nowMs = Date.now()) {
+  const cutoff30d = toLocalDayKey(nowMs - 30 * 86_400_000);
+  const grouped = new Map();
+
+  for (const r of records) {
+    if (!r?.cacheStats) continue;
+    for (const [modelKey, info] of Object.entries(r.cacheStats)) {
+      let entry = grouped.get(modelKey);
+      if (!entry) {
+        entry = {
+          family: info.family || 'other',
+          label: info.label || modelKey,
+          counts30d: Array.from({ length: CACHE_DECAY_BUCKETS.length }, () => [0, 0]),
+          countsAll: Array.from({ length: CACHE_DECAY_BUCKETS.length }, () => [0, 0]),
+        };
+        grouped.set(modelKey, entry);
+      } else if (info.label && info.label.length > entry.label.length) {
+        entry.label = info.label;
+      }
+      for (const [dayKey, buckets] of Object.entries(info.days || {})) {
+        const in30d = dayKey >= cutoff30d;
+        for (let i = 0; i < CACHE_DECAY_BUCKETS.length; i++) {
+          const [n, w] = buckets[i] || [0, 0];
+          if (!n) continue;
+          entry.countsAll[i][0] += n;
+          entry.countsAll[i][1] += w;
+          if (in30d) {
+            entry.counts30d[i][0] += n;
+            entry.counts30d[i][1] += w;
+          }
+        }
+      }
+    }
+  }
+
+  const out = Object.create(null);
+  for (const [modelKey, entry] of grouped.entries()) {
+    const cross30d = entry.counts30d.slice(1).reduce((s, x) => s + x[0], 0);
+    const crossAll = entry.countsAll.slice(1).reduce((s, x) => s + x[0], 0);
+    const useCounts = cross30d >= 10 ? entry.counts30d : entry.countsAll;
+    const crossCount = cross30d >= 10 ? cross30d : crossAll;
+    out[modelKey] = finalizeCacheModel(
+      modelKey,
+      entry.label,
+      entry.family,
+      useCounts,
+      crossCount >= 10 ? 'learned' : 'prior',
+    );
+  }
+  return out;
+}
+
+export function resolveCacheEstimate(cacheModels = null, modelId = '', modelName = '') {
+  const { key, label, family } = normalizeCacheModelKey(modelId, modelName);
+  if (cacheModels && cacheModels[key]) {
+    return cacheModels[key];
+  }
+  const emptyCounts = Array.from({ length: CACHE_DECAY_BUCKETS.length }, () => [0, 0]);
+  return finalizeCacheModel(key, label, family, emptyCounts, 'prior');
+}
+
 export function readConversationHeatmapRecord(dbPath, source = 'app', subagentIds = new Set()) {
   const id = basename(dbPath, '.db');
   let fallbackMs = 0;
@@ -298,7 +477,9 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
     } catch {}
 
     const days = Object.create(null);
+    const cacheStats = Object.create(null);
     let hasUsage = false;
+    let prevReq = null;
 
     for (const row of gens) {
       const top = parsePbMap(Buffer.from(row.data || []));
@@ -318,20 +499,19 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
       const modelName = m1.has(21) && Buffer.isBuffer(m1.get(21)[0]) ? m1.get(21)[0].toString('utf8').trim() : '';
       const costUsd = estimateRequestCostUsd(modelId, modelName, { uncachedIn, cachedIn, totalOut });
 
-      let tsMs = 0;
+      const stepTss = [];
       for (const v of top.get(2) || []) {
         if (typeof v === 'number') {
-          if (stepTs.has(v)) { tsMs = stepTs.get(v); break; }
+          if (stepTs.has(v)) stepTss.push(stepTs.get(v));
         } else if (Buffer.isBuffer(v)) {
           for (let offset = 0; offset < v.length;) {
             const [stepIdx, next] = readVarint(v, offset);
             offset = next;
-            if (stepTs.has(stepIdx)) { tsMs = stepTs.get(stepIdx); break; }
+            if (stepTs.has(stepIdx)) stepTss.push(stepTs.get(stepIdx));
           }
-          if (tsMs) break;
         }
       }
-      if (!tsMs) tsMs = fallbackMs;
+      const tsMs = stepTss.length > 0 ? stepTss[0] : fallbackMs;
 
       const dayKey = toLocalDayKey(tsMs);
       const bucket = days[dayKey] || (days[dayKey] = { in: 0, cache: 0, out: 0, think: 0, total: 0, costUsd: 0, reqs: 0 });
@@ -342,10 +522,40 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
       bucket.total += uncachedIn + cachedIn + totalOut;
       bucket.costUsd += costUsd;
       bucket.reqs += 1;
+
+      const ctx = uncachedIn + cachedIn;
+      if (ctx >= 4000 && stepTss.length > 0) {
+        const firstTs = Math.min(...stepTss);
+        const lastTs = Math.max(...stepTss);
+        const modelInfo = normalizeCacheModelKey(modelId, modelName);
+        if (prevReq && prevReq.key === modelInfo.key && ctx >= prevReq.ctx * 0.85) {
+          const gapSec = (firstTs - prevReq.lastTs) / 1000;
+          if (gapSec >= 0) {
+            let bi = CACHE_DECAY_BUCKETS.length - 1;
+            for (let k = 0; k < CACHE_DECAY_BUCKETS.length; k++) {
+              if (gapSec >= CACHE_DECAY_BUCKETS[k].lo && gapSec < CACHE_DECAY_BUCKETS[k].hi) {
+                bi = k;
+                break;
+              }
+            }
+            const warm = (cachedIn / prevReq.ctx) >= 0.5 ? 1 : 0;
+            const entry = cacheStats[modelInfo.key] || (cacheStats[modelInfo.key] = {
+              family: modelInfo.family,
+              label: modelInfo.label,
+              days: Object.create(null),
+            });
+            if (modelInfo.label.length > entry.label.length) entry.label = modelInfo.label;
+            const dayArr = entry.days[dayKey] || (entry.days[dayKey] = Array.from({ length: CACHE_DECAY_BUCKETS.length }, () => [0, 0]));
+            dayArr[bi][0] += 1;
+            dayArr[bi][1] += warm;
+          }
+        }
+        prevReq = { ctx, key: modelInfo.key, label: modelInfo.label, family: modelInfo.family, lastTs };
+      }
     }
 
     if (!hasUsage) return null;
-    return { id, source, isSubagent, days };
+    return { id, source, isSubagent, days, cacheStats };
   } catch {
     return undefined;
   } finally {
@@ -662,7 +872,9 @@ export function createHeatmapAggregator(options = {}) {
   let summaryStamp = '';
   let cachedSubagentIds = new Set();
   let lastSnapshot = null;
+  let lastCacheModels = null;
   let lastBuildAt = 0;
+  let warmupTimer = null;
 
   function loadSubagentIds() {
     if (!summariesPath || !existsSync(summariesPath)) return cachedSubagentIds;
@@ -731,17 +943,42 @@ export function createHeatmapAggregator(options = {}) {
     }
 
     lastSnapshot = buildHeatmapData(records, nowMs);
+    lastCacheModels = buildCacheDecayModels(records, nowMs);
     lastBuildAt = nowMs;
     return lastSnapshot;
   }
 
+  function scheduleWarmup() {
+    if (warmupTimer) return;
+    warmupTimer = setTimeout(() => {
+      warmupTimer = null;
+      try { getSnapshot(); } catch {}
+    }, 1500);
+    warmupTimer.unref?.();
+  }
+
+  function getCacheEstimate(modelId = '', modelName = '', { nowMs = Date.now(), triggerWarmup = true } = {}) {
+    if (!lastCacheModels) {
+      if (triggerWarmup) scheduleWarmup();
+    } else if (nowMs - lastBuildAt > 300_000 && triggerWarmup) {
+      scheduleWarmup();
+    }
+    return resolveCacheEstimate(lastCacheModels, modelId, modelName);
+  }
+
   return {
     getSnapshot,
+    getCacheEstimate,
     clearCache: () => {
+      if (warmupTimer) {
+        clearTimeout(warmupTimer);
+        warmupTimer = null;
+      }
       fileCache.clear();
       summaryStamp = '';
       cachedSubagentIds = new Set();
       lastSnapshot = null;
+      lastCacheModels = null;
       lastBuildAt = 0;
     },
   };

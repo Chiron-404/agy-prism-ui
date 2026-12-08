@@ -8,7 +8,7 @@ import { createSettingsStore, DEFAULT_SETTINGS } from '../agy-prism-ui/sidecars/
 
 test('optical theme defaults and clean-room CSS cover all 4 palettes and visual layers safely', () => {
   const engine = createOpticalThemeEngine();
-  assert.equal(engine.version, 15);
+  assert.equal(engine.version, 18);
   assert.equal(typeof engine.refreshPointer, 'function');
   assert.deepEqual(engine.DEFAULT_OPTICAL, {
     opticalLightTheme: 'crystal',
@@ -30,7 +30,14 @@ test('optical theme defaults and clean-room CSS cover all 4 palettes and visual 
   assert.ok(css.includes('[data-testid="sidebar-navigation-items"] :is(a, button).bg-sidebar-secondary:not(#agy-heatmap-nav-btn)'));
   assert.ok(css.includes('#agy-heatmap-nav-btn[data-active="true"]'));
   assert.ok(css.includes('html[data-agy-hm-open="1"]'));
-  assert.ok(css.includes('[data-testid="new-conversation-button"].bg-card'));
+  assert.ok(css.includes('--onyx-frame:'));
+  assert.ok(css.includes('--onyx-raised:'));
+  assert.ok(css.includes('--onyx-selected: #F5F8FC !important;'));
+  assert.ok(css.includes('--shell: #EBF1F8 !important;'));
+  assert.ok(css.includes('--shell-canvas: var(--sidebar) !important;'));
+  assert.ok(css.includes('[data-testid="new-conversation-button"].agy-sidebar-raised'));
+  assert.ok(!css.includes('[data-testid="new-conversation-button"] svg'));
+  assert.ok(css.includes('[data-testid="new-conversation-button"]:is(.bg-card, .agy-sidebar-raised)'));
   assert.ok(css.includes('@property --agy-prism-angle'));
   assert.ok(css.includes('conic-gradient(from var(--agy-prism-angle)'));
   assert.ok(css.includes('mask-composite: exclude'));

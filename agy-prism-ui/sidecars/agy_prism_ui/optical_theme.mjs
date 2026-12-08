@@ -77,6 +77,7 @@ export function createOpticalThemeEngine() {
   function paletteBlock(p) {
     return [
       `--sidebar: ${p.sidebar} !important;`,
+      `--shell: ${p.sidebar} !important;`,
       `--sidebar-muted: ${p.sidebarMuted} !important;`,
       `--background: ${p.background} !important;`,
       `--content: ${p.content} !important;`,
@@ -90,6 +91,11 @@ export function createOpticalThemeEngine() {
       `--muted-foreground: ${p.muted} !important;`,
       `--primary: ${p.primary} !important;`,
       `--body-background: ${p.background};`,
+      `--onyx-frame: ${p.background} !important;`,
+      `--onyx-well: ${p.sidebarMuted} !important;`,
+      `--onyx-raised: ${p.card} !important;`,
+      `--onyx-selected: ${p.background} !important;`,
+      `--onyx-key: ${p.card} !important;`,
     ].join(' ');
   }
 
@@ -114,6 +120,9 @@ html[data-agy-opt-any="1"] body[data-has-browser-hole="true"] {
 html[data-agy-opt-any="1"] div:has(+ .agy-inset-shell),
 html[data-agy-opt-any="1"] div:has(+ .agy-inset-shell) > div {
   background-color: var(--shell, var(--background)) !important;
+}
+html[data-agy-opt-any="1"] :is(.agy-shell, .agy-inset-shell) {
+  --shell-canvas: var(--sidebar) !important;
 }
 html[data-agy-opt-any="1"]:not([data-agy-hm-open="1"]) [data-testid="conversation-row-sidebar"][data-selected="true"],
 html[data-agy-opt-any="1"]:not([data-agy-hm-open="1"]) .agy-sidebar-row.bg-sidebar-secondary,
@@ -144,11 +153,24 @@ html[data-agy-hm-open="1"] .agy-sidebar-row.bg-sidebar-secondary:hover {
   background-color: var(--sidebar-muted) !important;
   --row-bg: var(--sidebar-muted) !important;
 }
-html[data-agy-hm-open="1"] [data-testid="new-conversation-button"].bg-card {
-  background-color: var(--background) !important;
-}
-html[data-agy-hm-open="1"] [data-testid="new-conversation-button"].bg-card:hover {
+html[data-agy-opt-any="1"] [data-testid="new-conversation-button"],
+html[data-agy-opt-any="1"] body[data-agy-theme] [data-testid="new-conversation-button"].agy-sidebar-raised {
   background-color: var(--card) !important;
+  color: var(--foreground) !important;
+  box-shadow: inset 0 1px 0 var(--agy-opt-spec), inset 0 0 0 1px var(--card-border), 0 1px 2px light-dark(rgba(15, 23, 42, 0.06), rgba(0, 0, 0, 0.34)) !important;
+}
+html[data-agy-opt-any="1"] [data-testid="new-conversation-button"]:hover,
+html[data-agy-opt-any="1"] body[data-agy-theme] [data-testid="new-conversation-button"].agy-sidebar-raised:hover {
+  background-color: color-mix(in srgb, var(--foreground) 2.5%, var(--card)) !important;
+  box-shadow: inset 0 1px 0 var(--agy-opt-spec), inset 0 0 0 1px color-mix(in srgb, var(--foreground) 12%, var(--card-border)), 0 2px 5px -1px light-dark(rgba(15, 23, 42, 0.09), rgba(0, 0, 0, 0.44)) !important;
+}
+html[data-agy-hm-open="1"] [data-testid="new-conversation-button"]:is(.bg-card, .agy-sidebar-raised) {
+  background-color: var(--background) !important;
+  box-shadow: inset 0 1px 0 var(--agy-opt-spec), inset 0 0 0 1px var(--border) !important;
+}
+html[data-agy-hm-open="1"] [data-testid="new-conversation-button"]:is(.bg-card, .agy-sidebar-raised):hover {
+  background-color: var(--card) !important;
+  box-shadow: inset 0 1px 0 var(--agy-opt-spec), inset 0 0 0 1px var(--card-border), 0 1px 2px rgba(15, 23, 42, 0.06) !important;
 }
 
 ${lightSelector('crystal')} { ${paletteBlock(LIGHT_PALETTES.crystal)} --agy-opt-spec: rgba(255, 255, 255, 0.92); --agy-opt-elev: 0 1px 2px rgba(15, 23, 42, 0.045), 0 10px 26px -10px rgba(15, 35, 75, 0.10); --agy-opt-menu-elev: 0 4px 12px -2px rgba(15, 23, 42, 0.07), 0 18px 38px -10px rgba(15, 35, 75, 0.16); --agy-opt-bubble-bg: color-mix(in srgb, #EBF1F8 64%, #FFFFFF); --agy-opt-rim-hover: 0.26; --agy-opt-rim-focus: 0.36; --agy-opt-bloom-hover: 0.34; --agy-opt-bloom-focus: 0.46; --agy-opt-rim-halo: rgba(37, 99, 235, 0.14); }
@@ -881,7 +903,7 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
   }
 
   return {
-    version: 15,
+    version: 18,
     DEFAULT_OPTICAL,
     LIGHT_PALETTES,
     DARK_PALETTES,
@@ -893,4 +915,4 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
   };
 }
 
-export const getOpticalThemeScript = () => `if (globalThis.__agyPrismOptical?.version !== 15) globalThis.__agyPrismOptical = (${createOpticalThemeEngine.toString()})();`;
+export const getOpticalThemeScript = () => `if (globalThis.__agyPrismOptical?.version !== 18) globalThis.__agyPrismOptical = (${createOpticalThemeEngine.toString()})();`;

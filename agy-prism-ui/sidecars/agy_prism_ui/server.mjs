@@ -324,11 +324,14 @@ function resolveLatestConvId() {
 
 async function makeEmptyContextResult() {
   return {
-    uiVersion: 114,
+    uiVersion: 115,
     turnSpeed: null,
     turnMetrics: null,
     history: null,
     stepModel: null,
+    latestModelId: '',
+    latestModelName: '',
+    cacheEstimate: null,
     requestError: classifyRequestError(),
     generation: summarizeGeneration(),
     prefs: settingsStore.read(),
@@ -374,8 +377,9 @@ async function inspectConversation(convId, exact = false) {
   const snapshot = conversationCache.read(join(CONV_DIR, `${targetId}.db`), prefs.showTurnMetrics);
   if (!snapshot) return await makeEmptyContextResult();
   return {
-    uiVersion: 114,
+    uiVersion: 115,
     ...snapshot,
+    cacheEstimate: heatmapAggregator.getCacheEstimate(snapshot.latestModelId, snapshot.latestModelName),
     prefs,
     ...await fetchQuota({
       convId: targetId,
@@ -559,6 +563,8 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
     turnMetrics: includeTurnMetrics ? summarizeTurnMetrics(parsedRequests, turnSteps.map(step => ({ ...step, completedAtMs: step.recordedCompletedAtMs })), metricsUserStepIndex, executors) : null,
     history,
     stepModel,
+    latestModelId: latest.modelId || '',
+    latestModelName: latest.modelName || '',
     requestError: latestRequestError,
     generation: summarizeGeneration(latestGeneration),
     cachedIn: latest.cachedIn,
@@ -721,6 +727,7 @@ const UI_HTML = `<!DOCTYPE html>
       --muted-foreground: #9A9185;
       --opt-card-shadow: inset 0 1px 0 rgba(255, 245, 230, 0.075), 0 1px 2px rgba(0, 0, 0, 0.42), 0 14px 32px -12px rgba(0, 0, 0, 0.56);
     }
+    ${presentation.OPTICAL_TOOLTIP_CSS || ''}
     .panel {
       width: 100%;
       max-width: 1120px;
@@ -1010,7 +1017,7 @@ const UI_HTML = `<!DOCTYPE html>
     .setting-check input[type="checkbox"]:focus-visible { outline: 2px solid #388bfd; outline-offset: 1px; }
     .setting-check > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .setting-help-dot { flex-shrink: 0; width: 15px; height: 15px; padding: 0; border-radius: 50%; border: 1px solid var(--border, rgba(142,142,147,.4)); background: transparent; color: var(--muted-foreground, #8e8e93); font: inherit; font-size: 10.5px; line-height: 13px; text-align: center; cursor: help; }
-    .metric-help { position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 10; box-sizing: border-box; width: 100%; max-width: 360px; padding: 10px 12px; border: 1px solid var(--border, #444); border-radius: 6px; background: var(--card, #222225); color: var(--foreground, #ebebeb); line-height: 1.5; overflow-wrap: anywhere; box-shadow: 0 3px 12px #0003; visibility: hidden; pointer-events: none; }
+    .metric-help { position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 10; box-sizing: border-box; width: 100%; max-width: 360px; padding: 10px 12px; border: 1px solid var(--glass-border, var(--border, #444)); border-radius: 10px; background: var(--glass, var(--card, #222225)); -webkit-backdrop-filter: blur(16px) saturate(1.25); backdrop-filter: blur(16px) saturate(1.25); color: var(--foreground, #ebebeb); line-height: 1.5; overflow-wrap: anywhere; box-shadow: inset 0 1px 0 var(--agy-opt-spec, rgba(255, 255, 255, .08)), 0 0 18px -6px var(--agy-opt-rim-halo, rgba(66, 133, 244, .16)), var(--agy-opt-menu-elev, 0 10px 26px -8px rgba(15, 23, 42, .24)); visibility: hidden; pointer-events: none; }
     .metric-setting:not([data-help-dismissed]) .setting-head:hover ~ .metric-help,
     .metric-setting:not([data-help-dismissed]):focus-within .metric-help { visibility: visible; }
     .setting-preview { padding: 2px 0 1px; background: transparent; border: 0; font-size: 11.5px; line-height: 1.25; color: var(--muted-foreground, #8e8e93); font-variant-numeric: tabular-nums; overflow: hidden; }
@@ -1624,6 +1631,7 @@ const UI_HTML = `<!DOCTYPE html>
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') for (const setting of document.querySelectorAll('.metric-setting')) setting.dataset.helpDismissed = 'true';
     });
+    presentation.bindOpticalTooltips?.(document);
     function syncOpticalSurface(nextPrefs) {
       const isDark = document.body.classList.contains('vscode-dark') || Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
       const picked = isDark ? nextPrefs?.opticalDarkTheme : nextPrefs?.opticalLightTheme;
