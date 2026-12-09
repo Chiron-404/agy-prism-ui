@@ -11,20 +11,28 @@ This file documents user-facing feature additions, visual refinements, and stabi
 ### 中文
 
 - **同步 `v2.1.4` 正式版全部改进与修复**：
-  - **修复 Antigravity 2.38 侧边栏表面配色与 `New Conversation` 按钮样式**：`optical_theme.mjs`（`v18`）补全 `--shell`、`--shell-canvas` 与 `--onyx-*` 变量映射，使侧边栏与标题栏壳层正确随 Frost / Ivory / Noir / Graphite 主题切换，并为 `New Conversation` 提供克制的中性卡片浮起质感。
-  - **统一侧边栏 `Insights` 导航视觉风格与对齐**：`deck_injector.mjs`（Dev 通道 `data-deck-ver="131"`）将 `#agy-heatmap-nav-btn` 对齐至原生 `gap-2 px-2.5` 与 `text-foreground` 并替换为 `16×16` 空心细线条图标，同时完整保留 Dev 扩展总线。
-  - **动态缓存过期提示（纯本地只读统计）**：`heatmap.mjs` 复用现有 SQLite 只读扫描按子模型（`modelId`）结合家族先验平滑与加权 PAVA 单调回归推算存活概率，经 `server.mjs` / `deck_injector.mjs` 传入 `ui.mjs` 展示预计存活率与本地样本数。
+  - **修复 Antigravity 2.38 侧边栏表面配色与 `New Conversation` 按钮样式**：`optical_theme.mjs`（`v21`）补全 `--shell`、`--shell-canvas` 与 `--onyx-*` 变量映射，使侧边栏与标题栏壳层正确随 Frost / Ivory / Noir / Graphite 主题切换，并为 `New Conversation` 提供克制的中性卡片浮起质感。
+  - **统一侧边栏 `Insights` 导航视觉风格与对齐**：`deck_injector.mjs`（Dev 通道 `data-deck-ver="132"`）将 `#agy-heatmap-nav-btn` 对齐至原生 `gap-2 px-2.5` 与 `text-foreground` 并替换为 `16×16` 空心细线条图标，同时完整保留 Dev 扩展总线。
+  - **动态缓存过期提示（纯本地只读统计）**：`heatmap.mjs` 复用现有 SQLite 只读扫描按子模型（`modelId`）结合家族先验平滑与加权 PAVA 单调回归推算存活概率，经 `server.mjs` / `deck_injector.mjs` 传入 `ui.mjs` 驱动底栏透镜告警并展示预计存活率与本地样本数。
   - **修复 `Insights` 顶部 KPI 卡片展开浮窗对齐**：`heatmap_ui.mjs`（Dev 通道 `v37`）使 `.hm-kpi-pop` 与 `.hm-card` 外边框及内边距左右齐平，并保留 Dev 主题扩展能力。
-  - **一次性统一全插件悬浮详情框风格**：在 `ui.mjs`（`v77`）中实现 `OPTICAL_TOOLTIP_CSS` 与 `bindOpticalTooltips`，全面接管 Prism Lens、`Overview → Telemetry`（Dev 通道 `overview_ui.mjs` `v10` / `data-ov-ver="9"`）、`Insights` 与侧栏所有原生 `title` 提示，同步保留 Dev Console 3 页签与全部扩展能力。
+  - **一次性统一全插件悬浮详情框风格**：在 `ui.mjs`（`v79`）中实现 `OPTICAL_TOOLTIP_CSS` 与 `bindOpticalTooltips`，全面接管 Prism Lens、`Overview → Telemetry`（Dev 通道 `overview_ui.mjs` `v11` / `data-ov-ver="10"`）、`Insights` 与侧栏所有原生 `title` 提示，同步保留 Dev Console 3 页签与全部扩展能力。
+  - **手动 `/compact` 后即时刷新上下文占用**：`history.mjs` 与 `server.mjs` 在最新已完成压缩检查点晚于最后一次计费步骤时即时回落当前上下文估算，并仅清理压缩前的过载报错状态。
+  - **全表面上下文过载变色修复**：为侧栏光学主题补全 `color-scheme` 与 `body[data-context-tone]` 样式、修复侧栏 `uiVersion`（`115`）检查，并在 `deck_injector.mjs` 与 `overview_ui.mjs`（含折叠态徽章）同步生效 `80%` 黄 / `95%` 红告警色。
+  - **消除空闲态无效 DOM 写入（修复光标抖动）**：对 `optical_theme.mjs`（`v21`）、`ui.mjs`（`v79`）、`overview_ui.mjs`（`v11`）与 `deck_injector.mjs`（Dev 通道 `data-deck-ver="132"`）的所有周期性样式/属性/布局写入加变更守卫与 `layoutSig` 缓存，使空闲态宿主文档 DOM 变更降至 `0`。
+  - **全局术语与文档同步**：统一自指界面命名为 **Prism Lens / 底栏透镜**，并同步四语言 README 动态缓存过期说明。
 
 ### English
 
 - **Merged all `v2.1.4` changes**:
-  - **Antigravity 2.38 Sidebar Shell & `New Conversation` Card Fix**: `optical_theme.mjs` (`v18`) maps `--shell`, `--shell-canvas`, and `--onyx-*` tokens cleanly and restores crisp elevated neutral card styling on `New Conversation`.
-  - **Unified Sidebar `Insights` Nav Icon, Color & Alignment**: `deck_injector.mjs` (Dev `data-deck-ver="131"`) aligns `#agy-heatmap-nav-btn` to native `gap-2 px-2.5`, `text-foreground`, and a `16×16` hollow thin-stroke icon while preserving the `__agyPrismExt` extension bus.
+  - **Antigravity 2.38 Sidebar Shell & `New Conversation` Card Fix**: `optical_theme.mjs` (`v21`) maps `--shell`, `--shell-canvas`, and `--onyx-*` tokens cleanly and restores crisp elevated neutral card styling on `New Conversation`.
+  - **Unified Sidebar `Insights` Nav Icon, Color & Alignment**: `deck_injector.mjs` (Dev `data-deck-ver="132"`) aligns `#agy-heatmap-nav-btn` to native `gap-2 px-2.5`, `text-foreground`, and a `16×16` hollow thin-stroke icon while preserving the `__agyPrismExt` extension bus.
   - **Dynamic Per-Model Cache Expiry Estimation (Local Read-Only)**: `heatmap.mjs`, `server.mjs`, `deck_injector.mjs`, and `ui.mjs` compute Beta-smoothed + weighted PAVA monotone survival estimates per `modelId` from local SQLite history and display localized survival percentages and sample counts.
   - **Aligned Insights KPI Popover Width**: `heatmap_ui.mjs` (Dev `v37`) aligns `.hm-kpi-pop` flush with `.hm-card` while preserving dynamic theme registration.
-  - **Unified Optical Glass Tooltips Across All Surfaces**: `ui.mjs` (`v77`), `overview_ui.mjs` (Dev `v10` / `data-ov-ver="9"`), `deck_injector.mjs`, `heatmap_ui.mjs`, and `server.mjs` replace all OS native sharp-bordered `title` tooltips with frosted-glass rounded tooltips while keeping Dev Console & extensions intact.
+  - **Unified Optical Glass Tooltips Across All Surfaces**: `ui.mjs` (`v79`), `overview_ui.mjs` (Dev `v11` / `data-ov-ver="10"`), `deck_injector.mjs`, `heatmap_ui.mjs`, and `server.mjs` replace all OS native sharp-bordered `title` tooltips with frosted-glass rounded tooltips while keeping Dev Console & extensions intact.
+  - **Immediate Context Refresh After Manual `/compact`**: `history.mjs` and `server.mjs` immediately recompute active context from the latest completed checkpoint (`step_type = 23`) when it postdates the last billed step, clearing only pre-compaction context-overflow errors.
+  - **Full-Surface Context Overload Warning Colors**: Adds `color-scheme` and `body[data-context-tone]` sidebar rules, fixes sidebar `uiVersion` (`115`), and applies `80%` yellow / `95%` red warning colors consistently across Prism Lens and `Overview → Telemetry` (including the collapsed badge).
+  - **Zero Idle-State DOM Mutations (Eliminating Cursor Twitching)**: Adds change guards and `layoutSig` layout caching across `optical_theme.mjs` (`v21`), `ui.mjs` (`v79`), `overview_ui.mjs` (`v11`), and `deck_injector.mjs` (Dev `data-deck-ver="132"`) so idle polling emits zero light-DOM mutations.
+  - **Terminology & Docs Synchronization**: Standardizes self-referential UI naming on **Prism Lens** and updates 4-language README cache expiry docs.
 
 ---
 
@@ -33,7 +41,7 @@ This file documents user-facing feature additions, visual refinements, and stabi
 ### 中文
 
 - **同步 `v2.1.3` 正式版全部改进与修复**：
-  - **Deck 胶囊浮窗居中对齐**：`deck_injector.mjs`（Dev 通道 `data-deck-ver="130"`）同步优化 `_layoutPopovers()` 定位计算，使底部胶囊触发的浮窗相对窗口宽度居中展示。
+  - **Prism Lens 浮窗居中对齐**：`deck_injector.mjs`（Dev 通道 `data-deck-ver="130"`）同步优化 `_layoutPopovers()` 定位计算，使底栏透镜触发的浮窗相对窗口宽度居中展示。
   - **配额网格对齐与 Insights 日历浮窗精简**：`server.mjs` 在窄栏统计视图（`@container stats (max-width: 419.98px)`）中通过 CSS `subgrid` 对齐配额行并左对齐 `.quota-mid`；`heatmap_ui.mjs`（Dev 通道 `v36`）精简 `buildDayPopInner()` 无活动日与零值 Cache/Cost 单元格展示。
   - **光学主题后台休眠与宿主样式兼容**：`optical_theme.mjs`（`v15`）新增隐藏窗口 `visibilitychange` `0fps` 动画休眠（`data-agy-opt-hidden="1"`）、Antigravity `2.38.0` `.agy-overlay [role="switch"]` 开关样式豁免及宽 Markdown 表格容器自动横向滚动。
   - **宿主 DOM 选择器集中管理与兼容测试**：引入 `host_selectors.mjs` 与 `test/host-compat.test.mjs`，同时保留 Dev 通道 `__agyPrismExt` 扩展总线、自定义样式/CSS 注入与 Dev Console 全部特性。
@@ -42,7 +50,7 @@ This file documents user-facing feature additions, visual refinements, and stabi
 ### English
 
 - **Merged all `v2.1.3` changes**:
-  - **Centered Deck Capsule Popovers**: `deck_injector.mjs` (Dev `data-deck-ver="130"`) centers footer capsule popovers within the window via `_layoutPopovers()`.
+  - **Centered Prism Lens Popovers**: `deck_injector.mjs` (Dev `data-deck-ver="130"`) centers footer Lens popovers within the window via `_layoutPopovers()`.
   - **Quota Subgrid Alignment & Insights Popover Cleanup**: `server.mjs` adds CSS `subgrid` alignment for `@container stats (max-width: 419.98px)` and left-aligns `.quota-mid`; `heatmap_ui.mjs` (Dev `v36`) omits empty-day breakdown bars and zero Cache/Cost cells in `buildDayPopInner()`.
   - **Optical Theme Idle Sleep & Host Compatibility**: `optical_theme.mjs` (`v15`) adds `visibilitychange` `0fps` hidden sleep (`data-agy-opt-hidden="1"`), `.agy-overlay [role="switch"]` exemption for Antigravity `2.38.0`, and horizontal scrolling on wide Markdown tables.
   - **Host Selector Registry & Compatibility Tests**: Integrates `host_selectors.mjs` and `test/host-compat.test.mjs` while preserving all Dev Console, custom styling, and `__agyPrismExt` extension bus capabilities.

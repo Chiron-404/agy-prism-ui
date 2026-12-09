@@ -40,6 +40,11 @@ function pageMount(d) {
     return 'no-footer';
   }
   const presentation = globalThis.__agyPrismPresentation;
+  const setData = (el, k, v) => { if (el?.dataset && el.dataset[k] !== v) el.dataset[k] = v; };
+  const setAttr = (el, k, v) => { if (el && el.getAttribute(k) !== v) el.setAttribute(k, v); };
+  const delAttr = (el, k) => { if (el && el.hasAttribute(k)) el.removeAttribute(k); };
+  const setStyle = (el, p, v) => { if (el && el.style[p] !== v) el.style[p] = v; };
+  const toggleCls = (el, c, on) => { if (el && el.classList.contains(c) !== Boolean(on)) el.classList.toggle(c, Boolean(on)); };
 
   const release = (node) => {
     if (!node) return;
@@ -59,6 +64,9 @@ function pageMount(d) {
     node._tipDispose = null;
     if (node._layoutRaf) cancelAnimationFrame(node._layoutRaf);
     node._layoutRaf = 0;
+    node._layoutForce = false;
+    node._layoutSig = '';
+    node._layoutFooter = null;
     node._turboTarget?.removeAttribute('data-deck-turbo-collapsed');
     const classes = ['dk-fl-squeezed', 'dk-model-squeezed', 'dk-model-squeezed-hard', 'dk-squeeze-box', 'dk-squeeze-item'];
     for (const footer of new Set([node._observedFooterLeft, document.querySelector(footerLeftSel)])) {
@@ -85,13 +93,16 @@ function pageMount(d) {
   }
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '131') {
+  if (root.getAttribute('data-deck-ver') !== '132') {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '131');
+    root.setAttribute('data-deck-ver', '132');
     root._speedActivity = null;
     root._motionPrev = null;
+    root._layoutSig = '';
+    root._layoutFooter = null;
+    root._layoutForce = false;
     root.style.cssText = [
       'display: inline-flex',
       'align-items: center',
@@ -120,7 +131,7 @@ function pageMount(d) {
           align-items: center;
           /* Popovers are placed by JS relative to their group: context and
              quota start at the strip's left edge but always reach their own
-             capsule's right edge; the error panel right-aligns to its capsule. */
+             lens's right edge; the error panel right-aligns to its lens. */
           position: relative;
         }
         #deck-metrics-strip .dk-pill {
@@ -163,8 +174,10 @@ function pageMount(d) {
         #deck-metrics-strip .dk-error-diagnostic:empty { display: none; }
         #deck-metrics-strip.dk-hide-error-label [data-el="grpError"] .dk-val,
         #deck-metrics-strip.dk-hide-ctx [data-el="grpCtx"] { display: none; }
-        #deck-metrics-strip[data-context-tone="warning"] [data-k="pillCtx"] { color: #d4940a !important; }
-        #deck-metrics-strip[data-context-tone="error"] [data-k="pillCtx"] { color: #e06c75 !important; }
+        #deck-metrics-strip[data-context-tone="warning"] [data-k="pillCtx"],
+        #deck-metrics-strip[data-context-tone="warning"] [data-k="usedPctText"] { color: light-dark(#d97706, #d4940a) !important; }
+        #deck-metrics-strip[data-context-tone="error"] [data-k="pillCtx"],
+        #deck-metrics-strip[data-context-tone="error"] [data-k="usedPctText"] { color: light-dark(#dc2626, #e06c75) !important; }
         #deck-metrics-strip .dk-speed { padding-left: 2px; font-variant-numeric: tabular-nums; }
         #deck-metrics-strip .dk-speed-dot { display: none; }
         #deck-metrics-strip .dk-speed[data-motion] { display: inline-flex; align-items: center; gap: 4px; transition: color .35s ease; }
@@ -663,7 +676,7 @@ function pageMount(d) {
         ${presentation.OPTICAL_TOOLTIP_CSS || ''}
       </style>
 
-      <!-- Step Model & Thinking Effort Capsule + Popover -->
+      <!-- Step Model & Thinking Effort Lens + Popover -->
       <div class="dk-grp" data-el="grpModel" hidden>
         <button type="button" class="dk-pill dk-pill-model" aria-expanded="false">
           <span class="dk-model-dot" data-el="modelDot" aria-hidden="true"></span>
@@ -673,7 +686,7 @@ function pageMount(d) {
         <div class="dk-pop dk-model-pop" data-el="modelPop"></div>
       </div>
 
-      <!-- Context Capsule + Popover -->
+      <!-- Context Lens + Popover -->
       <div class="dk-grp" data-el="grpCtx">
         <button type="button" class="dk-pill" aria-expanded="false">
           <svg class="dk-svg" data-el="ctxIconSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"/></svg>
@@ -733,7 +746,7 @@ function pageMount(d) {
         </div>
       </div>
 
-      <!-- Merged Quota Capsule (5h + Weekly) + Popover -->
+      <!-- Merged Quota Lens (5h + Weekly) + Popover -->
       <div class="dk-grp" data-el="grpQuota">
         <button type="button" class="dk-pill dk-pill-quota" aria-expanded="false">
           <span class="dk-q-pair" data-el="pair5h">
@@ -953,7 +966,7 @@ function pageMount(d) {
     };
     document.addEventListener('click', root._onOutsideClick);
     document.addEventListener('keydown', root._onEscape);
-    root._onResize = () => root._scheduleLayout?.();
+    root._onResize = () => root._scheduleLayout?.(true);
     window.addEventListener('resize', root._onResize);
     root.querySelector('[data-el="rowCacheHit"]').addEventListener('mouseenter', () => root._refreshCacheTooltip?.());
   }
@@ -964,7 +977,8 @@ function pageMount(d) {
   const labels = presentation.apply(root, d.prefs);
   presentation.renderContextTooltips(root, d.contextData, labels);
   const alerts = presentation.renderAlerts(root, { ...d.contextData, requestError: d.requestError }, d.prefs, labels);
-  root.querySelector('[data-el="grpQuota"]').hidden = d.cloudPaygo;
+  const grpQuota = root.querySelector('[data-el="grpQuota"]');
+  if (grpQuota && grpQuota.hidden !== d.cloudPaygo) grpQuota.hidden = d.cloudPaygo;
   if (root._pinnedGroup?.hidden) {
     root._pinnedGroup.removeAttribute('data-pinned');
     root._pinnedGroup.querySelector('.dk-pill').setAttribute('aria-expanded', 'false');
@@ -972,7 +986,10 @@ function pageMount(d) {
     root.removeAttribute('data-pinned');
   }
   root._refreshCacheTooltip = () => {
-    root.querySelector('[data-el="rowCacheHit"]').title = presentation.cacheTooltip(d.cache, labels, Date.now(), d.prefs);
+    const cacheRow = root.querySelector('[data-el="rowCacheHit"]');
+    const tipText = presentation.cacheTooltip(d.cache, labels, Date.now(), d.prefs);
+    if (presentation.setTooltip) presentation.setTooltip(cacheRow, tipText);
+    else if (cacheRow && cacheRow.title !== tipText) cacheRow.title = tipText;
   };
   root._refreshCacheTooltip();
   presentation.renderGeneration(root.querySelector('.dk-ctx-pop'), d.generation, labels, d.prefs);
@@ -989,7 +1006,8 @@ function pageMount(d) {
   const running = !!d.turnSpeed?.hasActiveStep || !!footerLeft.parentElement.querySelector(cancelBtnSel);
   const hasSpeed = Number.isFinite(tps) && tps >= 0;
   const motionEnabled = d.prefs?.speedAnimation === true;
-  pillSpeed.hidden = d.prefs?.showSpeed === false || (!d.turnSpeed && !running);
+  const speedHidden = d.prefs?.showSpeed === false || (!d.turnSpeed && !running);
+  if (pillSpeed.hidden !== speedHidden) pillSpeed.hidden = speedHidden;
   const speedValue = pillSpeed.querySelector('[data-generation="speed"]');
   const speedText = hasSpeed ? tps.toFixed(1) + ' tok/s' : '—';
   if (speedValue.textContent !== speedText) speedValue.textContent = speedText;
@@ -1007,21 +1025,22 @@ function pageMount(d) {
   activity.running = running;
   activity.requestIndex = requestIndex;
   if (motionEnabled && !pillSpeed.hidden) {
-    pillSpeed.dataset.motion = running ? 'active' : activity.coolUntil > now ? 'recent' : 'idle';
-    pillSpeed.dataset.tier = hasSpeed ? (tps >= 25 ? 'green' : tps >= 10 ? 'yellow' : 'red') : 'unknown';
+    setData(pillSpeed, 'motion', running ? 'active' : activity.coolUntil > now ? 'recent' : 'idle');
+    setData(pillSpeed, 'tier', hasSpeed ? (tps >= 25 ? 'green' : tps >= 10 ? 'yellow' : 'red') : 'unknown');
   } else {
-    pillSpeed.removeAttribute('data-motion');
-    pillSpeed.removeAttribute('data-tier');
+    delAttr(pillSpeed, 'data-motion');
+    delAttr(pillSpeed, 'data-tier');
   }
   const contextPill = root.querySelector('[data-el="grpCtx"] .dk-pill');
-  contextPill.setAttribute('aria-label', labels.context);
-  for (const node of [contextPill, ...contextPill.querySelectorAll('[title]')]) node.removeAttribute('title');
+  setAttr(contextPill, 'aria-label', labels.context);
+  for (const node of [contextPill, ...contextPill.querySelectorAll('[title]')]) delAttr(node, 'title');
   const openOverviewBtn = root.querySelector('[data-el="btnOpenOverview"]');
   if (openOverviewBtn && labels.openOverviewTelemetry) {
-    openOverviewBtn.title = labels.openOverviewTelemetry;
-    openOverviewBtn.setAttribute('aria-label', labels.openOverviewTelemetry);
+    if (presentation.setTooltip) presentation.setTooltip(openOverviewBtn, labels.openOverviewTelemetry);
+    else if (openOverviewBtn.title !== labels.openOverviewTelemetry) openOverviewBtn.title = labels.openOverviewTelemetry;
+    setAttr(openOverviewBtn, 'aria-label', labels.openOverviewTelemetry);
   }
-  root.querySelector('[data-el="grpQuota"] .dk-pill').setAttribute('aria-label', labels.quota);
+  setAttr(root.querySelector('[data-el="grpQuota"] .dk-pill'), 'aria-label', labels.quota);
 
   const setK = (k, val) => {
     const el = root.querySelector(`[data-k="${k}"]`);
@@ -1042,7 +1061,7 @@ function pageMount(d) {
   setK('valThinkPct', d.valThinkPct);
   setK('valOutPct', d.valOutPct);
 
-  // Match active model to quota pills & live Orchestrator capsule
+  // Match active model to quota pills & live Orchestrator lens
   root._deckQuotas = d;
   root._deckLabels = labels;
   const readFooterModelText = () => {
@@ -1059,7 +1078,7 @@ function pageMount(d) {
     const rawFooter = readFooterModelText();
     const activeOrch = presentation.resolveActiveOrchestratorModel(q.stepModel, rawFooter);
     const mv = presentation.stepModelView(activeOrch, curLabels);
-    grpModel.hidden = !mv;
+    if (grpModel.hidden !== !mv) grpModel.hidden = !mv;
     if (!mv) {
       if (root._pinnedGroup === grpModel) {
         grpModel.removeAttribute('data-pinned');
@@ -1071,13 +1090,13 @@ function pageMount(d) {
       setK('pillEffort', '');
       return;
     }
-    grpModel.dataset.phase = mv.phase;
+    setData(grpModel, 'phase', mv.phase);
     const isLive = !mv.readyPending && (!!q.turnSpeed?.hasActiveStep || !!mv.liveRunning || !!footerLeft.parentElement?.querySelector(cancelBtnSel));
-    grpModel.dataset.live = String(isLive);
+    setData(grpModel, 'live', String(isLive));
     const modelPill = grpModel.querySelector('.dk-pill');
-    if (modelPill) modelPill.setAttribute('aria-label', `${curLabels.stepModel}: ${mv.displayName}`);
+    if (modelPill) setAttr(modelPill, 'aria-label', `${curLabels.stepModel}: ${mv.displayName}`);
     const effEl = grpModel.querySelector('[data-el="pillEffortEl"]');
-    if (effEl) effEl.dataset.effort = mv.effort || '';
+    if (effEl) setData(effEl, 'effort', mv.effort || '');
     setK('pillModel', mv.pillMain);
     setK('pillEffort', mv.pillEffort);
     presentation.renderStepModelPopover(grpModel.querySelector('[data-el="modelPop"]'), activeOrch, curLabels);
@@ -1103,7 +1122,7 @@ function pageMount(d) {
     if (visible === p.visible && (!visible || text === p.text)) return;
     for (const a of el.getAnimations()) a.cancel();
     const gap = parseFloat(getComputedStyle(el.parentElement).columnGap) || 0;
-    // Cancel the gap on the side that has a neighbour, so a leading item doesn't slide outside its capsule.
+    // Cancel the gap on the side that has a neighbour, so a leading item doesn't slide outside its lens.
     const prevSib = el.previousElementSibling;
     const side = prevSib && !prevSib.hidden && getComputedStyle(prevSib).display !== 'none' ? 'marginLeft' : 'marginRight';
     const box = (w, o, m) => ({ overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: w + 'px', minWidth: Math.min(w, width || w) + 'px', opacity: o, [side]: m + 'px' });
@@ -1115,7 +1134,7 @@ function pageMount(d) {
       restore?.(p.text); // collapse what was shown, not the cleared value
       const out = el.animate([{ ...box(p.width, 1, 0), minWidth: '0px' }, { ...box(0, 0, -gap), minWidth: '0px' }], { ...timing, fill: 'forwards' });
       el._leaving = out;
-      out.onfinish = () => { el._leaving = null; el.hidden = true; out.cancel(); root._scheduleLayout?.(); };
+      out.onfinish = () => { el._leaving = null; el.hidden = true; out.cancel(); root._scheduleLayout?.(true); };
     } else if (Math.abs(width - p.width) > 0.5) {
       el.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: 'ease' });
     }
@@ -1165,7 +1184,7 @@ function pageMount(d) {
       matched = groups.find((g) => g.title === 'Gemini') || groups[0] || null;
     }
     for (const group of root.querySelectorAll('.dk-q-group')) {
-      group.dataset.active = group.dataset.pool === matched?.rawName ? 'true' : 'false';
+      setData(group, 'active', group.dataset.pool === matched?.rawName ? 'true' : 'false');
     }
 
     const q5hVal = matched ? matched.q5h || '--%' : '--%';
@@ -1175,11 +1194,13 @@ function pageMount(d) {
     const hideAbsent = q.prefs?.hideUnavailableQuota === true;
     const pair5h = root.querySelector('[data-el="pair5h"]');
     const pairWk = root.querySelector('[data-el="pairWk"]');
-    pair5h.hidden = hideAbsent && q5hVal === '--%' && qWkVal !== '--%';
-    pairWk.hidden = hideAbsent && qWkVal === '--%' && q5hVal !== '--%';
+    const nextHide5h = hideAbsent && q5hVal === '--%' && qWkVal !== '--%';
+    const nextHideWk = hideAbsent && qWkVal === '--%' && q5hVal !== '--%';
+    if (pair5h.hidden !== nextHide5h) pair5h.hidden = nextHide5h;
+    if (pairWk.hidden !== nextHideWk) pairWk.hidden = nextHideWk;
     motion('pair5h', pair5h);
     motion('pairWk', pairWk);
-    root.dataset.preferWkOnly = q5hVal === '--%' && qWkVal !== '--%' ? '1' : '0';
+    setData(root, 'preferWkOnly', q5hVal === '--%' && qWkVal !== '--%' ? '1' : '0');
     return mt;
   };
   root._applyModelQuota = applyModelQuota;
@@ -1223,12 +1244,45 @@ function pageMount(d) {
     return { maxR, svgClipped };
   };
 
-  const adjustLayout = () => {
+  const adjustLayout = (force = false) => {
     if (root._adjustingLayout) return;
     root._adjustingLayout = true;
     try {
     const footer = footerLeft.parentElement;
     if (!footer || footer.getBoundingClientRect().width <= 0) return;
+    const turbo = footer.querySelector(permTriggerSel);
+    if (root._turboTarget && root._turboTarget !== turbo) delAttr(root._turboTarget, 'data-deck-turbo-collapsed');
+    const rightWidths = Array.from(footer.children)
+      .filter((el) => el !== footerLeft)
+      .map((el) => Math.round(el.getBoundingClientRect().width))
+      .join(',');
+    const pillSummary = Array.from(
+      root.querySelectorAll(':scope > .dk-grp > .dk-pill'),
+      (el) => (el.closest('.dk-grp')?.hidden ? '' : el.textContent.replace(/\s+/g, ' ').trim()),
+    ).join(';');
+    const layoutSig = [
+      Math.round(footer.clientWidth),
+      Math.round(footerLeft.clientWidth),
+      footer.children.length,
+      footerLeft.children.length,
+      rightWidths,
+      pillSummary,
+      readFooterModelText(),
+      alerts.visible ? '1' : '0',
+      pillSpeed.hidden ? '1' : '0',
+      grpModel ? (grpModel.hidden ? '1' : '0') : '0',
+      root.dataset.preferWkOnly || '',
+      turbo ? '1' : '0',
+      turbo === root._turboTarget ? '1' : '0',
+      d.prefs?.showSpeed === false ? '0' : '1',
+      d.prefs?.speedAnimation === true ? '1' : '0',
+      pillSpeed.dataset.motion || '',
+      pillSpeed.dataset.tier || '',
+      d.prefs?.hideUnavailableQuota === true ? '1' : '0',
+    ].join('|');
+    if (!force && root._layoutSig === layoutSig && root._layoutFooter === footer) return;
+    root._turboTarget = turbo;
+
     const visible = el => {
       const style = getComputedStyle(el);
       const rect = el.getBoundingClientRect();
@@ -1237,9 +1291,6 @@ function pageMount(d) {
     const children = Array.from(footerLeft.children);
     const nativeChildren = children.slice(0, children.indexOf(host)).filter(el => visible(el) || el.classList.contains('dk-model-squeezed'));
     const modelTargets = nativeChildren.filter((c) => c.textContent && c.textContent.trim().length > 0);
-    const turbo = footer.querySelector(permTriggerSel);
-    if (root._turboTarget && root._turboTarget !== turbo) root._turboTarget.removeAttribute('data-deck-turbo-collapsed');
-    root._turboTarget = turbo;
 
     const isClippedEl = (el) => {
       if (el instanceof SVGElement) return false;
@@ -1261,26 +1312,29 @@ function pageMount(d) {
     };
 
     const syncSqueezeClasses = (compress) => {
-      footerLeft.classList.toggle('dk-fl-squeezed', !!compress);
+      toggleCls(footerLeft, 'dk-fl-squeezed', !!compress);
       for (const mt of modelTargets) {
-        mt.classList.toggle('dk-model-squeezed', !!compress);
-        mt.classList.toggle('dk-model-squeezed-hard', compress === 'hard');
+        toggleCls(mt, 'dk-model-squeezed', !!compress);
+        toggleCls(mt, 'dk-model-squeezed-hard', compress === 'hard');
         if (!compress) {
-          mt.classList.remove('dk-squeeze-box', 'dk-squeeze-item');
+          toggleCls(mt, 'dk-squeeze-box', false);
+          toggleCls(mt, 'dk-squeeze-item', false);
           for (const el of mt.querySelectorAll('.dk-squeeze-box, .dk-squeeze-item')) {
-            el.classList.remove('dk-squeeze-box', 'dk-squeeze-item');
+            toggleCls(el, 'dk-squeeze-box', false);
+            toggleCls(el, 'dk-squeeze-item', false);
           }
           continue;
         }
         const tag = (el) => {
           const txt = el.textContent ? el.textContent.trim() : '';
           if (!txt) {
-            el.classList.remove('dk-squeeze-box', 'dk-squeeze-item');
+            toggleCls(el, 'dk-squeeze-box', false);
+            toggleCls(el, 'dk-squeeze-item', false);
             return;
           }
           const isBoxOrLong = el.children.length > 0 || txt.length > 5;
-          el.classList.toggle('dk-squeeze-box', isBoxOrLong);
-          el.classList.toggle('dk-squeeze-item', !isBoxOrLong);
+          toggleCls(el, 'dk-squeeze-box', isBoxOrLong);
+          toggleCls(el, 'dk-squeeze-item', !isBoxOrLong);
         };
         tag(mt);
         for (const el of mt.querySelectorAll('div, span, button, a, p, label')) tag(el);
@@ -1293,7 +1347,7 @@ function pageMount(d) {
     const modes = [
       { classes: [], compress: '' },
       // First reserve width by collapsing the native Turbo selector to its shield.
-      // Keep it collapsed through ALL capsule stages, never alternate priorities.
+      // Keep it collapsed through ALL lens stages, never alternate priorities.
       ...(turbo ? [{ classes: [], compress: '' }] : []),
       { classes: [ctxHideCls], compress: '' },
       { classes: [ctxHideCls, compactCls], compress: '' },
@@ -1311,12 +1365,12 @@ function pageMount(d) {
 
     for (const [modeIndex, mode] of modes.entries()) {
       if (turbo) {
-        if (modeIndex > 0) turbo.setAttribute('data-deck-turbo-collapsed', 'true');
-        else turbo.removeAttribute('data-deck-turbo-collapsed');
+        if (modeIndex > 0) setAttr(turbo, 'data-deck-turbo-collapsed', 'true');
+        else delAttr(turbo, 'data-deck-turbo-collapsed');
       }
       const classes = mode.classes;
       for (const cls of modeClasses) {
-        root.classList.toggle(cls, classes.includes(cls));
+        toggleCls(root, cls, classes.includes(cls));
       }
       syncSqueezeClasses(mode.compress);
       if (mode.classes.includes('dk-hide-all')) break;
@@ -1360,19 +1414,24 @@ function pageMount(d) {
       const crowdedModel = !mode.compress && minRightBound - rootRect.right < 24 && isNativeSqueezed();
       if (fitsRight && fitsLeft && !(mode.compress && anySvgClipped) && !crowdedModel) break;
     }
+    root._layoutSig = layoutSig;
+    root._layoutFooter = footer;
     } finally {
       root._adjustingLayout = false;
     }
   };
-  root._adjustLayout = () => {
-    adjustLayout();
+  root._adjustLayout = (force = false) => {
+    adjustLayout(force);
     root._layoutPopovers();
   };
-  root._scheduleLayout = () => {
+  root._scheduleLayout = (force = true) => {
+    root._layoutForce = Boolean(root._layoutForce || force);
     if (root._layoutRaf) return;
     root._layoutRaf = requestAnimationFrame(() => {
+      const forceNow = Boolean(root._layoutForce);
       root._layoutRaf = 0;
-      if (root.isConnected) root._adjustLayout();
+      root._layoutForce = false;
+      if (root.isConnected) root._adjustLayout(forceNow);
     });
   };
 
@@ -1391,14 +1450,14 @@ function pageMount(d) {
       }
       if (root._applyModelQuota) root._applyModelQuota();
       if (root._applyModelCapsule) root._applyModelCapsule();
-      root._scheduleLayout?.();
+      root._scheduleLayout?.(true);
     });
     obs.observe(footerLeft, { subtree: true, characterData: true, childList: true });
     root._modelObserver = obs;
 
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => {
-        root._scheduleLayout?.();
+        root._scheduleLayout?.(true);
       });
       if (footerLeft.parentElement) ro.observe(footerLeft.parentElement);
       ro.observe(footerLeft);
@@ -1414,32 +1473,33 @@ function pageMount(d) {
   const dotCached = root.querySelector('[data-el="dotCached"]');
   const ctxIconSvg = root.querySelector('[data-el="ctxIconSvg"]');
 
-  if (segRead) segRead.style.width = d.segReadW;
-  if (segOut) segOut.style.width = d.segOutW;
-  if (segThink) segThink.style.width = d.segThinkW;
-  if (segTurn0) segTurn0.style.width = d.segTurn0W;
+  setStyle(segRead, 'width', d.segReadW);
+  setStyle(segOut, 'width', d.segOutW);
+  setStyle(segThink, 'width', d.segThinkW);
+  setStyle(segTurn0, 'width', d.segTurn0W);
   const compactMark = root.querySelector('[data-el="compactMark"]');
   if (compactMark) {
     if (Number.isFinite(d.compactMarkPct) && d.compactMarkPct > 0 && d.compactMarkPct < 100) {
-      compactMark.style.left = d.compactMarkPct + '%';
-      compactMark.hidden = false;
-    } else {
+      setStyle(compactMark, 'left', d.compactMarkPct + '%');
+      if (compactMark.hidden) compactMark.hidden = false;
+    } else if (!compactMark.hidden) {
       compactMark.hidden = true;
     }
   }
-  if (ctxIconSvg) ctxIconSvg.style.color = d.ctxIconColor || '';
-  if (dotCached && dotCached.innerHTML !== d.cacheIconSvg) {
+  setStyle(ctxIconSvg, 'color', d.ctxIconColor || '');
+  if (dotCached && dotCached._agyLastSvg !== d.cacheIconSvg) {
+    dotCached._agyLastSvg = d.cacheIconSvg;
     dotCached.innerHTML = d.cacheIconSvg;
   }
   const valCacheHitEl = root.querySelector('[data-el="valCacheHitEl"]');
   if (valCacheHitEl) {
-    valCacheHitEl.style.color = d.cacheValColor;
-    valCacheHitEl.style.textDecoration = d.cacheValDeco;
-    valCacheHitEl.style.opacity = d.cacheValOp;
+    setStyle(valCacheHitEl, 'color', d.cacheValColor);
+    setStyle(valCacheHitEl, 'textDecoration', d.cacheValDeco);
+    setStyle(valCacheHitEl, 'opacity', d.cacheValOp);
   }
   const valCacheHitKEl = root.querySelector('[data-k="valCacheHitK"]');
   if (valCacheHitKEl) {
-    valCacheHitKEl.style.color = d.cacheValColor;
+    setStyle(valCacheHitKEl, 'color', d.cacheValColor);
   }
 
   motion('speed', pillSpeed, text => { speedValue.textContent = text.trim(); });
@@ -1447,7 +1507,8 @@ function pageMount(d) {
 
   // Update Quota Popover HTML
   const quotaPop = root.querySelector('[data-el="quotaPop"]');
-  if (quotaPop && quotaPop.innerHTML !== d.quotaHtml) {
+  if (quotaPop && quotaPop._agyLastHtml !== d.quotaHtml) {
+    quotaPop._agyLastHtml = d.quotaHtml;
     quotaPop.innerHTML = d.quotaHtml;
   }
   presentation.apply(root, d.prefs);
@@ -1472,15 +1533,16 @@ function pageMount(d) {
   }
 
   root._fitPanelHeights = () => {
-    // Only visible capsules participate in matched panel height.
+    // Only visible lenses participate in matched panel height.
+    const clearHeight = (el) => { if (el && el.style.height !== '') el.style.height = ''; };
     const errorPop = root.querySelector('.dk-error-pop');
     const pops = [root.querySelector('.dk-ctx-pop')];
     if (!quotaPop.closest('.dk-grp').hidden) pops.push(quotaPop);
-    else quotaPop.style.height = '';
+    else clearHeight(quotaPop);
     if (errorPop && !errorPop.closest('.dk-grp').hidden) pops.push(errorPop);
-    else if (errorPop) errorPop.style.height = '';
+    else if (errorPop) clearHeight(errorPop);
     if (root.dataset.panelLayout !== 'matched') {
-      for (const pop of pops) pop.style.height = '';
+      for (const pop of pops) clearHeight(pop);
       root._heightKey = '';
       return;
     }
@@ -1498,7 +1560,7 @@ function pageMount(d) {
     }
     if (heights.every(height => height > 0)) root._heightKey = key;
   };
-  root._adjustLayout();
+  root._adjustLayout(false);
 
   return 'ok:' + modelText;
 }
@@ -1792,12 +1854,12 @@ function installRuntime(owner, hash) {
       host = document.createElement('div');
       host.id = 'agy-overview-telemetry-host';
       host.className = 'p-1';
+      host.style.contain = 'inline-size';
+      host.style.width = '100%';
+      host.style.minWidth = '0';
+      host.style.maxWidth = '100%';
+      host.style.boxSizing = 'border-box';
     }
-    host.style.contain = 'inline-size';
-    host.style.width = '100%';
-    host.style.minWidth = '0';
-    host.style.maxWidth = '100%';
-    host.style.boxSizing = 'border-box';
     if (host.parentElement !== scrollBody || scrollBody.lastElementChild !== host) {
       scrollBody.appendChild(host);
     }
@@ -1883,7 +1945,7 @@ function installRuntime(owner, hash) {
       }
       lastPageHost = pageHost;
       if (pageHost.parentElement !== pane) pane.appendChild(pageHost);
-      pageHost.style.display = 'block';
+      if (pageHost.style.display !== 'block') pageHost.style.display = 'block';
       hmUi.renderFullHeatmap(pageHost.shadowRoot, heatmapData, {
         showClose: true,
         prefs: opticalPrefs,
@@ -1929,8 +1991,8 @@ function installRuntime(owner, hash) {
       if (pageHost.style.display !== 'none') {
         hmUi.cleanupHeatmapRoot?.(pageHost.shadowRoot);
         if (pageHost.shadowRoot) pageHost.shadowRoot._hmRenderKey = '';
+        pageHost.style.display = 'none';
       }
-      pageHost.style.display = 'none';
     } else if (lastPageHost?.shadowRoot) {
       hmUi.cleanupHeatmapRoot?.(lastPageHost.shadowRoot);
       lastPageHost = null;
@@ -2009,8 +2071,11 @@ function installRuntime(owner, hash) {
     if (heatmapOpen && location.pathname !== heatmapOpenedPath) {
       heatmapOpen = false;
     }
-    if (heatmapOpen) document.documentElement.dataset.agyHmOpen = '1';
-    else delete document.documentElement.dataset.agyHmOpen;
+    if (heatmapOpen) {
+      if (document.documentElement.dataset.agyHmOpen !== '1') document.documentElement.dataset.agyHmOpen = '1';
+    } else if ('agyHmOpen' in document.documentElement.dataset) {
+      delete document.documentElement.dataset.agyHmOpen;
+    }
 
     const { navParent, anchorRow } = resolveHeatmapNavPlacement(document, typeof getComputedStyle === 'function' ? getComputedStyle : null);
     if (navParent) {
@@ -2042,9 +2107,13 @@ function installRuntime(owner, hash) {
       }
       const nextCls = heatmapOpen ? HM_NAV_ACTIVE_CLS : HM_NAV_IDLE_CLS;
       if (navBtn.className !== nextCls) navBtn.className = nextCls;
-      navBtn.dataset.active = heatmapOpen ? 'true' : 'false';
-      if (heatmapOpen) navBtn.setAttribute('aria-current', 'page');
-      else navBtn.removeAttribute('aria-current');
+      const nextActive = heatmapOpen ? 'true' : 'false';
+      if (navBtn.dataset.active !== nextActive) navBtn.dataset.active = nextActive;
+      if (heatmapOpen) {
+        if (navBtn.getAttribute('aria-current') !== 'page') navBtn.setAttribute('aria-current', 'page');
+      } else if (navBtn.hasAttribute('aria-current')) {
+        navBtn.removeAttribute('aria-current');
+      }
       if (anchorRow && anchorRow.parentElement === navParent) {
         if (navBtn.parentElement !== navParent || anchorRow.nextElementSibling !== navBtn) {
           anchorRow.insertAdjacentElement('afterend', navBtn);

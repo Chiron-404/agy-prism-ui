@@ -243,6 +243,12 @@ export function createOverviewRenderer() {
   font-weight: 500;
   color: color-mix(in srgb, var(--foreground, #0d1321) 88%, transparent);
 }
+.ov-wrap[data-context-tone="warning"] #ov-used-pct,
+.ov-wrap[data-context-tone="warning"] .ov-badge { color: light-dark(#d97706, #d4940a); }
+.ov-wrap[data-context-tone="warning"] .ov-badge { opacity: 0.92; }
+.ov-wrap[data-context-tone="error"] #ov-used-pct,
+.ov-wrap[data-context-tone="error"] .ov-badge { color: light-dark(#dc2626, #e06c75); }
+.ov-wrap[data-context-tone="error"] .ov-badge { opacity: 0.96; }
 .used-fraction {
   margin-left: auto;
   white-space: nowrap;
@@ -664,11 +670,11 @@ export function createOverviewRenderer() {
       shadow = host.attachShadow({ mode: 'open' });
     }
     let wrap = shadow.getElementById('ov-telemetry-wrap');
-    if (!wrap || wrap.dataset.ovVer !== '9') {
+    if (!wrap || wrap.dataset.ovVer !== '10') {
       host._tipDispose?.();
       host._tipDispose = null;
       shadow.innerHTML = `<style>${CSS}\n${presentation.OPTICAL_TOOLTIP_CSS || ''}</style>`
-        + `<div class="ov-wrap" id="ov-telemetry-wrap" data-ov-ver="9">`
+        + `<div class="ov-wrap" id="ov-telemetry-wrap" data-ov-ver="10">`
         + `<button type="button" class="ov-head" id="ov-toggle-btn" aria-expanded="false">`
         + `<span class="ov-title" id="ov-title">Telemetry</span>`
         + `<span class="ov-badge" id="ov-badge"></span>`
@@ -726,10 +732,13 @@ export function createOverviewRenderer() {
     const presentation = options.presentation || globalThis.__agyPrismPresentation;
     if (!presentation) return false;
 
+    const setText = (el, val) => { if (el && el.textContent !== val) el.textContent = val; };
+    const setStyle = (el, prop, val) => { if (el && el.style[prop] !== val) el.style[prop] = val; };
     const expanded = Boolean(options.expanded);
+    const expStr = expanded ? 'true' : 'false';
     const prefs = options.prefs || data?.prefs || {};
     host._onToggle = options.onToggle;
-    host.dataset.expanded = expanded ? 'true' : 'false';
+    if (host.dataset.expanded !== expStr) host.dataset.expanded = expStr;
 
     const { shadow, wrap } = ensureStructure(host, presentation);
     const labels = presentation.apply(wrap, prefs);
@@ -743,9 +752,9 @@ export function createOverviewRenderer() {
     const titleEl = shadow.getElementById('ov-title');
     const badgeEl = shadow.getElementById('ov-badge');
 
-    btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    body.hidden = !expanded;
-    titleEl.textContent = 'Telemetry';
+    if (btn.getAttribute('aria-expanded') !== expStr) btn.setAttribute('aria-expanded', expStr);
+    if (body.hidden !== !expanded) body.hidden = !expanded;
+    if (titleEl.textContent !== 'Telemetry') titleEl.textContent = 'Telemetry';
 
     const maxCtx = d.maxContextTokens || 0;
     const ctx = d.contextTokens || 0;
@@ -756,7 +765,12 @@ export function createOverviewRenderer() {
     const speedText = prefs.showSpeed !== false && Number.isFinite(speedTps) && speedTps > 0
       ? `${speedTps.toFixed(1)} tok/s`
       : '';
-    badgeEl.textContent = [pctDisplay, speedText].filter(Boolean).join(' · ');
+    setText(badgeEl, [pctDisplay, speedText].filter(Boolean).join(' · '));
+
+    const contextAlert = presentation.alertView(d, prefs, labels);
+    if (wrap.dataset.contextTone !== contextAlert.contextTone) {
+      wrap.dataset.contextTone = contextAlert.contextTone;
+    }
 
     if (!expanded) return true;
 
@@ -776,19 +790,19 @@ export function createOverviewRenderer() {
     const scale = compSum > 0 ? usedPctExact / compSum : 0;
     const pctStr = (val) => (hasMax ? Math.round((val / maxCtx) * 100) + '%' : (ctx === 0 ? '0%' : '--%'));
 
-    shadow.getElementById('ov-used-pct').textContent = pctDisplay;
-    shadow.getElementById('ov-used-fraction').textContent = fmtK(ctx) + ' / ' + (hasMax ? fmtK(maxCtx) : '--');
-    shadow.getElementById('ov-seg-turn0').style.width = (turn0 * scale).toFixed(2) + '%';
-    shadow.getElementById('ov-seg-read').style.width = (read * scale).toFixed(2) + '%';
-    shadow.getElementById('ov-seg-think').style.width = (think * scale).toFixed(2) + '%';
-    shadow.getElementById('ov-seg-out').style.width = (out * scale).toFixed(2) + '%';
+    setText(shadow.getElementById('ov-used-pct'), pctDisplay);
+    setText(shadow.getElementById('ov-used-fraction'), fmtK(ctx) + ' / ' + (hasMax ? fmtK(maxCtx) : '--'));
+    setStyle(shadow.getElementById('ov-seg-turn0'), 'width', (turn0 * scale).toFixed(2) + '%');
+    setStyle(shadow.getElementById('ov-seg-read'), 'width', (read * scale).toFixed(2) + '%');
+    setStyle(shadow.getElementById('ov-seg-think'), 'width', (think * scale).toFixed(2) + '%');
+    setStyle(shadow.getElementById('ov-seg-out'), 'width', (out * scale).toFixed(2) + '%');
     const compactMarkEl = shadow.getElementById('ov-compact-mark');
     if (compactMarkEl) {
       const compactAt = Number(d.compactionThresholdTokens) || 0;
       if (hasMax && compactAt > 0 && compactAt < maxCtx) {
-        compactMarkEl.style.left = ((compactAt / maxCtx) * 100).toFixed(2) + '%';
-        compactMarkEl.hidden = false;
-      } else {
+        setStyle(compactMarkEl, 'left', ((compactAt / maxCtx) * 100).toFixed(2) + '%');
+        if (compactMarkEl.hidden) compactMarkEl.hidden = false;
+      } else if (!compactMarkEl.hidden) {
         compactMarkEl.hidden = true;
       }
     }
@@ -796,25 +810,32 @@ export function createOverviewRenderer() {
     const cache = presentation.cacheView(d, prefs);
     const valCacheHitEl = shadow.getElementById('ov-val-cache-hit');
     const valCacheHitKEl = shadow.getElementById('ov-val-cache-hit-k');
-    shadow.getElementById('ov-dot-cached').innerHTML = cache.iconSvg;
-    valCacheHitEl.style.color = cache.valColor;
-    valCacheHitEl.style.textDecoration = cache.valDeco;
-    valCacheHitEl.style.opacity = cache.valOp;
-    valCacheHitEl.textContent = cache.text;
-    if (valCacheHitKEl) {
-      valCacheHitKEl.style.color = cache.valColor || 'var(--muted-foreground, #8e8e93)';
-      valCacheHitKEl.textContent = cache.countdown;
+    const dotCachedEl = shadow.getElementById('ov-dot-cached');
+    if (dotCachedEl && dotCachedEl._agyLastSvg !== cache.iconSvg) {
+      dotCachedEl._agyLastSvg = cache.iconSvg;
+      dotCachedEl.innerHTML = cache.iconSvg;
     }
-    shadow.getElementById('ov-row-cached').title = presentation.cacheTooltip(d, labels, Date.now(), prefs);
+    setStyle(valCacheHitEl, 'color', cache.valColor);
+    setStyle(valCacheHitEl, 'textDecoration', cache.valDeco);
+    setStyle(valCacheHitEl, 'opacity', cache.valOp);
+    setText(valCacheHitEl, cache.text);
+    if (valCacheHitKEl) {
+      setStyle(valCacheHitKEl, 'color', cache.valColor || 'var(--muted-foreground, #8e8e93)');
+      setText(valCacheHitKEl, cache.countdown);
+    }
+    const rowCached = shadow.getElementById('ov-row-cached');
+    const cacheTipText = presentation.cacheTooltip(d, labels, Date.now(), prefs);
+    if (presentation.setTooltip) presentation.setTooltip(rowCached, cacheTipText);
+    else if (rowCached && rowCached.title !== cacheTipText) rowCached.title = cacheTipText;
 
-    shadow.getElementById('ov-val-turn0-k').textContent = fmtColK(turn0);
-    shadow.getElementById('ov-val-read-k').textContent = fmtColK(read);
-    shadow.getElementById('ov-val-think-k').textContent = fmtColK(think);
-    shadow.getElementById('ov-val-out-k').textContent = fmtColK(out);
-    shadow.getElementById('ov-val-turn0-pct').textContent = pctStr(turn0);
-    shadow.getElementById('ov-val-read-pct').textContent = pctStr(read);
-    shadow.getElementById('ov-val-think-pct').textContent = pctStr(think);
-    shadow.getElementById('ov-val-out-pct').textContent = pctStr(out);
+    setText(shadow.getElementById('ov-val-turn0-k'), fmtColK(turn0));
+    setText(shadow.getElementById('ov-val-read-k'), fmtColK(read));
+    setText(shadow.getElementById('ov-val-think-k'), fmtColK(think));
+    setText(shadow.getElementById('ov-val-out-k'), fmtColK(out));
+    setText(shadow.getElementById('ov-val-turn0-pct'), pctStr(turn0));
+    setText(shadow.getElementById('ov-val-read-pct'), pctStr(read));
+    setText(shadow.getElementById('ov-val-think-pct'), pctStr(think));
+    setText(shadow.getElementById('ov-val-out-pct'), pctStr(out));
 
     presentation.renderSidebarHistory(shadow.getElementById('ov-history-root'), d.history, maxCtx, labels, Date.now(), options.convPath || '');
     const extStyleEl = shadow.getElementById('ov-ext-styles');
@@ -862,9 +883,9 @@ export function createOverviewRenderer() {
   }
 
   return {
-    version: 10,
+    version: 11,
     renderOverviewTelemetry,
   };
 }
 
-export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== 10) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})();`;
+export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== 11) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})();`;

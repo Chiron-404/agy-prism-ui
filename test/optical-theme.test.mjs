@@ -8,7 +8,7 @@ import { createSettingsStore, DEFAULT_SETTINGS } from '../agy-prism-ui/sidecars/
 
 test('optical theme defaults and clean-room CSS cover all 4 palettes and visual layers safely', () => {
   const engine = createOpticalThemeEngine();
-  assert.equal(engine.version, 18);
+  assert.equal(engine.version, 21);
   assert.equal(typeof engine.refreshPointer, 'function');
   assert.deepEqual(engine.DEFAULT_OPTICAL, {
     opticalLightTheme: 'crystal',
@@ -185,6 +185,123 @@ test('optical refreshPointer ignores disabled state, updates composer CSS vars w
     assert.equal(composer.style.getPropertyValue('--agy-px'), '');
     assert.equal(composer.style.getPropertyValue('--agy-py'), '');
     assert.equal(docListeners.size, 0);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('repeated optical engine.apply calls with unchanged prefs perform zero redundant dataset writes', () => {
+  const prevDoc = globalThis.document;
+  let attrWrites = 0;
+  const datasetBacking = {};
+  const datasetProxy = new Proxy(datasetBacking, {
+    set(target, prop, value) {
+      attrWrites++;
+      target[prop] = String(value);
+      return true;
+    },
+    deleteProperty(target, prop) {
+      delete target[prop];
+      return true;
+    },
+  });
+  const htmlEl = { dataset: datasetProxy };
+  const styleEl = { id: 'agy-optical-style', textContent: '', remove() {} };
+  const fakeDoc = {
+    hidden: false,
+    documentElement: htmlEl,
+    head: { appendChild() {} },
+    body: null,
+    getElementById(id) { return id === 'agy-optical-style' ? styleEl : null; },
+    createElement() { return styleEl; },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  globalThis.document = fakeDoc;
+  try {
+    const engine = createOpticalThemeEngine();
+    const prefs = {
+      opticalLightTheme: 'crystal',
+      opticalDarkTheme: 'obsidian',
+      opticalPrismRim: false,
+      opticalGlass: true,
+      opticalMotion: false,
+      opticalCodeTools: false,
+    };
+    engine.apply(prefs);
+    assert.ok(attrWrites > 0);
+    attrWrites = 0;
+    for (let i = 0; i < 5; i++) engine.apply(prefs);
+    assert.equal(attrWrites, 0, 'repeated idle apply() must not rewrite html.dataset attributes');
+    engine.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('code block header hidden on first apply becomes sticky once visible', () => {
+  const prevDoc = globalThis.document;
+  const node = () => ({
+    attrs: {},
+    dataset: {},
+    style: {},
+    children: [],
+    classList: { contains: () => false },
+    hasAttribute(k) { return k in this.attrs; },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    removeAttribute(k) { delete this.attrs[k]; },
+    appendChild(el) { this.children.push(el); },
+    insertAdjacentElement() {},
+    addEventListener() {},
+    remove() {},
+  });
+  let height = 0;
+  const header = Object.assign(node(), { getBoundingClientRect: () => ({ height }) });
+  const pre = Object.assign(node(), { textContent: 'line\n'.repeat(42), closest: () => null, previousElementSibling: header });
+  const styleEl = node();
+  const htmlEl = node();
+  globalThis.document = {
+    hidden: false,
+    documentElement: htmlEl,
+    head: node(),
+    body: null,
+    getElementById: (id) => (id === 'agy-optical-style' ? styleEl : null),
+    createElement: () => node(),
+    querySelector: () => null,
+    querySelectorAll: (sel) => (sel === 'pre' ? [pre] : []),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  try {
+    const engine = createOpticalThemeEngine();
+    const prefs = { opticalCodeTools: true, opticalPrismRim: false, opticalMotion: false };
+    engine.apply(prefs);
+    assert.equal(pre.hasAttribute('data-agy-opt-code-bound'), true);
+    assert.equal(header.hasAttribute('data-agy-opt-sticky-head'), false);
+    height = 28;
+    engine.apply(prefs);
+    assert.equal(header.hasAttribute('data-agy-opt-sticky-head'), true);
+
+    // Resizing an already-checked header from >64px down to 28px also promotes it
+    const tallHeader = Object.assign(node(), { getBoundingClientRect: () => ({ height: tallHeight }) });
+    let tallHeight = 72;
+    const pre2 = Object.assign(node(), { textContent: 'line\n'.repeat(42), closest: () => null, previousElementSibling: tallHeader });
+    const origAll = globalThis.document.querySelectorAll;
+    globalThis.document.querySelectorAll = (sel) => (sel === 'pre' ? [pre, pre2] : []);
+    try {
+      engine.apply(prefs);
+      assert.equal(tallHeader.hasAttribute('data-agy-opt-sticky-head'), false);
+      tallHeight = 28;
+      engine.apply(prefs);
+      assert.equal(tallHeader.hasAttribute('data-agy-opt-sticky-head'), true);
+    } finally {
+      globalThis.document.querySelectorAll = origAll;
+    }
+    engine.dispose();
   } finally {
     globalThis.document = prevDoc;
   }

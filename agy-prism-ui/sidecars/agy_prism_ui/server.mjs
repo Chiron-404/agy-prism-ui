@@ -11,7 +11,7 @@ import { classifyRequestError } from './errors.mjs';
 import { createSqliteSnapshotCache } from './sqlite_cache.mjs';
 import { startSelfReloadWatcher } from './reload.mjs';
 import { summarizeTurnMetrics } from './turn_metrics.mjs';
-import { summarizeConversationHistory } from './history.mjs';
+import { summarizeConversationHistory, requestBoundaryStep } from './history.mjs';
 import { summarizeStepModelState } from './model_routing.mjs';
 import { installAsyncHostRoutes, installEpipeGuard } from './host_bridge.mjs';
 import { createHeatmapAggregator } from './heatmap.mjs';
@@ -406,9 +406,16 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
   let metricsUserStepIndex = null;
   let executors = [];
   let latestThinkingDurationSec = null;
+  let latestCompletedCpPayload = null;
   try {
     rawRows = db.prepare('SELECT idx, data FROM gen_metadata ORDER BY idx ASC').all();
-    cpRows = db.prepare('SELECT idx FROM steps WHERE step_type = 23 ORDER BY idx DESC').all();
+    cpRows = db.prepare('SELECT idx, status FROM steps WHERE step_type = 23 ORDER BY idx DESC').all();
+    const latestCompletedCpRow = cpRows.find((cp) => cp.status === 3);
+    if (latestCompletedCpRow) {
+      try {
+        latestCompletedCpPayload = db.prepare('SELECT step_payload FROM steps WHERE idx = ?').get(latestCompletedCpRow.idx)?.step_payload ?? null;
+      } catch {}
+    }
     // A queued user input is not a new running turn until AGY consumes it.
     userStepIndex = db.prepare('SELECT idx FROM steps WHERE step_type = 14 AND status != 11 ORDER BY idx DESC LIMIT 1').get()?.idx ?? null;
     metricsUserStepIndex = db.prepare('SELECT idx FROM steps WHERE step_type = 14 ORDER BY idx DESC LIMIT 1').get()?.idx ?? null;
@@ -487,6 +494,7 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
   let latestUsedClaude = false;
   let latestGeneration = null;
   let latestRequestError = classifyRequestError();
+  let latestErrorReqStep = -1;
   const parsedRequests = [];
 
   for (const row of rawRows) {
@@ -495,6 +503,7 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
     parsedRequests.push(parsed);
     latestGeneration = parsed.generation;
     latestRequestError = parsed.requestError;
+    latestErrorReqStep = requestBoundaryStep(parsed);
     if (parsed.compactionThresholdTokens > 0) {
       compactionThresholdTokens = parsed.compactionThresholdTokens;
     }
@@ -516,7 +525,8 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
   let epochStart = 0;
   if (turns.length > 0) {
     for (const cp of cpRows) {
-      const postIdx = turns.findIndex((t) => t.lastStepIndex >= cp.idx);
+      if (cp.status !== undefined && cp.status !== 3) continue;
+      const postIdx = turns.findIndex((t) => requestBoundaryStep(t) >= cp.idx);
       if (postIdx >= 0) {
         epochStart = postIdx;
         break;
@@ -555,8 +565,54 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
   const genScale = genSum > availGen && genSum > 0 ? availGen / genSum : 1;
   const totalOutputTokens = Math.round(rawOut * genScale);
   const totalThinkingTokens = Math.round(rawThink * genScale);
-  const history = summarizeConversationHistory(parsedRequests, allSteps, executors, cpRows);
+  const cpSummaries = cpRows.map((cp) => ({ idx: cp.idx, status: cp.status }));
+  const history = summarizeConversationHistory(parsedRequests, allSteps, executors, cpSummaries);
   const stepModel = summarizeStepModelState(parsedRequests, allSteps, latestThinkingDurationSec);
+
+  let activeCachedIn = latest.cachedIn;
+  let activeUncachedIn = latest.uncachedIn;
+  let activeContextTokens = latest.contextTokens;
+  let activeTurn0Tokens = turn0Tokens;
+  let activeOutputTokens = totalOutputTokens;
+  let activeThinkingTokens = totalThinkingTokens;
+  let activeLastStepEpochMs = lastStepEpochMs;
+  let activeRequestError = latestRequestError;
+
+  const latestGenStep = turns.length > 0 ? requestBoundaryStep(latest) : -1;
+  const latestCompletedCp = cpRows.find((cp) => cp.status === 3);
+  if (turns.length > 0 && latestGenStep >= 0 && latestCompletedCp && latestCompletedCp.idx > latestGenStep) {
+    const cpStep = allSteps.find((s) => s.idx === latestCompletedCp.idx);
+    let summaryTokens = cpStep?.replyTokens > 0 ? cpStep.replyTokens : 0;
+    if (summaryTokens <= 0 && latestCompletedCpPayload) {
+      const pl = parsePbMap(Buffer.from(latestCompletedCpPayload));
+      const p30 = pl.has(30) && Buffer.isBuffer(pl.get(30)[0]) ? parsePbMap(pl.get(30)[0]) : null;
+      const summaryBytes = p30?.has(5) && Buffer.isBuffer(p30.get(5)[0]) ? p30.get(5)[0].length : 0;
+      if (summaryBytes > 0) summaryTokens = Math.round(summaryBytes / 4);
+    }
+    if (summaryTokens > 0) {
+      const minTurnCtx = turns.reduce(
+        (m, t) => (t.contextTokens > 0 && (m === 0 || t.contextTokens < m) ? t.contextTokens : m),
+        0,
+      );
+      const basePrompt = Math.min(minTurnCtx, 32_000);
+      const postCompactCtx = Math.min(latest.contextTokens, Math.max(0, basePrompt + summaryTokens));
+      activeContextTokens = postCompactCtx;
+      activeCachedIn = 0;
+      activeUncachedIn = postCompactCtx;
+      activeTurn0Tokens = postCompactCtx;
+      activeOutputTokens = 0;
+      activeThinkingTokens = 0;
+      activeLastStepEpochMs =
+        cpStep?.recordedCompletedAtMs || cpStep?.completedAtMs || cpStep?.createdAtMs || lastStepEpochMs;
+      if (
+        activeRequestError?.kind === 'context_overflow' &&
+        latestErrorReqStep >= 0 &&
+        latestErrorReqStep < latestCompletedCp.idx
+      ) {
+        activeRequestError = classifyRequestError('');
+      }
+    }
+  }
 
   return {
     turnSpeed: summarizeTurnSpeed(parsedRequests, turnSteps, userStepIndex),
@@ -565,17 +621,17 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
     stepModel,
     latestModelId: latest.modelId || '',
     latestModelName: latest.modelName || '',
-    requestError: latestRequestError,
+    requestError: activeRequestError,
     generation: summarizeGeneration(latestGeneration),
-    cachedIn: latest.cachedIn,
-    uncachedIn: latest.uncachedIn,
-    contextTokens: latest.contextTokens,
+    cachedIn: activeCachedIn,
+    uncachedIn: activeUncachedIn,
+    contextTokens: activeContextTokens,
     maxContextTokens,
     compactionThresholdTokens,
-    lastStepEpochMs,
-    turn0Tokens,
-    totalOutputTokens,
-    totalThinkingTokens,
+    lastStepEpochMs: activeLastStepEpochMs,
+    turn0Tokens: activeTurn0Tokens,
+    totalOutputTokens: activeOutputTokens,
+    totalThinkingTokens: activeThinkingTokens,
   };
 }
 
@@ -692,6 +748,7 @@ const UI_HTML = `<!DOCTYPE html>
       -webkit-font-smoothing: antialiased;
     }
     body[data-opt-surface="crystal"] {
+      color-scheme: light;
       --background: #F5F8FC;
       --card: #FFFFFF;
       --border: rgba(25, 45, 85, 0.085);
@@ -701,6 +758,7 @@ const UI_HTML = `<!DOCTYPE html>
       --opt-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 2px rgba(15, 23, 42, 0.045), 0 10px 26px -10px rgba(15, 35, 75, 0.10);
     }
     body[data-opt-surface="alabaster"] {
+      color-scheme: light;
       --background: #F7F4EE;
       --card: #FDFBF7;
       --border: rgba(54, 42, 26, 0.09);
@@ -710,6 +768,7 @@ const UI_HTML = `<!DOCTYPE html>
       --opt-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 1px 2px rgba(42, 32, 20, 0.05), 0 10px 26px -10px rgba(68, 52, 32, 0.11);
     }
     body[data-opt-surface="obsidian"] {
+      color-scheme: dark;
       --background: #0E1016;
       --card: #141721;
       --border: rgba(200, 220, 255, 0.095);
@@ -719,6 +778,7 @@ const UI_HTML = `<!DOCTYPE html>
       --opt-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.42), 0 14px 32px -12px rgba(0, 0, 0, 0.56);
     }
     body[data-opt-surface="warm"] {
+      color-scheme: dark;
       --background: #161513;
       --card: #1D1B18;
       --border: rgba(235, 215, 190, 0.095);
@@ -815,6 +875,8 @@ const UI_HTML = `<!DOCTYPE html>
       color: var(--foreground, #ebebeb);
       color: color-mix(in srgb, var(--foreground, #ebebeb) 88%, transparent);
     }
+    body[data-context-tone="warning"] #used-pct { color: light-dark(#d97706, #d4940a) !important; }
+    body[data-context-tone="error"] #used-pct { color: light-dark(#dc2626, #e06c75) !important; }
     .used-fraction {
       margin-left: auto;
       white-space: nowrap;
@@ -1108,7 +1170,7 @@ const UI_HTML = `<!DOCTYPE html>
     .pv-cw-val { color: var(--muted-foreground, #8e8e93); font-weight: 400; transition: color .18s ease; }
     [data-setting-card="showContextWarnings"][data-checked="true"] .pv-cw-2 .pv-cw-val { color: #d4940a; font-weight: 600; }
     [data-setting-card="showContextWarnings"][data-checked="true"] .pv-cw-3 .pv-cw-val { color: #e06c75; font-weight: 600; }
-    /* Request failure capsule: unchecked hides 3rd error pill, checked shows it */
+    /* Request failure lens: unchecked hides 3rd error pill, checked shows it */
     .pv-err-strip { display: flex; align-items: center; gap: 6px; }
     .pv-err-strip .pv-pill { flex: 0 0 auto; }
     .pv-pill-err { color: #e06c75; background: rgba(224,108,117,.14); font-weight: 600; max-width: 120px; opacity: 1; overflow: hidden; transition: max-width .22s ease, opacity .18s ease, padding .22s ease; }
@@ -1355,7 +1417,7 @@ const UI_HTML = `<!DOCTYPE html>
     </div>
   </div>
   <aside class="cdp-notice" id="cdp-notice" role="status" hidden>
-    <div class="cdp-notice-title" data-cdp-i18n="cdpTitle">底栏胶囊未启用</div>
+    <div class="cdp-notice-title" data-cdp-i18n="cdpTitle">底栏透镜未启用</div>
     <p data-cdp-i18n="cdpBody"></p>
     <details>
       <summary data-cdp-i18n="cdpHow">设置方法</summary>
@@ -1945,7 +2007,7 @@ const UI_HTML = `<!DOCTYPE html>
         const res = await fetch('/api/context' + qStr, { method: 'GET', headers });
         const d = await res.json();
         if (d.error) return;
-        if (d.uiVersion && d.uiVersion !== 114) {
+        if (d.uiVersion && d.uiVersion !== 115) {
           window.location.reload();
           return;
         }
@@ -2007,7 +2069,10 @@ const UI_HTML = `<!DOCTYPE html>
         const cache = presentation.cacheView(d, prefs);
         const valCacheHitEl = document.getElementById('val-cache-hit');
         const valCacheHitKEl = document.getElementById('val-cache-hit-k');
-        dotCachedEl.innerHTML = cache.iconSvg;
+        if (dotCachedEl._agyLastSvg !== cache.iconSvg) {
+          dotCachedEl._agyLastSvg = cache.iconSvg;
+          dotCachedEl.innerHTML = cache.iconSvg;
+        }
         valCacheHitEl.style.color = cache.valColor;
         valCacheHitEl.style.textDecoration = cache.valDeco;
         valCacheHitEl.style.opacity = cache.valOp;

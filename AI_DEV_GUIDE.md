@@ -61,6 +61,10 @@ agy-prism-ui/
    - `runUserExtensions(payload)` / `getReport()` / `unregister(id)` / `list()` / `dispose()`.
    - Persistent user extensions: drop `*.js` / `*.mjs` scripts in `~/.gemini/config/agy-prism-ui/extensions/` (up to 20 files, 64 KB each); Sidecar executes enabled scripts with `ext`/`api` scoped lifecycle tracking via CDP.
    - Dev Sidecar endpoints (`POST` requires `X-Sidecar-Token` header or `token` query): `GET/POST /api/dev/config` (`overviewWidthPx` `0` or `320..520`, `uiFontScale` `0.85..1.25`, `customCssEnabled`, `insightsDefaultExpanded`, `enableUserExtensions`, `disabledExtensions`), `GET/POST /api/dev/custom-css`, `GET /api/dev/prompt` (`?includeSchema=1`), `GET /api/dev/diagnostics`, `POST /api/dev/reinject`, `POST /api/dev/clear-cache`, `POST /api/dev/restart`, `GET /api/dev/extensions`, `POST /api/dev/extensions/toggle`, `POST /api/dev/extensions/sample`, `POST /api/dev/extensions/reload`.
+6. **Terminology & Branding (Strict)**:
+   - Never refer to Agy Prism UI's own UI components as "胶囊", "膠囊", "capsule", "カプセル", or "Deck 胶囊" in user-facing UI, docs (`README*.md`, `CHANGELOG.md`), manifests (`plugin.json`, `sidecar.json`), install/helper scripts, GitHub Release notes, or Notion trackers.
+   - Always use **`Prism Lens`** / **`底栏透镜`** (`zh-CN`: `底栏透镜` / `Prism Lens`; `zh-TW`: `底欄透鏡` / `Prism Lens`; `en`: `Prism Lens` / `Lens`; `ja`: `Prism Lens` / `レンズ`).
+   - Retain `Lumidarin/agy-capsule` strictly for upstream provenance/license notices (`NOTICE`, `THIRD_PARTY_NOTICES.md`, README Credits) and keep legacy migration/cleanup keys (`agy-capsule`, `__agyCapsule*`, `agyCapsule.hmCacheV1`, `AGY_CAPSULE_PLUGINS_DIR`) untouched in code.
 
 ---
 
@@ -90,4 +94,5 @@ Key rules before editing:
 2. On stable, never widen `[data-testid="overview-panel"]` beyond native `320px`; on `dev`, respect `dev_config.json` overrides via `/api/dev/config` & `/api/dev/custom-css` and extend UI via `globalThis.__agyPrismExt` (`registerLens`, `registerOverviewSection`, `registerHeatmapTheme`, `registerStyle`, `onSnapshot`, `onHeatmap`). Never add external npm dependencies, and keep `.db` reads strictly read-only.
 3. Keep `settings.mjs`, `ui.mjs` dictionaries (`en`, `zh-CN`, `zh-TW`), and `server.mjs` controls in sync.
 4. After editing, run `node --test "test/*.test.mjs"` (require 0 failures) and sync locally with `scripts/manage-plugin.ps1 -Action install` (or `./install.sh` on macOS/Linux) to hot-reload.
+5. Never call our UI components "capsule" / "胶囊" / "膠囊" / "カプセル" in docs, changelogs, release notes, scripts, or UI strings — always use **Prism Lens** / **底栏透镜** (keep `agy-capsule` strictly in upstream attribution/license notices and legacy compatibility keys).
 ```

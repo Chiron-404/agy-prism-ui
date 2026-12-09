@@ -58,7 +58,7 @@
 
 顯示上下文佔用百分比、快取命中率與快取狀態（上限依目前工作階段與模型即時讀取）。
 
-- **快取過期提醒**：透鏡圖示距上一輪滿 3 分鐘變黃，滿 4 分鐘變紅提示 `Cache` 過期，面板中的 Cache 列同步變化。
+- **動態快取過期提醒**：基於純本機唯讀 SQLite 歷史按具體子模型統計近 30 天未壓縮請求間隔的快取存活率（樣本不足時自動回退全量歷史，並結合模型家族先驗平滑與加權單調遞減回歸 PAVA）；預計存活率低於 70%（或到達模型估算警告線）時透鏡圖示變黃，低於 35%（或到達冷卻線）時變紅並同步更新面板 Cache 列，懸浮詳情同時顯示預計存活率與本機樣本數（無本機估算時回退至 3 分鐘變黃 / 4 分鐘變紅）。
 - **上下文過載提醒**：上下文接近自動壓縮線（未識別壓縮線時依模型上限）80% 時透鏡數字變黃，95% 時變紅。
 - **生成速度與速度動效**：顯示最近一次已完成請求的速度（`tok/s`）；模型生成時呼吸圓點依速度變色（低於 10 tok/s 紅色，10 至低於 25 黃色，25 及以上綠色），結束後保留顏色 15 秒再變灰。
 - **上下文明細、最近請求與本輪統計**：將上下文拆分為首輪、讀取、思考、寫入四部分顯示數值與佔比，並顯示最近一次請求耗時（如 `4.5s–8.6s`）及本輪累計指標。
@@ -127,7 +127,7 @@
 - **生成速度** = 總輸出 ÷（TTFT + 串流耗時），包含等待首 token 的時間。
 - **最近請求**只看最近一次模型請求，不是整輪；缺失的資料顯示 `—`。
 - **本輪統計**自你最近一則訊息開始累計，耗時包含排隊、等待與工具執行。
-- **快取過期提醒僅供參考**：快取狀態（3 分鐘變黃 / 4 分鐘過期）係依距上一輪對話的時間間隔本機估算，實際命中情況以伺服器為準。
+- **快取過期提醒僅供參考**：快取狀態由各子模型近 30 天本機唯讀歷史（結合家族先驗與 PAVA 單調回歸；無本機估算時回退 3 分鐘 / 4 分鐘）統計估算，實際命中情況以伺服器為準。
 
 <details>
 <summary>詳細說明</summary>
@@ -161,7 +161,7 @@ node --test "test/*.test.mjs"
 
 - **核心原始碼路徑**：主要邏輯皆位於 `agy-prism-ui/sidecars/agy_prism_ui/`（純 Node.js 24+ ESM、零第三方依賴）。修改程式碼後，先在倉庫根目錄執行 `node --test "test/*.test.mjs"` 確認測試全數通過，再執行 `.\install.bat`（macOS / Linux 執行 `./install.sh`）同步至本機外掛目錄，Sidecar 會在約 `2–3` 秒內自動觸發熱重載。
 - **關鍵注入約束**：`ui.mjs`、`optical_theme.mjs`、`overview_ui.mjs`、`heatmap_ui.mjs` 中的工廠函式會透過 `.toString()` 序列化並注入桌面端渲染層，內部禁止引用模組頂層變數或外部 import；改動渲染工廠時請同步遞增其 `version` 回傳值與對應的 `get*Script()` 版本守衛。完整開發紅線與可直接複製給 AI Coding Agent 的開發提示詞見 [AI_DEV_GUIDE.md](./AI_DEV_GUIDE.md)。
-- **輕量化擴充方式**：若您希望在不直接修改核心檔案的前提下擴充卡片、底欄膠囊或樣式，可在 Insights 頂欄「更新」浮窗中切換至 **`dev` 通道（`v2.x.x-dev`）**，透過預留的執行期擴充匯流排 `globalThis.__agyPrismExt` 與設定頁中的自訂 CSS／覆寫開關進行擴充。
+- **輕量化擴充方式**：若您希望在不直接修改核心檔案的前提下擴充卡片、底欄透鏡或樣式，可在 Insights 頂欄「更新」浮窗中切換至 **`dev` 通道（`v2.x.x-dev`）**，透過預留的執行期擴充匯流排 `globalThis.__agyPrismExt` 與設定頁中的自訂 CSS／覆寫開關進行擴充。
 
 ### 二次修改與二次分發授權（GNU GPL-3.0）
 
@@ -179,7 +179,7 @@ node --test "test/*.test.mjs"
 ## 聲明與致謝
 
 1. **非原創與衍生聲明（IMMO-CHIRON）**：本專案由 **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)) 借助 AI 輔助對上游開源專案進行二次開發與改版，並非獨立原創作品，亦非任何原專案的官方版本。
-2. **核心程式碼底座 — [@Lumidarin](https://github.com/Lumidarin) ([agy-capsule](https://github.com/Lumidarin/agy-capsule), MIT License)**：本專案的 Sidecar 伺服器架構、SQLite/protobuf 對話遙測讀取、CDP 底欄膠囊注入、配額／快取監測與安裝維護腳本皆直接基於 `agy-capsule` 修改擴展；依 MIT 條款，原版權聲明（`Copyright (c) 2026 Lumidarin`）與授權全文完整保留於 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。同時保留原專案對以下貢獻者的致謝：
+2. **核心程式碼底座 — [@Lumidarin](https://github.com/Lumidarin) ([agy-capsule](https://github.com/Lumidarin/agy-capsule), MIT License)**：本專案的 Sidecar 伺服器架構、SQLite/protobuf 對話遙測讀取、CDP 底欄注入、配額／快取監測與安裝維護腳本皆直接基於 `agy-capsule` 修改擴展；依 MIT 條款，原版權聲明（`Copyright (c) 2026 Lumidarin`）與授權全文完整保留於 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。同時保留原專案對以下貢獻者的致謝：
    - **參考 @z21100644 ([PR #1](https://github.com/Lumidarin/agy-capsule/pull/1))**：多語言、部分面板視覺、點擊固定、生成指標與速度動效、快取／配額提示與工程最佳化思路。
    - **參考 @Krwaby123 ([PR #2](https://github.com/Lumidarin/agy-capsule/pull/2))**：網頁翻譯外掛下配額面板對齊與不翻譯屬性改進建議。
 3. **光學視覺靈感 — [@RMvdesi](https://github.com/RMvdesi) ([obsidian-prism](https://github.com/RMvdesi/obsidian-prism), GPL-3.0-only)**：Optical UI 的深淺配色、煙燻玻璃切面、Gemini 稜鏡微光動效與程式碼區塊工具列參考自 Obsidian Prism 視覺設計，於 [optical_theme.mjs](./agy-prism-ui/sidecars/agy_prism_ui/optical_theme.mjs) 中淨室獨立實作。
