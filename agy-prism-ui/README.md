@@ -17,7 +17,7 @@
 - **Overview Telemetry (`Overview → Telemetry`)**: Clicking the composer Context & Speed Lens toggles Antigravity's right-hand Overview panel and expands the compact `Telemetry` drawer (kept cleanly at native `320px` panel width), showing Step Model routing, context/cache breakdown, context & TPS trend charts, and click-to-expand **Turn History** and **Request History** drawers (`overview_ui.mjs`).
 - **Prism Lens (Composer Footer & Popovers)**:
   - **Step Model Lens**: Displays live active model, thinking effort tier (`Low` / `Medium` / `High` / `XHigh` / `auto`), step thinking tokens, and Orchestrator `Plan` / `Execute` / `Direct` routing breakdown.
-  - **Context & Speed Lens**: Live context usage %, generation speed (`tok/s`), breathing speed dot, cache expiry indicator (`3m` / `4m+`), compaction-line overload warning (`80%` / `95%+`), and click-to-open Overview Telemetry shortcut.
+  - **Context & Speed Lens**: Live context usage %, generation speed (`tok/s`), breathing speed dot, dynamic per-model cache expiry indicator (local read-only Beta + PAVA estimation, `3m` / `4m+` fallback), compaction-line overload warning (`80%` / `95%+`), and click-to-open Overview Telemetry shortcut.
   - **Quota Lens**: Matched model pool quotas (`5 Hours` and `Weekly`) with reset countdowns (automatically hidden on Cloud pay-as-you-go accounts).
   - **Request Failure Lens**: Appears when a request fails, classifying `Quota exhausted`, `Rate limited` (`429`), `Disconnected`, `Authentication error`, `Service busy`, or `Unknown reason` with raw diagnostics.
   - **4-level narrow-width fallback**: Degrades progressively on narrow composers while prioritizing speed visibility and zero overlap.
@@ -32,7 +32,7 @@
 - **Compaction-aware breakdown**: Computes active context usage from the latest billed turn (`uncached_input + cached_input`) and resets 4-category accumulation (`Turn0`, `Read`, `Think`, `Write`) at the latest compaction checkpoint (`step_type = 23` or token-drop fallback).
 - **Generation speed**: `total output ÷ (TTFT + streaming time)` for the latest completed model request (`output = reply + thinking`; excludes tool execution; missing or zero timings yield `—`).
 - **Turn metrics**: Aggregates elapsed wall-clock time (including queueing, waits, and tool execution), request count (recorded retries included; pure preflight/injected responses excluded), `Write`, and `Think` tokens starting from the latest sent user message.
-- **Cache expiry estimate**: The 3m warning / 4m cold status is estimated locally from elapsed time since the last recorded step; actual cache hits depend on the server.
+- **Cache expiry estimate**: Estimated locally per `modelId` from read-only 30-day SQLite history using model-family Beta prior smoothing and weighted PAVA monotone decay (<70% warning, <35% cold; falls back to 3m / 4m when unavailable); actual cache hits depend on the server.
 
 ## Install / Update / Uninstall
 

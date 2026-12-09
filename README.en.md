@@ -41,7 +41,7 @@
 
 Shows context usage percentage, cache hit rate, and cache status (limits are read live for the current session and model).
 
-- **Cache expiry alert**: The Lens icon turns yellow three minutes after the last turn and red at four minutes to indicate an expired `Cache`; the panel's Cache row updates in sync.
+- **Dynamic cache expiry alert**: Uses local read-only SQLite history to estimate per-model cache survival over the past 30 days (falling back to all-time history when sparse, smoothed with a model-family Beta prior and weighted PAVA monotone decay). The Lens icon turns yellow below 70% estimated survival (or at the model's warning threshold) and red below 35% (or at the cold threshold), syncing the panel's Cache row and showing estimated survival % and local sample count in the tooltip (falls back to 3m yellow / 4m red if no local estimate is available).
 - **Context overload alert**: The Lens percentage turns yellow at 80% and red at 95% of the context compaction threshold (falling back to model max context if unavailable).
 - **Generation speed & indicator**: Shows the speed (`tok/s`) of the latest completed request; a breathing dot shifts color while generating (red below 10 tok/s, yellow from 10 to under 25, green at 25 and above) and holds its color for 15 seconds after stopping before turning gray.
 - **Context breakdown, last request & turn metrics**: Splits context into `turn0`, `read`, `think`, and `write` with token counts and shares, alongside latest request duration (e.g. `4.5s–8.6s`) and cumulative turn stats.
@@ -110,7 +110,7 @@ Open **… → Plugins → Agy Prism UI** from the conversation header to view t
 - **Generation speed** = total output ÷ (TTFT + streaming time). It includes the wait for the first token.
 - **Last request** covers only the most recent model request, not the whole turn; missing values show `—`.
 - **Turn metrics** start at your latest message; elapsed time includes queueing, waiting and tool execution.
-- **Cache expiry alerts are only a guide**: the cache state (yellow at 3 minutes, expired at 4) is estimated locally from the time since the last turn; actual cache hits depend on the server.
+- **Cache expiry alerts are only a guide**: cache status is estimated locally per model from read-only 30-day history (with family Beta prior + weighted PAVA smoothing, falling back to 3m / 4m when unavailable); actual cache hits depend on the server.
 
 <details>
 <summary>Details</summary>

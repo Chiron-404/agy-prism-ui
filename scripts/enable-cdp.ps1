@@ -1,4 +1,4 @@
-﻿# Adds --remote-debugging-port=0 to Antigravity shortcuts so the footer capsule can attach.
+﻿# Adds --remote-debugging-port=0 to Antigravity shortcuts so Prism Lens and UI injection can attach.
 # Newer Antigravity builds no longer open this port on their own (issue #5).
 # -Undo removes the switch again. -Ask (used by install.bat) only asks when a shortcut
 # still lacks the switch and never changes anything without an interactive yes.
@@ -45,13 +45,13 @@ $shortcuts = @(foreach ($directory in $ShortcutDirectories | Where-Object { $_ -
 if ($Ask) {
     $missing = @($shortcuts | Where-Object { -not $_.HasSwitch })
     if ($shortcuts.Count -eq 0) {
-        Say "Footer capsule: if it doesn't appear, start Antigravity with $switchText (see README)." "底栏胶囊：如果没有显示，请带上 $switchText 启动 Antigravity（见 README）。"
+        Say "Prism Lens: if it doesn't appear, start Antigravity with $switchText (see README)." "底栏透镜（Prism Lens）：如果没有显示，请带上 $switchText 启动 Antigravity（见 README）。"
         Flush
         exit 0
     }
     if ($missing.Count -eq 0) { exit 0 }
     Write-Host ''
-    Say "Newer Antigravity versions need $switchText for the footer capsule under the input box." "新版 Antigravity 需要带上 $switchText 启动，输入框下方的底栏胶囊才能显示。"
+    Say "Newer Antigravity versions need $switchText for Prism Lens under the input box." "新版 Antigravity 需要带上 $switchText 启动，输入框下方的底栏透镜才能显示。"
     Say 'This adds it to these Antigravity shortcuts (undo with scripts\enable-cdp.ps1 -Undo):' '将给以下 Antigravity 快捷方式加上这个参数（可用 scripts\enable-cdp.ps1 -Undo 撤销）：'
     $missing | ForEach-Object { Say "  $($_.Path)" "  $($_.Path)" }
     Flush

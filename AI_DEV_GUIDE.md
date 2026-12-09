@@ -49,6 +49,10 @@ agy-prism-ui/
    - `stable`: GitHub Release with `prerelease: false` & tag `vX.Y.Z` (published as `Latest`).
    - `preview`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-beta.N` / `-rc.N`.
    - `dev`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-dev` / `-dev.N` (built from the `develop` branch).
+5. **Terminology & Branding (Strict)**:
+   - Never refer to Agy Prism UI's own UI components as "胶囊", "膠囊", "capsule", "カプセル", or "Deck 胶囊" in user-facing UI, docs (`README*.md`, `CHANGELOG.md`), manifests (`plugin.json`, `sidecar.json`), install/helper scripts, GitHub Release notes, or Notion trackers.
+   - Always use **`Prism Lens`** / **`底栏透镜`** (`zh-CN`: `底栏透镜` / `Prism Lens`; `zh-TW`: `底欄透鏡` / `Prism Lens`; `en`: `Prism Lens` / `Lens`; `ja`: `Prism Lens` / `レンズ`).
+   - Retain `Lumidarin/agy-capsule` strictly for upstream provenance/license notices (`NOTICE`, `THIRD_PARTY_NOTICES.md`, README Credits) and keep legacy migration/cleanup keys (`agy-capsule`, `__agyCapsule*`, `agyCapsule.hmCacheV1`, `AGY_CAPSULE_PLUGINS_DIR`) untouched in code.
 
 ---
 
@@ -78,4 +82,5 @@ Key rules before editing:
 2. Never widen `[data-testid="overview-panel"]` beyond native `320px`, never add external npm dependencies, and keep `.db` reads strictly read-only.
 3. Keep `settings.mjs`, `ui.mjs` dictionaries (`en`, `zh-CN`, `zh-TW`), and `server.mjs` controls in sync.
 4. After editing, run `node --test "test/*.test.mjs"` (require 0 failures) and sync locally with `scripts/manage-plugin.ps1 -Action install` (or `./install.sh` on macOS/Linux) to hot-reload.
+5. Never call our UI components "capsule" / "胶囊" / "膠囊" / "カプセル" in docs, changelogs, release notes, scripts, or UI strings — always use **Prism Lens** / **底栏透镜** (keep `agy-capsule` strictly in upstream attribution/license notices and legacy compatibility keys).
 ```

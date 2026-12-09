@@ -455,9 +455,40 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       turn0: row('turn0', turn0), read: row('read', read), write: row('write', write), think: row('think', think),
     };
   }
+  function setDataIfChanged(el, key, val) {
+    if (el?.dataset && el.dataset[key] !== val) el.dataset[key] = val;
+  }
+  function setTooltip(el, text) {
+    if (!el) return;
+    const next = String(text || '');
+    if (!next) {
+      if (el.hasAttribute?.('title')) el.removeAttribute('title');
+      else if (el.title) el.title = '';
+      if (el.hasAttribute?.('data-agy-tip')) el.removeAttribute('data-agy-tip');
+      return;
+    }
+    if (!el.hasAttribute?.('title') && el.getAttribute?.('data-agy-tip') === next) return;
+    if (el.title !== next) el.title = next;
+  }
   function renderContextTooltips(root, data, t) {
     const tips = contextTooltips(data, t);
-    for (const node of root.querySelectorAll('[data-context-tip]')) node.title = tips[node.dataset.contextTip];
+    const activeTone =
+      root?.dataset?.contextTone ||
+      root?.closest?.('[data-context-tone]')?.dataset?.contextTone ||
+      root?.ownerDocument?.body?.dataset?.contextTone ||
+      '';
+    for (const node of root.querySelectorAll('[data-context-tip]')) {
+      const key = node.dataset.contextTip;
+      const tip = tips[key];
+      if (key === 'overview') {
+        node._agyCtxOverviewTip = tip;
+        if (activeTone) {
+          const cur = node.getAttribute?.('data-agy-tip') || '';
+          if (cur.startsWith(tip + '\n')) continue;
+        }
+      }
+      setTooltip(node, tip);
+    }
   }
   function quotaTooltip(data, t = dictionaries.en) {
     const date = data.resetTime ? new Date(data.resetTime) : null;
@@ -467,7 +498,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       : t.resetUnknown;
   }
   function applyQuotaTooltips(root, t) {
-    for (const row of root.querySelectorAll('[data-quota-tooltip]')) row.title = quotaTooltip(JSON.parse(row.dataset.quotaTooltip), t);
+    for (const row of root.querySelectorAll('[data-quota-tooltip]')) setTooltip(row, quotaTooltip(JSON.parse(row.dataset.quotaTooltip), t));
   }
   function alertView(data = {}, prefs = {}, t = dictionaries.en) {
     const kind = data.requestError?.kind || 'none';
@@ -486,16 +517,33 @@ export function createPresentation(turnFactory = createTurnPresentation) {
   }
   function renderAlerts(root, data, prefs, t) {
     const view = alertView(data, prefs, t);
-    root.dataset.contextTone = view.contextTone;
-    if (view.contextTip) for (const node of root.querySelectorAll('[data-context-tip="overview"]')) node.title += '\n' + view.contextTip;
+    setDataIfChanged(root, 'contextTone', view.contextTone);
+    for (const node of root.querySelectorAll('[data-context-tip="overview"]')) {
+      let base = node._agyCtxOverviewTip;
+      if (!base) {
+        const cur = String(node.title || node.getAttribute?.('data-agy-tip') || '');
+        base = view.contextTip && cur.endsWith('\n' + view.contextTip)
+          ? cur.slice(0, -(view.contextTip.length + 1))
+          : cur;
+      }
+      if (base || view.contextTip) {
+        setTooltip(node, view.contextTip ? (base ? `${base}\n${view.contextTip}` : view.contextTip) : base);
+      }
+    }
     for (const node of root.querySelectorAll('[data-request-error]')) {
-      node.textContent = view[node.dataset.requestError];
+      const next = view[node.dataset.requestError];
+      if (node.textContent !== next) node.textContent = next;
     }
     const group = root.querySelector('[data-el="grpError"]');
     if (group) {
-      group.hidden = !view.visible;
-      group.querySelector('.dk-pill').setAttribute('aria-label', `${t.requestFailure}: ${view.label}`);
-      group.querySelector('.dk-pill').title = [view.label, view.detail, view.diagnostic].filter(Boolean).join('\n');
+      const nextHidden = !view.visible;
+      if (group.hidden !== nextHidden) group.hidden = nextHidden;
+      const pill = group.querySelector('.dk-pill');
+      if (pill) {
+        const nextLabel = `${t.requestFailure}: ${view.label}`;
+        if (pill.getAttribute?.('aria-label') !== nextLabel) pill.setAttribute('aria-label', nextLabel);
+        setTooltip(pill, [view.label, view.detail, view.diagnostic].filter(Boolean).join('\n'));
+      }
     }
     return view;
   }
@@ -531,16 +579,19 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     const view = generationText(generation || {}, labels);
     for (const key of ['timing', 'speed']) {
       for (const node of root.querySelectorAll(`[data-generation="${key}"]`)) {
-        node.hidden = false;
+        if (node.hidden) node.hidden = false;
         if (node.textContent !== view[key]) node.textContent = view[key];
-        if (node.title !== view[key + 'Title']) node.title = view[key + 'Title'];
+        setTooltip(node, view[key + 'Title']);
       }
       for (const row of root.querySelectorAll(`[data-generation-row="${key}"]`)) {
-        row.hidden = false;
-        row.title = view[key + 'Title'];
+        if (row.hidden) row.hidden = false;
+        setTooltip(row, view[key + 'Title']);
       }
     }
-    for (const block of root.querySelectorAll('[data-generation-block]')) block.hidden = prefs.showRequestMetrics === false || !generation || generation.requestIndex == null;
+    const blockHidden = prefs.showRequestMetrics === false || !generation || generation.requestIndex == null;
+    for (const block of root.querySelectorAll('[data-generation-block]')) {
+      if (block.hidden !== blockHidden) block.hidden = blockHidden;
+    }
     return view;
   }
   function appearance(prefs = {}) {
@@ -567,24 +618,31 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     return Math.max(1, m) + 'm';
   }
   function apply(root, prefs = {}) {
-    root.style.colorScheme = '';
+    if (root.style.colorScheme !== '') root.style.colorScheme = '';
     for (const key of ['--background', '--foreground', '--card', '--muted-foreground', '--secondary', '--secondary-foreground', '--border']) {
       if (root.style.getPropertyValue(key) !== '') root.style.removeProperty(key);
     }
     const visual = appearance(prefs);
-    for (const [key, value] of Object.entries(visual)) root.dataset[key] = value;
+    for (const [key, value] of Object.entries(visual)) setDataIfChanged(root, key, value);
     const fieldOrder = String(prefs.columnOrder || 'label,value,percent').split(',');
-    for (const field of ['label', 'value', 'percent']) root.style.setProperty('--agy-order-' + field, String(Math.max(0, fieldOrder.indexOf(field))));
+    for (const field of ['label', 'value', 'percent']) {
+      const prop = '--agy-order-' + field;
+      const val = String(Math.max(0, fieldOrder.indexOf(field)));
+      if (root.style.getPropertyValue(prop) !== val) root.style.setProperty(prop, val);
+    }
     const scale = { compact: [4, 6, 8, 10], standard: [6, 8, 10, 12], spacious: [8, 11, 12, 14] }[visual.density] || [4, 6, 8, 10];
-    for (const [index, key] of ['--agy-row-gap', '--agy-section-gap', '--agy-pad-y', '--agy-pad-x'].entries()) root.style.setProperty(key, scale[index] + 'px');
-    root.dataset.highlightActiveModel = prefs.highlightActiveModel === true ? 'true' : 'false';
+    for (const [index, key] of ['--agy-row-gap', '--agy-section-gap', '--agy-pad-y', '--agy-pad-x'].entries()) {
+      const val = scale[index] + 'px';
+      if (root.style.getPropertyValue(key) !== val) root.style.setProperty(key, val);
+    }
+    setDataIfChanged(root, 'highlightActiveModel', prefs.highlightActiveModel === true ? 'true' : 'false');
     const language = systemLocale(prefs);
-    root.dataset.language = language;
-    root.dataset.langWidth = localeWidthClass(language);
+    setDataIfChanged(root, 'language', language);
+    setDataIfChanged(root, 'langWidth', localeWidthClass(language));
     const t = dictionaries[language];
     const settingsLanguage = dictionaries[prefs.settingsLanguage] ? prefs.settingsLanguage : 'zh-CN';
     const settings = root.querySelector('.settings');
-    if (settings) settings.lang = settingsLanguage;
+    if (settings && settings.lang !== settingsLanguage) settings.lang = settingsLanguage;
     for (const node of root.querySelectorAll('[data-i18n]')) {
       const dict = node.closest('.settings') ? dictionaries[settingsLanguage] : t;
       const value = dict[node.dataset.i18n];
@@ -694,7 +752,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     const summary = history?.summary || {};
     const visible = requests.length > 0;
     for (const block of blocks) {
-      block.hidden = !visible;
+      if (block.hidden !== !visible) block.hidden = !visible;
       if (!visible) continue;
       const totalSec = sessionTotalDurationSec(summary, nowMs);
       const durStr = formatSessionSeconds(totalSec);
@@ -707,9 +765,9 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       const aNode = block.querySelector('[data-history="avgText"]');
       if (aNode && aNode.textContent !== avgText) aNode.textContent = avgText;
       const sRow = block.querySelector('[data-history-row="session"]');
-      if (sRow) sRow.title = `${labels.sessionTime}: ${durStr} · ${labels.modelTime}: ${formatSessionSeconds(summary.totalModelDurationSec)} · ${summary.requestCount || requests.length} ${labels.reqsUnit} · ${labels.totalUsage}: ${formatTokens(summary.totalSessionTokens || 0)}`;
+      if (sRow) setTooltip(sRow, `${labels.sessionTime}: ${durStr} · ${labels.modelTime}: ${formatSessionSeconds(summary.totalModelDurationSec)} · ${summary.requestCount || requests.length} ${labels.reqsUnit} · ${labels.totalUsage}: ${formatTokens(summary.totalSessionTokens || 0)}`);
       const aRow = block.querySelector('[data-history-row="avg"]');
-      if (aRow) aRow.title = `${labels.avgSpeed}: ${Number.isFinite(summary.avgTps) ? summary.avgTps.toFixed(1) + ' tok/s' : '—'} · ${labels.streamSpeed}: ${streamText} · ${labels.peakSpeed}: ${Number.isFinite(summary.peakTps) ? summary.peakTps.toFixed(1) + ' tok/s' : '—'}`;
+      if (aRow) setTooltip(aRow, `${labels.avgSpeed}: ${Number.isFinite(summary.avgTps) ? summary.avgTps.toFixed(1) + ' tok/s' : '—'} · ${labels.streamSpeed}: ${streamText} · ${labels.peakSpeed}: ${Number.isFinite(summary.peakTps) ? summary.peakTps.toFixed(1) + ' tok/s' : '—'}`);
       const sparkKey = `${requests.length}:${maxLimit}:${requests.at(-1)?.requestIndex}:${requests.at(-1)?.contextTokens}:${requests.at(-1)?.tps?.toFixed?.(1)}`;
       if (block.dataset.sparkKey !== sparkKey) {
         block.dataset.sparkKey = sparkKey;
@@ -734,12 +792,14 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     const turns = history?.turns || [];
     const summary = history?.summary || {};
     if (requests.length === 0 && turns.length === 0) {
-      container.hidden = true;
-      container._renderKey = '';
-      container.replaceChildren();
+      if (!container.hidden) container.hidden = true;
+      if (container._renderKey !== '') {
+        container._renderKey = '';
+        container.replaceChildren();
+      }
       return;
     }
-    container.hidden = false;
+    if (container.hidden) container.hidden = false;
     const activeTab = container._histTab || 'turns';
     const expandedTurns = container._expandedTurns instanceof Set
       ? container._expandedTurns
@@ -779,11 +839,12 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       const sDurNode = container.querySelector('[data-hist-live="sessionDur"]');
       if (sDurNode && sDurNode.textContent !== durStr) sDurNode.textContent = durStr;
       const sItemNode = container.querySelector('[data-hist-live="sessionItem"]');
-      if (sItemNode) sItemNode.title = `${labels.sessionTime}: ${durStr}\n${labels.modelTime}: ${modelDurStr}`;
+      if (sItemNode) setTooltip(sItemNode, `${labels.sessionTime}: ${durStr}\n${labels.modelTime}: ${modelDurStr}`);
       if (activeTab === 'turns' && firstTurn && ['running', 'queued', 'unknown'].includes(firstTurn.state) && firstTurn.startedAtMs > 0) {
         const liveTurnDur = formatSessionSeconds(Math.max(0, (nowMs - firstTurn.startedAtMs) / 1000));
         const tNode = container.querySelector('[data-hist-live="turn0Dur"]');
-        if (tNode) tNode.textContent = `${liveTurnDur} · ${firstTurn.requestCount ?? 0} ${labels.reqsUnit}`;
+        const nextTurnText = `${liveTurnDur} · ${firstTurn.requestCount ?? 0} ${labels.reqsUnit}`;
+        if (tNode && tNode.textContent !== nextTurnText) tNode.textContent = nextTurnText;
       }
       return;
     }
@@ -1097,12 +1158,14 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     const activeModel = resolveActiveOrchestratorModel(stepModel, footerModelText);
     const v = stepModelView(activeModel, t);
     if (!v) {
-      container.hidden = true;
-      container._stepModelKey = '';
-      container.replaceChildren();
+      if (!container.hidden) container.hidden = true;
+      if (container._stepModelKey !== '__none__') {
+        container._stepModelKey = '__none__';
+        container.replaceChildren();
+      }
       return;
     }
-    container.hidden = false;
+    if (container.hidden) container.hidden = false;
     const key = JSON.stringify([v.phase, v.displayName, v.effortLabel, v.thinkVal, v.thinkDur, v.thinkingRatio, v.liveRunning, v.readyPending, v.breakdown.map(b => `${b.phase}:${b.shortName}:${b.effort}:${b.requests}:${b.thinkingTokens}`).join(','), t.stepModel]);
     if (container._stepModelKey === key) return;
     container._stepModelKey = key;
@@ -1119,7 +1182,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       : '';
 
     const tip = `${t.stepModel}: ${v.displayName}${v.modelId ? ` (${v.modelId})` : ''}\n${t.effortLabel}: ${v.effortLabel || '—'}${v.effort === 'auto' ? ' — ' + t.effortAutoTip : ''}${thinkMeta ? `\n${t.stepThinking}: ${thinkMeta}` : ''}`;
-    container.title = tip;
+    setTooltip(container, tip);
     container.innerHTML = `<div class="model-step-top">`
       + `<div class="model-step-left"><span class="model-phase-pill" data-phase="${escapeHtml(v.phase)}">${escapeHtml(v.phaseLabel)}</span><span class="model-step-name">${escapeHtml(v.shortName)}</span>${v.effortLabel ? `<span class="model-effort-pill" data-effort="${escapeHtml(v.effort)}">${escapeHtml(v.effortLabel)}</span>` : ''}</div>`
       + (thinkMeta ? `<span class="model-step-think">${escapeHtml(thinkMeta)}</span>` : '')
@@ -1332,7 +1395,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       obs = new MutationObserver((mutations) => {
         for (const m of mutations) {
           if (m.type === 'attributes') {
-            scrubEl(m.target);
+            if (m.attributeName === 'title') scrubEl(m.target);
             if (activeEl === m.target && tip.getAttribute('data-open') === 'true') {
               showNow(m.target);
             }
@@ -1341,7 +1404,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
           }
         }
       });
-      obs.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
+      obs.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ['title', 'data-agy-tip'] });
     }
 
     root.addEventListener?.('mouseover', onOver);
@@ -1369,7 +1432,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     };
   }
 
-  return { version: 77, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
+  return { version: 79, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 77) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 79) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;

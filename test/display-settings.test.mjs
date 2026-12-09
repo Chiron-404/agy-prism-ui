@@ -62,7 +62,7 @@ test('individual settings validate values, persist and propagate between sidecar
     first.update({ showSpeed: false });
     assert.equal(second.read().speedAnimation, false, 'turning off showSpeed resets speedAnimation');
     assert.equal(second.read().showSpeed, false);
-    assert.equal(second.read().showRequestMetrics, true, 'panel request metrics are decoupled from capsule speed');
+    assert.equal(second.read().showRequestMetrics, true, 'panel request metrics are decoupled from lens speed');
     first.update({ showSpeed: true, showRequestMetrics: false, showSteps: false });
     assert.equal(second.read().showSpeed, true);
     assert.equal(second.read().showRequestMetrics, false);
@@ -149,10 +149,10 @@ test('Cache tooltip reports record age, separates reminder state, and handles un
   assert.equal(suppressedWarn.ctxIconColor, '');
   assert.equal(suppressedWarn.valDeco, 'none');
   assert.equal(suppressedWarn.countdown, '');
-  const coldCapsule = toView({ ...data, lastStepEpochMs: Date.now() - 250000, prefs: { showCacheWarnings: false } });
-  assert.equal(coldCapsule.ctxIconColor, '');
-  assert.equal(coldCapsule.cacheValDeco, 'none');
-  assert.equal(coldCapsule.valCacheHitK, '');
+  const coldLens = toView({ ...data, lastStepEpochMs: Date.now() - 250000, prefs: { showCacheWarnings: false } });
+  assert.equal(coldLens.ctxIconColor, '');
+  assert.equal(coldLens.cacheValDeco, 'none');
+  assert.equal(coldLens.valCacheHitK, '');
   assert.match(ui.cacheTooltip({ ...data, lastStepEpochMs: 0 }), /Last recorded activity: —$/);
   assert.equal(ui.cacheTooltip({}), '0 / 0 cached · New conversation');
 });
@@ -196,7 +196,7 @@ test('quota tooltip reports only the reset timestamp, timezone or missing data l
   assert.match(ui.quotaTooltip(data, ui.dictionaries['zh-CN']), /^重置时间 2026-11-\d{2} \d{2}:\d{2} \(.+\)$/);
 });
 
-test('sidebar settings use flat dividers, same-row appearance blocks, refined capsule previews and compact metric rows', () => {
+test('sidebar settings use flat dividers, same-row appearance blocks, refined lens previews and compact metric rows', () => {
   const ui = createPresentation();
   assert.ok(!UI_HTML.includes('data-setting-card="panelStyle"'));
   assert.ok(!UI_HTML.includes('data-setting-card="theme"'));
@@ -650,6 +650,57 @@ test('bindOpticalTooltips migrates title to data-agy-tip, compensates containing
 
     dispose();
     assert.equal(root.querySelectorAll('.agy-opt-tip').length, 0);
+
+    // setTooltip skips redundant title writes when data-agy-tip already matches
+    let titleWrites = 0;
+    let tipBacking = '';
+    const cachedNode = {
+      attrs: new Map([['data-agy-tip', 'Same tip']]),
+      hasAttribute(k) { return this.attrs.has(k); },
+      getAttribute(k) { return this.attrs.get(k) ?? null; },
+      removeAttribute(k) { this.attrs.delete(k); },
+      get title() { return tipBacking; },
+      set title(v) { titleWrites++; tipBacking = String(v); },
+    };
+    ui.setTooltip(cachedNode, 'Same tip');
+    assert.equal(titleWrites, 0);
+    ui.setTooltip(cachedNode, 'Updated tip');
+    assert.equal(titleWrites, 1);
+    assert.equal(cachedNode.title, 'Updated tip');
+
+    // MutationObserver closes open tooltip when data-agy-tip is cleared directly
+    const watchers = [];
+    const prevMut = globalThis.MutationObserver;
+    try {
+      globalThis.MutationObserver = class {
+        constructor(fn) { this.fn = fn; }
+        observe(_root, options) { watchers.push({ fn: this.fn, options }); }
+        disconnect() {}
+      };
+      const el2 = makeEl('div', { title: 'Active tip' });
+      const root2 = makeEl('shadow-root');
+      root2.appendChild(el2);
+      const l2 = {};
+      root2.addEventListener = (ev, fn) => { (l2[ev] ||= []).push(fn); };
+      root2.removeEventListener = () => {};
+      globalThis.document = {
+        documentElement: { clientWidth: 1280, clientHeight: 800 },
+        createElement: (tag) => makeEl(tag),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      };
+      const disp2 = ui.bindOpticalTooltips(root2);
+      const tip2 = root2.querySelectorAll('.agy-opt-tip')[0];
+      assert.ok(watchers[0].options.attributeFilter.includes('data-agy-tip'));
+      l2.focusin[0]({ target: el2 });
+      assert.equal(tip2.getAttribute('data-open'), 'true');
+      ui.setTooltip(el2, '');
+      watchers[0].fn([{ type: 'attributes', attributeName: 'data-agy-tip', target: el2 }]);
+      assert.equal(tip2.hasAttribute('data-open'), false);
+      disp2();
+    } finally {
+      globalThis.MutationObserver = prevMut;
+    }
   } finally {
     globalThis.document = origDoc;
     globalThis.window = origWin;

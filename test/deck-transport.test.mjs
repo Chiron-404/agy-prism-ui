@@ -52,7 +52,7 @@ test('CDP installs code once, skips unchanged payloads, updates on navigation, a
   }
 });
 
-test('capsule overflow priority keeps token speed visible ahead of context and weekly quota', () => {
+test('lens overflow priority keeps token speed visible ahead of context and weekly quota', () => {
   const { code } = buildRuntimeBundle(1);
   assert.ok(code.includes('dk-hide-ctx-metric'));
   assert.ok(code.includes("const ctxHideCls = !pillSpeed.hidden ? 'dk-hide-ctx-metric' : 'dk-hide-cval';"));
@@ -194,7 +194,7 @@ test('context lens pins on click, expands to Overview telemetry via top-right bu
   assert.ok(UI_HTML.includes('id="compact-mark"'));
 
   const overview = createOverviewRenderer();
-  assert.equal(overview.version, 8);
+  assert.equal(overview.version, 10);
   const ovSrc = createOverviewRenderer.toString();
   assert.ok(ovSrc.includes('ov-context-card'));
   assert.ok(ovSrc.includes('ov-history-root'));
@@ -243,7 +243,7 @@ test('toView renders --% for null quota remainingFraction, computes compactMarkP
 
 test('Overview turn & request history rows hide details until expanded, preserve tooltip, and reset across conversations', () => {
   const ui = createPresentation();
-  assert.equal(ui.version, 77);
+  assert.equal(ui.version, 79);
   assert.equal(ui.localeWidthClass('en'), 'wide');
   assert.equal(ui.localeWidthClass('ja'), 'wide');
   assert.equal(ui.localeWidthClass('zh-CN'), 'compact');
@@ -366,4 +366,58 @@ test('deck injector elevates composer ancestor stacking context while popovers a
   assert.ok(code.includes('z-index: 9999 !important'));
   assert.ok(code.includes('clearElevation'));
   assert.ok(code.includes('_elevatedAncestors'));
+});
+
+test('context overload coloring covers sidebar, overview (including collapsed), and deck popover', () => {
+  assert.ok(UI_HTML.includes('body[data-context-tone="warning"] #used-pct'));
+  assert.ok(UI_HTML.includes('body[data-context-tone="error"] #used-pct'));
+  const uiVersionCheck = UI_HTML.match(/d\.uiVersion !== (\d+)/)?.[1];
+  assert.equal(uiVersionCheck, '115');
+  assert.ok(UI_HTML.includes('color-scheme: light;'));
+  assert.ok(UI_HTML.includes('color-scheme: dark;'));
+
+  const overview = createOverviewRenderer();
+  const ovSrc = createOverviewRenderer.toString();
+  assert.ok(ovSrc.includes('.ov-wrap[data-context-tone="warning"]'));
+  assert.ok(ovSrc.includes('.ov-wrap[data-context-tone="error"]'));
+  assert.ok(ovSrc.includes('wrap.dataset.contextTone'));
+  assert.ok(ovSrc.includes('dotCachedEl._agyLastSvg !== cache.iconSvg'));
+
+  const { code } = buildRuntimeBundle(1);
+  assert.ok(code.includes('root._layoutSig === layoutSig'));
+  assert.ok(code.includes('pillSpeed.dataset.motion'));
+  assert.ok(code.includes('dotCached._agyLastSvg !== d.cacheIconSvg'));
+  assert.ok(code.includes('quotaPop._agyLastHtml !== d.quotaHtml'));
+  assert.ok(code.includes('if (navBtn.dataset.active !== nextActive) navBtn.dataset.active = nextActive;'));
+  assert.ok(code.includes("if ('agyHmOpen' in document.documentElement.dataset)"));
+  assert.ok(code.includes('[data-context-tone="warning"] [data-k="usedPctText"]'));
+  assert.ok(code.includes('[data-context-tone="error"] [data-k="usedPctText"]'));
+
+  // Verify collapsed Overview still receives data-context-tone when overloaded.
+  let wrapNode = null;
+  let badgeNode = { textContent: '' };
+  let titleNode = { textContent: '' };
+  let btnNode = { attrs: {}, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k, v) { this.attrs[k] = String(v); } };
+  let bodyNode = { hidden: true };
+  wrapNode = {
+    dataset: { ovVer: '10' },
+    style: { getPropertyValue: () => '', setProperty: () => {}, removeProperty: () => {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const shadow = {
+    getElementById: (id) => ({ 'ov-telemetry-wrap': wrapNode, 'ov-toggle-btn': btnNode, 'ov-title': titleNode, 'ov-badge': badgeNode }[id] || null),
+    querySelector: (sel) => sel === '[data-ov-body]' ? bodyNode : null,
+    querySelectorAll: () => [],
+  };
+  const host = { shadowRoot: shadow, dataset: {} };
+  const ok = overview.renderOverviewTelemetry(host, {
+    contextTokens: 490_000,
+    maxContextTokens: 1_000_000,
+    compactionThresholdTokens: 512_000,
+    prefs: { showContextWarnings: true, language: 'en' },
+  }, { expanded: false, presentation: createPresentation() });
+  assert.equal(ok, true);
+  assert.equal(wrapNode.dataset.contextTone, 'error');
+  assert.equal(badgeNode.textContent, '49%');
 });

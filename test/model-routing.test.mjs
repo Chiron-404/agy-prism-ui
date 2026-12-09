@@ -91,11 +91,11 @@ test('summarizeStepModelState tracks live Orchestrator handoff from plan to exec
   assert.equal(zhView.pillMain, 'Hydrogen');
   assert.equal(zhView.pillEffort, '自动');
 
-  // Standalone composer selection hides capsule immediately, even if previous DB step was Orchestrator.
+  // Standalone composer selection hides lens immediately, even if previous DB step was Orchestrator.
   assert.equal(ui.resolveActiveOrchestratorModel(liveExec, '全权限 Gemini 4 Neon XHigh'), null);
   assert.equal(ui.resolveActiveOrchestratorModel(liveExec, 'Claude Opus 5.5 High'), null);
 
-  // Switching composer to Orchestrator (Neon) shows ready-state capsule immediately before first turn.
+  // Switching composer to Orchestrator (Neon) shows ready-state lens immediately before first turn.
   const standaloneStep = { isOrchestrator: false, phase: 'direct', shortName: 'Neon', effort: 'XHigh', modelBreakdown: [] };
   const switched = ui.resolveActiveOrchestratorModel(standaloneStep, '全权限 Orchestrator (Neon)');
   assert.equal(switched.isOrchestrator, true);

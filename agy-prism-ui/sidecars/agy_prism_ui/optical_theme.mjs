@@ -458,6 +458,12 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
   let codeObserver = null;
   let codeTimer = 0;
   let onVisibilityChange = null;
+  let cachedCss = '';
+  let hasInkPainted = false;
+
+  function setDataIfChanged(el, key, val) {
+    if (el && el.dataset && el.dataset[key] !== val) el.dataset[key] = val;
+  }
 
   function hostSel(key, fallback) {
     return globalThis.__agyPrismHostSelectors?.[key] || fallback;
@@ -466,7 +472,7 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
   function syncVisibilityState() {
     if (typeof document === 'undefined' || !document.documentElement) return;
     const isHidden = Boolean(document.hidden);
-    document.documentElement.dataset.agyOptHidden = isHidden ? '1' : '0';
+    setDataIfChanged(document.documentElement, 'agyOptHidden', isHidden ? '1' : '0');
     if (isHidden) {
       clearInkHighlights();
     }
@@ -490,7 +496,7 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
 
   function ensureStyle() {
     if (typeof document === 'undefined' || !document.head) return null;
-    const css = buildCss();
+    const css = cachedCss || (cachedCss = buildCss());
     let el = document.getElementById('agy-optical-style');
     if (!el) {
       el = document.createElement('style');
@@ -666,6 +672,8 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
       inkTimer = 0;
     }
     inkWaves = [];
+    if (!hasInkPainted) return;
+    hasInkPainted = false;
     try {
       globalThis.CSS?.highlights?.delete('agy-ink-1');
       globalThis.CSS?.highlights?.delete('agy-ink-2');
@@ -685,6 +693,7 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
       else if (w.stage === 2) b2.push(w.range);
       else if (w.stage === 3) b3.push(w.range);
     }
+    hasInkPainted = b1.length > 0 || b2.length > 0 || b3.length > 0;
     if (b1.length) css.highlights.set('agy-ink-1', new HighlightCtor(...b1));
     else css.highlights.delete('agy-ink-1');
     if (b2.length) css.highlights.set('agy-ink-2', new HighlightCtor(...b2));
@@ -763,13 +772,16 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
     for (const pre of pres) {
       if (activeContainer && activeContainer.contains(pre)) continue;
       if (pre.closest('#agy-heatmap-page-host, #agy-heatmap-home-host, #agy-prism-host, #agy-capsule-host')) continue;
-      const lines = (pre.textContent || '').split('\n').length;
+      const alreadyBound = pre.hasAttribute('data-agy-opt-code-bound');
       const prevSib = pre.previousElementSibling;
+      const alreadySticky = Boolean(prevSib?.hasAttribute?.('data-agy-opt-sticky-head'));
+      if (alreadyBound && (!prevSib || alreadySticky || prevSib.classList.contains('agy-opt-fold-bar'))) continue;
+      const lines = (pre.textContent || '').split('\n').length;
       const hasHead = prevSib && !prevSib.classList.contains('agy-opt-fold-bar') && prevSib.getBoundingClientRect().height > 16 && prevSib.getBoundingClientRect().height < 64;
-      if (hasHead && !prevSib.hasAttribute('data-agy-opt-sticky-head')) {
+      if (hasHead && !alreadySticky) {
         prevSib.setAttribute('data-agy-opt-sticky-head', '1');
       }
-      if (lines < 36 || pre.hasAttribute('data-agy-opt-code-bound')) continue;
+      if (lines < 36 || alreadyBound) continue;
       pre.setAttribute('data-agy-opt-code-bound', '1');
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -831,19 +843,19 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
     active = true;
     ensureStyle();
     syncVisibilityWatcher(true);
-    html.dataset.agyOptAny = '1';
-    html.dataset.agyOptLight = currentPrefs.opticalLightTheme;
-    html.dataset.agyOptDark = currentPrefs.opticalDarkTheme;
-    html.dataset.agyOptPrism = currentPrefs.opticalPrismRim ? '1' : '0';
-    html.dataset.agyOptGlass = currentPrefs.opticalGlass ? '1' : '0';
-    html.dataset.agyOptMotion = currentPrefs.opticalMotion ? '1' : '0';
-    html.dataset.agyOptCode = currentPrefs.opticalCodeTools ? '1' : '0';
+    setDataIfChanged(html, 'agyOptAny', '1');
+    setDataIfChanged(html, 'agyOptLight', currentPrefs.opticalLightTheme);
+    setDataIfChanged(html, 'agyOptDark', currentPrefs.opticalDarkTheme);
+    setDataIfChanged(html, 'agyOptPrism', currentPrefs.opticalPrismRim ? '1' : '0');
+    setDataIfChanged(html, 'agyOptGlass', currentPrefs.opticalGlass ? '1' : '0');
+    setDataIfChanged(html, 'agyOptMotion', currentPrefs.opticalMotion ? '1' : '0');
+    setDataIfChanged(html, 'agyOptCode', currentPrefs.opticalCodeTools ? '1' : '0');
 
     const cancelSel = hostSel('cancelButton', '[data-testid="input-cancel-button"]');
     const queueSel = hostSel('queuedMessagesCard', '[data-testid="queued-messages-card"]');
     const isRunning = !!document.querySelector(cancelSel);
-    html.dataset.agyOptRunning = isRunning ? '1' : '0';
-    html.dataset.agyOptHasQueue = document.querySelector(queueSel) ? '1' : '0';
+    setDataIfChanged(html, 'agyOptRunning', isRunning ? '1' : '0');
+    setDataIfChanged(html, 'agyOptHasQueue', document.querySelector(queueSel) ? '1' : '0');
 
     syncPointerTracker(currentPrefs.opticalPrismRim);
     scanStreamingInk(isRunning);
@@ -859,8 +871,8 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
     if ((currentPrefs.opticalPrismRim || currentPrefs.opticalMotion || currentPrefs.opticalCodeTools) && !codeObserver && document.body) {
       codeObserver = new MutationObserver(() => {
         const runningNow = !!document.querySelector(cancelSel);
-        html.dataset.agyOptRunning = runningNow ? '1' : '0';
-        html.dataset.agyOptHasQueue = document.querySelector(queueSel) ? '1' : '0';
+        setDataIfChanged(html, 'agyOptRunning', runningNow ? '1' : '0');
+        setDataIfChanged(html, 'agyOptHasQueue', document.querySelector(queueSel) ? '1' : '0');
         if (currentPrefs.opticalMotion && runningNow) scanStreamingInk(true);
         if (currentPrefs.opticalCodeTools && !codeTimer) {
           codeTimer = setTimeout(() => {
@@ -903,7 +915,7 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
   }
 
   return {
-    version: 18,
+    version: 21,
     DEFAULT_OPTICAL,
     LIGHT_PALETTES,
     DARK_PALETTES,
@@ -915,4 +927,4 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
   };
 }
 
-export const getOpticalThemeScript = () => `if (globalThis.__agyPrismOptical?.version !== 18) globalThis.__agyPrismOptical = (${createOpticalThemeEngine.toString()})();`;
+export const getOpticalThemeScript = () => `if (globalThis.__agyPrismOptical?.version !== 21) globalThis.__agyPrismOptical = (${createOpticalThemeEngine.toString()})();`;

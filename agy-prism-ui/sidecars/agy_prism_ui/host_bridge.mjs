@@ -38,7 +38,7 @@ export function installAsyncHostRoutes(app, options = {}) {
 }
 
 // The host may close our stdio pipes; a stray EPIPE must not take the sidecar down
-// (restart_policy: always would bring it back with the capsule blank for seconds).
+// (restart_policy: always would bring it back with Prism Lens blank for seconds).
 export function installEpipeGuard(proc = process) {
   const isEpipe = err => err?.code === 'EPIPE';
   for (const stream of [proc.stdout, proc.stderr]) {
