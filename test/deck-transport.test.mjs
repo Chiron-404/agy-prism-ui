@@ -421,7 +421,7 @@ test('context overload coloring covers sidebar, overview (including collapsed), 
   assert.equal(wrapNode.dataset.contextTone, 'error');
   assert.equal(badgeNode.textContent, '49%');
 
-  // Verify Insights overlay pageHost disables Electron titlebar drag capture.
-  assert.ok(code.includes('-webkit-app-region:no-drag;app-region:no-drag;'));
-  assert.ok(code.includes("if (pageHost.style.webkitAppRegion !== 'no-drag') pageHost.style.webkitAppRegion = 'no-drag';"));
+  // Verify Insights overlay pageHost clears stale appRegion so inner .hm-shell-bar keeps top drag behavior.
+  assert.ok(code.includes("if (pageHost.style.webkitAppRegion) pageHost.style.webkitAppRegion = '';"));
+  assert.ok(code.includes("if (pageHost.style.appRegion) pageHost.style.appRegion = '';"));
 });
