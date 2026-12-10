@@ -15,6 +15,16 @@
 
 Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレット、半透明ガラス表現、Gemini プリズムハロー、ストリーミングフェードイン）、**Insights**（ホーム 14 日／84 日アクティビティバー、52 週ダッシュボード、会話別トークン統計）、**Overview Telemetry** ドロワー、および **Prism Lens**（コンポーザーフッターのリアルタイムテレメトリレンズ：コンテキスト使用率、モデルルーティング内訳、クォータ、キャッシュ状態、生成速度）を提供します。レンズにホバーすると詳細ポップオーバーが表示され、コンテキストレンズをクリックすると右側の Overview Telemetry パネルを展開できます。
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark-en.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-light-en.png" />
+    <img src="./docs/assets/hero-light-en.png" alt="Agy Prism UI 全体プレビュー（Optical UI・Prism Lens フッター・Overview Telemetry ドロワー）" width="100%" />
+  </picture>
+  <br />
+  <sub>ライト（<code>Frost</code>）／ダーク（<code>Noir</code>）テーマに自動連動：Optical UI 会話画面、Prism Lens フッター、右側 Overview Telemetry ドロワー。</sub>
+</p>
+
 ## 主な機能
 
 - **Optical UI**：ライト（`Frost`・`Ivory`）およびダーク（`Noir`・`Graphite`）光学パレット、スモークガラス面、入力・実行連動の Gemini プリズムハロー、スムーズなストリーミングフェードイン、スティッキー／折りたたみ可能なコードブロックツールバー。
@@ -31,11 +41,61 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
   - **視覚・モーションスイッチ**：`プリズム枠光`、`すりガラス`、`フェード効果`、`コード折畳` を個別にオン／オフでき、`既定に戻す` でワンクリック初期化できます。
 - **3 チャンネル内蔵ホットアップデーター**：Insights 上部バーの **「アップデート」** をクリックすると、リリースチャンネルの切り替え、**毎日 `09:00` / `19:00` の自動確認** のオン／オフ、ワンクリックのその場ホットアップデートが行えます（SHA-256 署名検証、`ETag` `304` キャッシュ、レート制限のない `releases.atom` フォールバック対応）。
 
+<div align="center">
+
+| 4 種の光学パレット（`Frost` / `Ivory` / `Noir` / `Graphite`） | 外観・4 言語ポップオーバー |
+| :---: | :---: |
+| <img src="./docs/assets/optical-palettes-grid.png" alt="Optical UI 4 種光学パレット比較（Light Frost・Light Ivory・Dark Noir・Dark Graphite）" width="480" /> | <img src="./docs/assets/appearance-popover-zh.png" alt="Insights 上部バーの外観・4 言語切り替えポップオーバー" width="310" /> |
+
+</div>
+
+<p align="center">
+  <img src="./docs/assets/demo-i18n-optical-switch.gif" alt="4 言語（簡中・繁中・EN・日本語）および光学パレットの再起動不要ライブ切り替えデモ" width="820" />
+  <br />
+  <sub><code>简中 / 繁中 / EN / 日本語</code> とライト光学パレット（<code>Frost</code> / <code>Ivory</code>）をリロードなしで即時切り替え。</sub>
+</p>
+
 | チャンネル | ブランチ / タグ | 対象ユーザーと特徴 |
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **既定・推奨**：日常利用向けの検証済み安定版（シンプルな UI 構成）。 |
 | `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **先行体験**：`main` へ昇格前の新機能・多言語ブラッシュアップをテストできます。 |
 | `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **上級カスタマイズ・拡張開発**：サイドバー「設定」タブ、カスタム CSS／レイアウト上書き、`globalThis.__agyPrismExt` 拡張バスを利用可能。 |
+
+## Insights ダッシュボード ＆ ホームアクティビティバー
+
+ローカル読み取り専用の会話ログ集計により、年間 52 週ダッシュボード（累計トークン・キャッシュヒット率・連続アクティブ日数・推定コスト内訳・6 色ヒートマップ・日別詳細・14 日／月次グラフ）と、ホーム画面に馴染むコンパクトな 14 日／84 日アクティビティバーを提供します。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/insights-dashboard-dark-en.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/insights-dashboard-light-en.png" />
+    <img src="./docs/assets/insights-dashboard-light-en.png" alt="Insights 52 週アクティビティダッシュボードと累計トークンホバー内訳" width="860" />
+  </picture>
+</p>
+
+<details>
+<summary>Insights ダッシュボードの操作デモを見る（KPI 内訳・日別ピン留め・6 色パレット即時切替）</summary>
+
+<p align="center">
+  <img src="./docs/assets/demo-insights-interactive.gif" alt="Insights ダッシュボード操作デモ：KPI 内訳ホバー、日別セル固定表示、ヒートマップ配色切替" width="860" />
+</p>
+
+</details>
+
+<p align="center">
+  <img src="./docs/assets/demo-home-card-expand.gif" alt="ホーム画面の Insights アクティビティバーによる 14 日／84 日表示のスムーズな展開・折りたたみ" width="760" />
+  <br />
+  <sub>ホーム画面上で 14 日コンパクト表示と 84 日展開表示をワンクリックで切り替え、日別トークン数と会話数を即座に確認できます。</sub>
+</p>
+
+<details>
+<summary>ホーム 14 日／84 日表示の静的比較</summary>
+
+<p align="center">
+  <img src="./docs/assets/insights-home-card-en.png" alt="ホーム画面 Insights カードの 14 日折りたたみ状態と 84 日展開状態の比較" width="760" />
+</p>
+
+</details>
 
 ## コンテキストと生成速度
 
@@ -45,6 +105,20 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 - **コンテキスト過負荷アラート**：自動圧縮ライン（未取得時はモデル上限）の 80% 到達で黄色、95% 到達で赤色表示になります。
 - **生成速度とインジケーター**：直近完了リクエストの速度（`tok/s`）を表示します。生成中は呼吸ドットが速度に応じて色変化し（10 tok/s 未満は赤、10 以上 25 未満は黄、25 以上は緑）、完了後 15 秒間色を保持してからグレーに戻ります。
 - **コンテキスト内訳・直近リクエスト・ターン統計**：コンテキストを `Turn0` / `Read` / `Think` / `Write` の 4 区分で数値と割合表示し、直近リクエスト所要時間（例：`4.5s–8.6s`）やターン累計値も確認できます。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/prism-lens-popovers-dark-en.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/prism-lens-popovers-light-en.png" />
+    <img src="./docs/assets/prism-lens-popovers-light-en.png" alt="Prism Lens フッターバーとピン留めされたすりガラス製コンテキスト＆速度ポップオーバー" width="760" />
+  </picture>
+</p>
+
+<p align="center">
+  <img src="./docs/assets/demo-prism-lens-flow.gif" alt="Prism Lens インタラクションフロー：クォータホバー、コンテキストパネル固定、Overview Telemetry へのワンクリック展開" width="760" />
+  <br />
+  <sub>Prism Lens にホバーするとクォータやコンテキスト内訳（赤色の自動圧縮ライン付き）を即確認でき、クリックで右側の Overview Telemetry へ直結します。</sub>
+</p>
 
 ## クォータ
 
@@ -56,9 +130,29 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 
 リクエスト失敗時のみエラーレンズが自動表示され、ホバー／クリックで生のエラー内容と分類（クォータ枯渇、レート制限 `429`、切断、認証エラー、サーバービジー、不明）を確認できます。
 
+## Overview Telemetry
+
+会話ペインを圧迫しないネイティブ `320px` 幅の右側 Overview ドロワー内にコンパクトな `Telemetry` パネルを組み込み、ターン／セッション指標、コンテキスト＆速度推移グラフ、展開可能な **ターン履歴／リクエスト履歴** を一覧できます。
+
+<div align="center">
+
+| 静的テレメトリドロワー（自動ライト／ダーク対応） | 展開・グラフツールチップ・履歴操作 |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/assets/overview-telemetry-dark-en.png" /><source media="(prefers-color-scheme: light)" srcset="./docs/assets/overview-telemetry-light-en.png" /><img src="./docs/assets/overview-telemetry-light-en.png" alt="Overview Telemetry 右側ドロワーの推移グラフとターン／リクエスト履歴" width="340" /></picture> | <img src="./docs/assets/demo-overview-telemetry.gif" alt="Overview Telemetry ドロワーの展開／折りたたみ・グラフツールチップ・履歴明細操作" width="340" /> |
+
+</div>
+
 ## サイドバー統計
 
 会話ヘッダーの **… → Plugins → Agy Prism UI** から開くサイドバーで、会話全体の**統計**ビューを確認できます。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/sidebar-stats-dark-en.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/sidebar-stats-light-en.png" />
+    <img src="./docs/assets/sidebar-stats-light-en.png" alt="Agy Prism UI サイドバー統計フルビュー（キャッシュ状態、2 列クォータカード、推移グラフ、履歴）" width="540" />
+  </picture>
+</p>
 
 ## インストール方法
 

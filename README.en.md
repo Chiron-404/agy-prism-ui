@@ -15,6 +15,16 @@
 
 **Optical UI** (`Frost` / `Ivory` / `Noir` / `Graphite` palettes, frosted-glass surfaces, Gemini Prism halo marquee, and smooth stream fade-in), **Insights** (compact Home activity strip + 52-week dashboard & per-conversation token stats), **Overview Telemetry** panel, and **Prism Lens** (real-time context usage, model routing breakdown, multi-model quotas, cache status, and generation speed in the Antigravity composer footer). Hover any Lens to see its panel; click the Context Lens to expand Overview Telemetry.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark-en.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-light-en.png" />
+    <img src="./docs/assets/hero-light-en.png" alt="Agy Prism UI overview showing Optical UI, Prism Lens footer bar, and Overview Telemetry drawer" width="100%" />
+  </picture>
+  <br />
+  <sub>Automatically adapts to Light (<code>Frost</code>) and Dark (<code>Noir</code>) themes on GitHub: Optical UI conversation area, Prism Lens footer telemetry, and Overview Telemetry drawer.</sub>
+</p>
+
 ## Highlights
 
 - **Optical UI**: Light (`Frost`, `Ivory`) and Dark (`Noir`, `Graphite`) optical palettes, frosted-glass surfaces, Gemini Prism halo marquee, smooth stream fade-in, and collapsible/sticky code blocks.
@@ -31,11 +41,61 @@
   - **Visual Switches**: Toggle `Prism rim`, `Frosted glass`, `Stream fade`, and `Code fold`, or click `Reset native` to restore defaults in one click.
 - **3-Channel Built-in Hot Updater**: Click **Updates** in the Insights top bar to switch release channels, toggle **daily `09:00` / `19:00` auto-checks**, and apply one-click in-place hot updates (verified via SHA-256, using `ETag` `304` caching with a rate-limit-free `releases.atom` fallback).
 
+<div align="center">
+
+| Four Optical Palettes (`Frost` / `Ivory` / `Noir` / `Graphite`) | Appearance & 4-Language Popover |
+| :---: | :---: |
+| <img src="./docs/assets/optical-palettes-grid.png" alt="Comparison of the four Optical UI palettes: Light Frost, Light Ivory, Dark Noir, and Dark Graphite" width="480" /> | <img src="./docs/assets/appearance-popover-zh.png" alt="Insights top bar Appearance and 4-language live switcher popover" width="310" /> |
+
+</div>
+
+<p align="center">
+  <img src="./docs/assets/demo-i18n-optical-switch.gif" alt="Live switching across 4 languages (Simplified Chinese, Traditional Chinese, English, Japanese) and Optical palettes without restarting" width="820" />
+  <br />
+  <sub>Instant reload-free switching across <code>简中 / 繁中 / EN / 日本語</code> and Light palettes (<code>Frost</code> / <code>Ivory</code>) synced across Prism Lens and Insights.</sub>
+</p>
+
 | Channel | Branch / Tag | Audience & Scope |
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **Recommended default**: Verified stable releases with a clean UI for everyday use. |
 | `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **Early adopters**: Pre-release candidates tested before graduating to `main`. |
 | `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **Power users & extension devs**: Unlocks the sidebar **Settings** tab, custom CSS / layout overrides, and the `globalThis.__agyPrismExt` runtime extension bus. |
+
+## Insights Dashboard & Home Strip
+
+Local read-only log analytics powering a full 52-week dashboard (total tokens, cache hit rate, active streak, estimated cost breakdown, 6 heatmap palettes, daily cell popovers, and 14-day / monthly charts) plus a compact 14-day / 84-day strip embedded on the Home screen.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/insights-dashboard-dark-en.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/insights-dashboard-light-en.png" />
+    <img src="./docs/assets/insights-dashboard-light-en.png" alt="Insights 52-week activity dashboard with Total tokens breakdown hover popover" width="860" />
+  </picture>
+</p>
+
+<details>
+<summary>Watch interactive Insights dashboard demo (KPI popover, daily cell pin & 6-palette live switching)</summary>
+
+<p align="center">
+  <img src="./docs/assets/demo-insights-interactive.gif" alt="Interactive Insights dashboard demo showing KPI hover breakdown, pinned daily cell details, and heatmap color swatches" width="860" />
+</p>
+
+</details>
+
+<p align="center">
+  <img src="./docs/assets/demo-home-card-expand.gif" alt="Home screen Insights activity strip smoothly toggling between 14-day and 84-day views" width="760" />
+  <br />
+  <sub>One-click toggle between the compact 14-day strip and expanded 84-day heatmap directly on the Home view with live daily tooltips.</sub>
+</p>
+
+<details>
+<summary>Compare Home 14-day vs. 84-day expanded views</summary>
+
+<p align="center">
+  <img src="./docs/assets/insights-home-card-en.png" alt="Static comparison of the Home Insights card in collapsed 14-day and expanded 84-day states" width="760" />
+</p>
+
+</details>
 
 ## Context & Speed
 
@@ -45,6 +105,20 @@ Shows context usage percentage, cache hit rate, and cache status (limits are rea
 - **Context overload alert**: The Lens percentage turns yellow at 80% and red at 95% of the context compaction threshold (falling back to model max context if unavailable).
 - **Generation speed & indicator**: Shows the speed (`tok/s`) of the latest completed request; a breathing dot shifts color while generating (red below 10 tok/s, yellow from 10 to under 25, green at 25 and above) and holds its color for 15 seconds after stopping before turning gray.
 - **Context breakdown, last request & turn metrics**: Splits context into `turn0`, `read`, `think`, and `write` with token counts and shares, alongside latest request duration (e.g. `4.5s–8.6s`) and cumulative turn stats.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/prism-lens-popovers-dark-en.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/prism-lens-popovers-light-en.png" />
+    <img src="./docs/assets/prism-lens-popovers-light-en.png" alt="Prism Lens composer footer bar and pinned frosted-glass Context & Speed popover" width="760" />
+  </picture>
+</p>
+
+<p align="center">
+  <img src="./docs/assets/demo-prism-lens-flow.gif" alt="Prism Lens interactive flow: Quota hover, Context popover pin, and one-click expand to Overview Telemetry" width="760" />
+  <br />
+  <sub>Hover any Prism Lens pill for live Quota and Context breakdowns (including the red auto-compact threshold marker), or click to jump into Overview Telemetry.</sub>
+</p>
 
 ## Quota
 
@@ -56,9 +130,29 @@ Shows the remaining 5-hour and weekly quotas and reset countdowns across matched
 
 An Error Lens appears automatically only when a request fails; hover or click it to inspect the raw error and classification (quota exhausted, rate limited `429`, disconnected, authentication error, service busy, or unknown reason).
 
+## Overview Telemetry
+
+Embeds a compact `Telemetry` drawer directly inside Antigravity's native `320px` right-hand Overview panel—surfacing turn and session metrics, context/speed trend charts, and click-to-expand **Turn History** and **Request History** without crowding the conversation pane.
+
+<div align="center">
+
+| Static Telemetry Drawer (Auto Light/Dark) | Interactive Collapse, Tooltips & History |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/assets/overview-telemetry-dark-en.png" /><source media="(prefers-color-scheme: light)" srcset="./docs/assets/overview-telemetry-light-en.png" /><img src="./docs/assets/overview-telemetry-light-en.png" alt="Overview Telemetry right-hand drawer with trend sparklines and Turn/Request history" width="340" /></picture> | <img src="./docs/assets/demo-overview-telemetry.gif" alt="Interactive Overview Telemetry drawer: expand/collapse, chart tooltips, and Turn/Request history inspection" width="340" /> |
+
+</div>
+
 ## Sidebar Statistics
 
 Open **… → Plugins → Agy Prism UI** from the conversation header to view the full **Statistics** pane.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/sidebar-stats-dark-en.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/sidebar-stats-light-en.png" />
+    <img src="./docs/assets/sidebar-stats-light-en.png" alt="Agy Prism UI full Sidebar Statistics view with cache status, dual-column quotas, sparklines, and turn history" width="540" />
+  </picture>
+</p>
 
 ## Installation
 

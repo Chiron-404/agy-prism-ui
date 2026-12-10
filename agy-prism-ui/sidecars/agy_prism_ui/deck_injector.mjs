@@ -1877,11 +1877,13 @@ function installRuntime(owner, hash) {
         }
         pageHost = document.createElement('div');
         pageHost.id = 'agy-heatmap-page-host';
-        pageHost.style.cssText = 'position:absolute;inset:0;z-index:45;display:block;';
+        pageHost.style.cssText = 'position:absolute;inset:0;z-index:45;display:block;-webkit-app-region:no-drag;app-region:no-drag;';
         pageHost.attachShadow({ mode: 'open' });
       }
       lastPageHost = pageHost;
       if (pageHost.parentElement !== pane) pane.appendChild(pageHost);
+      if (pageHost.style.webkitAppRegion !== 'no-drag') pageHost.style.webkitAppRegion = 'no-drag';
+      if (pageHost.style.appRegion !== 'no-drag') pageHost.style.appRegion = 'no-drag';
       if (pageHost.style.display !== 'block') pageHost.style.display = 'block';
       hmUi.renderFullHeatmap(pageHost.shadowRoot, heatmapData, {
         showClose: true,

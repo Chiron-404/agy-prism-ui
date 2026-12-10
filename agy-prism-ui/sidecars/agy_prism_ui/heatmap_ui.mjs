@@ -1394,13 +1394,15 @@ export function createHeatmapRenderer() {
           font-family: "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
           font-variant-numeric: tabular-nums;
           -webkit-font-smoothing: antialiased;
+          -webkit-app-region: no-drag;
+          app-region: no-drag;
           box-sizing: border-box;
         }
         .hm-wrap *, .hm-wrap *::before, .hm-wrap *::after { box-sizing: border-box; }
         .hm-container {
           max-width: 1080px;
           margin: 0 auto;
-          padding: 18px 22px 28px;
+          padding: ${showClose ? '52px' : '18px'} 22px 28px;
           display: flex;
           flex-direction: column;
           gap: 14px;
@@ -1411,6 +1413,8 @@ export function createHeatmapRenderer() {
           justify-content: space-between;
           gap: 12px;
           flex-wrap: wrap;
+          -webkit-app-region: no-drag;
+          app-region: no-drag;
         }
         .hm-brand {
           display: inline-flex;
@@ -1446,6 +1450,8 @@ export function createHeatmapRenderer() {
           display: inline-flex;
           align-items: center;
           gap: 8px;
+          -webkit-app-region: no-drag;
+          app-region: no-drag;
         }
         .hm-live-pill {
           display: inline-flex;
@@ -1475,6 +1481,8 @@ export function createHeatmapRenderer() {
           font-size: 12.5px;
           font-weight: 500;
           cursor: pointer;
+          -webkit-app-region: no-drag;
+          app-region: no-drag;
           transition: background 0.15s ease, border-color 0.15s ease;
         }
         .hm-btn:hover {
@@ -2262,7 +2270,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
     const prefSig = prefs ? [prefs.language, prefs.opticalLightTheme, prefs.opticalDarkTheme, prefs.opticalPrismRim, prefs.opticalGlass, prefs.opticalMotion, prefs.opticalCodeTools, prefs.updateChannel, prefs.autoCheckUpdates].join(':') : '';
     const scaleSig = getScaleSignature(bucket?.weeks52?.scale);
     const updSig = getUpdateSignature(callbacks.updateStatus);
-    const renderKey = JSON.stringify([data?.generatedAt || 0, state.source, state.theme, dark, callbacks.showClose !== false, hasOpticalControl, hasUpdateControl, prefSig, scaleSig, updSig]);
+    const renderKey = JSON.stringify([35, data?.generatedAt || 0, state.source, state.theme, dark, callbacks.showClose !== false, hasOpticalControl, hasUpdateControl, prefSig, scaleSig, updSig]);
     if (root._hmRenderKey === renderKey) {
       const uPop = root.querySelector('.hm-upd-pop');
       const uBtn = root.querySelector('[data-hm-action="update-toggle"]');
@@ -2725,7 +2733,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   }
 
   return {
-    version: 34,
+    version: 35,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2744,4 +2752,4 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 34) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 35) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;

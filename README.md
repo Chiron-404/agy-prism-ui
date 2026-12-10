@@ -15,6 +15,16 @@
 
 为 Antigravity 桌面端提供 **Optical UI（白昼/午夜光学配色、通透玻璃质感、Gemini 棱镜流光与流式渐现动效）**、**Insights（首页近 14 天活动条、52 周热力图与会话用量统计）**、**Overview 会话遥测展开面板** 以及 **Prism Lens（输入框底栏实时遥测透镜）**（上下文占用、模型路由分工、多模型配额、缓存状态和生成速度）。悬停透镜即可查看面板详情，点击上下文透镜可一键展开右侧 Overview Telemetry 面板。
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark-zh.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-light-zh.png" />
+    <img src="./docs/assets/hero-light-zh.png" alt="Agy Prism UI 全景预览（Optical UI、Prism Lens 底栏透镜与 Overview Telemetry 面板）" width="100%" />
+  </picture>
+  <br />
+  <sub>随系统自动适配深浅色模式（Dark <code>Noir</code> / Light <code>Frost</code>）：Optical UI 对话区、Prism Lens 底栏透镜与右侧 Overview Telemetry 抽屉。</sub>
+</p>
+
 ## 核心特性
 
 - **Optical UI**：浅色（`Frost` 白昼 / `Ivory` 晨光）与深色（`Noir` 午夜 / `Graphite` 暮色）光学配色、通透玻璃质感、Gemini 棱镜流光、流式输出渐现动效与长代码块折叠/吸顶工具栏。
@@ -31,11 +41,61 @@
   - **视觉与动效开关**：按需开关 `棱镜流光`、`玻璃质感`、`渐现动效` 与 `代码折叠`，并可通过 `还原原生` 一键恢复默认视觉。
 - **三通道内置热更新**：点击 Insights 顶栏的 **「更新」** 按钮，可切换发行通道、开启或关闭 **每日 `09:00` / `19:00` 自动检查**，并一键原地热更新（更新包经 SHA-256 校验，检查采用 `ETag` `304` 缓存与无限流限制的 `releases.atom` 自动回退）。
 
+<div align="center">
+
+| 四套光学配色（`Frost` / `Ivory` / `Noir` / `Graphite`） | 外观与四语言悬浮弹窗 |
+| :---: | :---: |
+| <img src="./docs/assets/optical-palettes-grid.png" alt="Optical UI 四套光学配色对比（Light Frost、Light Ivory、Dark Noir、Dark Graphite）" width="480" /> | <img src="./docs/assets/appearance-popover-zh.png" alt="Insights 顶栏外观与四语言切换浮窗" width="310" /> |
+
+</div>
+
+<p align="center">
+  <img src="./docs/assets/demo-i18n-optical-switch.gif" alt="四语言（简中 / 繁中 / EN / 日本語）与光学配色实时无刷新切换演示" width="820" />
+  <br />
+  <sub>实时切换 <code>简中 / 繁中 / EN / 日本語</code> 与浅色光学配色（<code>Frost</code> 白昼 / <code>Ivory</code> 晨光），Prism Lens 与 Insights 同步即时生效。</sub>
+</p>
+
 | 通道 | 分支 / 版本标签 | 适用人群与特性 |
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **默认推荐**：日常使用首选，包含经过验证的稳定功能与简洁界面。 |
 | `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **抢先体验**：即将并入正式版的新功能与多语言细节预览。 |
 | `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **进阶定制与扩展开发**：额外开放侧栏「设置」页、自定义 CSS／版式覆写与 `globalThis.__agyPrismExt` 扩展总线。 |
+
+## Insights 洞察看板与首页活动条
+
+纯本地只读解析历史会话日志，提供覆盖全年的 52 周洞察看板（总 Token / 缓存命中 / 活跃连续天数 / 估算费用拆解、6 套热力图调色板、日历单日明细与近 14 天 / 月度趋势）以及嵌入首页的紧凑 14 天 / 84 天活动条。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/insights-dashboard-dark-zh.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/insights-dashboard-light-zh.png" />
+    <img src="./docs/assets/insights-dashboard-light-zh.png" alt="Insights 52 周活动洞察看板与累计总 Token 悬浮拆解明细" width="860" />
+  </picture>
+</p>
+
+<details>
+<summary>查看 Insights 看板交互动图（KPI 拆解、单日格子钉选与 6 色热力图实时换肤）</summary>
+
+<p align="center">
+  <img src="./docs/assets/demo-insights-interactive.gif" alt="Insights 看板交互演示：悬停总用量 KPI、查看单日详细用量与切换热力图配色" width="860" />
+</p>
+
+</details>
+
+<p align="center">
+  <img src="./docs/assets/demo-home-card-expand.gif" alt="首页嵌入式 Insights 活动热力图卡片 14 天与 84 天视图平滑展开收起演示" width="760" />
+  <br />
+  <sub>首页活动热力图支持一键在紧凑 14 天与展开 84 天视图间平滑切换，并实时显示单日 Token 与会话数提示。</sub>
+</p>
+
+<details>
+<summary>对比首页 14 天 / 84 天静态展开形态</summary>
+
+<p align="center">
+  <img src="./docs/assets/insights-home-card-zh.png" alt="首页活动热力图卡片 14 天收起态与 84 天展开态静态对比" width="760" />
+</p>
+
+</details>
 
 ## 上下文与速度
 
@@ -45,6 +105,20 @@
 - **上下文过载提醒**：上下文接近自动压缩线（未识别压缩线时按模型上限）80% 时透镜数字变黄，95% 时变红。
 - **生成速度与速度动效**：显示最近一次已完成请求的速度（`tok/s`）；模型生成时呼吸圆点按速度变色（低于 10 tok/s 红色，10 至低于 25 黄色，25 及以上绿色），结束后保持颜色 15 秒再变灰。
 - **上下文明细、最近请求与本轮统计**：将上下文拆分为首轮、读取、思考、写入四部分展示数值和占比，并显示最近一次请求耗时（如 `4.5s–8.6s`）及本轮累计指标。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/prism-lens-popovers-dark-zh.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/prism-lens-popovers-light-zh.png" />
+    <img src="./docs/assets/prism-lens-popovers-light-zh.png" alt="Prism Lens 底栏透镜与钉选的上下文／速度毛玻璃悬浮面板" width="760" />
+  </picture>
+</p>
+
+<p align="center">
+  <img src="./docs/assets/demo-prism-lens-flow.gif" alt="Prism Lens 底栏透镜交互流程：配额悬停、上下文面板钉选与一键展开 Overview Telemetry" width="760" />
+  <br />
+  <sub>悬停 Prism Lens 即刻查看配额与上下文明细（含红线自动压缩刻度），点击透镜或右上角展开图标直达右侧 Overview Telemetry 抽屉。</sub>
+</p>
 
 ## 额度
 
@@ -56,9 +130,29 @@
 
 仅在请求失败时自动弹出报错透镜，悬停或点击可在面板查看原始报错与分类说明（额度耗尽、限流 429、断连、验证异常、服务繁忙、未知原因）。
 
+## Overview 会话遥测
+
+在不占用主聊天视野的原生 `320px` 右侧 Overview 抽屉中嵌入紧凑 `Telemetry` 面板，直观呈现单轮与会话级遥测指标、上下文波动与速度趋势图，以及可展开查看单次请求与思维链明细的「轮次历史 / 请求历史」。
+
+<div align="center">
+
+| 静态遥测抽屉（深浅色自适应） | 交互折叠与历史明细展开 |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/assets/overview-telemetry-dark-zh.png" /><source media="(prefers-color-scheme: light)" srcset="./docs/assets/overview-telemetry-light-zh.png" /><img src="./docs/assets/overview-telemetry-light-zh.png" alt="Overview Telemetry 右侧抽屉遥测面板（趋势图与轮次历史）" width="340" /></picture> | <img src="./docs/assets/demo-overview-telemetry.gif" alt="Overview Telemetry 抽屉展开折叠、图表图例悬停与轮次/请求历史明细交互" width="340" /> |
+
+</div>
+
 ## 侧栏统计
 
 在对话顶部 **… → Plugins → Agy Prism UI** 打开侧栏，可查看完整的会话**统计**视图。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/sidebar-stats-dark-zh.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/sidebar-stats-light-zh.png" />
+    <img src="./docs/assets/sidebar-stats-light-zh.png" alt="Agy Prism UI 侧栏完整统计视图（缓存状态、双栏配额卡片、波动图与历史列表）" width="540" />
+  </picture>
+</p>
 
 ## 安装
 

@@ -266,7 +266,13 @@ test('estimateRequestCostUsd prioritizes Hydrogen family over generic Orchestrat
   assert.ok(Math.abs(orchWorkerCost - 3.75) < 1e-6);
 
   const ui = createHeatmapRenderer();
-  assert.equal(ui.version, 34);
+  assert.equal(ui.version, 35);
+  const fullOverlayHtml = ui.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { showClose: true });
+  assert.ok(fullOverlayHtml.includes('padding: 52px 22px 28px;'));
+  assert.ok(fullOverlayHtml.includes('-webkit-app-region: no-drag;'));
+  assert.ok(fullOverlayHtml.includes('app-region: no-drag;'));
+  const standaloneHtml = ui.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { showClose: false });
+  assert.ok(standaloneHtml.includes('padding: 18px 22px 28px;'));
   assert.equal(typeof ui.buildDynamicPalette, 'function');
   assert.equal(typeof ui.cleanupHeatmapRoot, 'function');
   assert.equal(typeof ui.buildDayPopInner, 'function');

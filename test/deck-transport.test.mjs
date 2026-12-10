@@ -420,4 +420,8 @@ test('context overload coloring covers sidebar, overview (including collapsed), 
   assert.equal(ok, true);
   assert.equal(wrapNode.dataset.contextTone, 'error');
   assert.equal(badgeNode.textContent, '49%');
+
+  // Verify Insights overlay pageHost disables Electron titlebar drag capture.
+  assert.ok(code.includes('-webkit-app-region:no-drag;app-region:no-drag;'));
+  assert.ok(code.includes("if (pageHost.style.webkitAppRegion !== 'no-drag') pageHost.style.webkitAppRegion = 'no-drag';"));
 });
