@@ -14,12 +14,13 @@ This file documents user-facing feature additions, visual refinements, and stabi
   - **修复 Antigravity 2.38 侧边栏表面配色与 `New Conversation` 按钮样式**：`optical_theme.mjs`（`v21`）补全 `--shell`、`--shell-canvas` 与 `--onyx-*` 变量映射，使侧边栏与标题栏壳层正确随 Frost / Ivory / Noir / Graphite 主题切换，并为 `New Conversation` 提供克制的中性卡片浮起质感。
   - **统一侧边栏 `Insights` 导航视觉风格与对齐**：`deck_injector.mjs`（Dev 通道 `data-deck-ver="132"`）将 `#agy-heatmap-nav-btn` 对齐至原生 `gap-2 px-2.5` 与 `text-foreground` 并替换为 `16×16` 空心细线条图标，同时完整保留 Dev 扩展总线。
   - **动态缓存过期提示（纯本地只读统计）**：`heatmap.mjs` 复用现有 SQLite 只读扫描按子模型（`modelId`）结合家族先验平滑与加权 PAVA 单调回归推算存活概率，经 `server.mjs` / `deck_injector.mjs` 传入 `ui.mjs` 驱动底栏透镜告警并展示预计存活率与本地样本数。
-  - **修复 `Insights` 顶部 KPI 卡片展开浮窗对齐**：`heatmap_ui.mjs`（Dev 通道 `v37`）使 `.hm-kpi-pop` 与 `.hm-card` 外边框及内边距左右齐平，并保留 Dev 主题扩展能力。
+  - **修复 `Insights` 顶部 KPI 卡片展开浮窗对齐**：`heatmap_ui.mjs`（Dev 通道 `v38`）使 `.hm-kpi-pop` 与 `.hm-card` 外边框及内边距左右齐平，并保留 Dev 主题扩展能力。
   - **一次性统一全插件悬浮详情框风格**：在 `ui.mjs`（`v79`）中实现 `OPTICAL_TOOLTIP_CSS` 与 `bindOpticalTooltips`，全面接管 Prism Lens、`Overview → Telemetry`（Dev 通道 `overview_ui.mjs` `v11` / `data-ov-ver="10"`）、`Insights` 与侧栏所有原生 `title` 提示，同步保留 Dev Console 3 页签与全部扩展能力。
   - **手动 `/compact` 后即时刷新上下文占用**：`history.mjs` 与 `server.mjs` 在最新已完成压缩检查点晚于最后一次计费步骤时即时回落当前上下文估算，并仅清理压缩前的过载报错状态。
   - **全表面上下文过载变色修复**：为侧栏光学主题补全 `color-scheme` 与 `body[data-context-tone]` 样式、修复侧栏 `uiVersion`（`115`）检查，并在 `deck_injector.mjs` 与 `overview_ui.mjs`（含折叠态徽章）同步生效 `80%` 黄 / `95%` 红告警色。
   - **消除空闲态无效 DOM 写入（修复光标抖动）**：对 `optical_theme.mjs`（`v21`）、`ui.mjs`（`v79`）、`overview_ui.mjs`（`v11`）与 `deck_injector.mjs`（Dev 通道 `data-deck-ver="132"`）的所有周期性样式/属性/布局写入加变更守卫与 `layoutSig` 缓存，使空闲态宿主文档 DOM 变更降至 `0`。
   - **全局术语与文档同步**：统一自指界面命名为 **Prism Lens / 底栏透镜**，并同步四语言 README 动态缓存过期说明。
+  - **修复 Maximize 下 Electron 标题栏拖拽区遮挡 Insights 顶栏**：为 `#agy-heatmap-page-host` 与 `.hm-wrap`/`.hm-topbar`/`.hm-actions`/`.hm-btn` 添加 `-webkit-app-region: no-drag; app-region: no-drag;`，并将窗口内嵌模式顶部内边距提升至 `52px`（`heatmap_ui.mjs` Dev `v38` / `deck_injector.mjs`），彻底避开 `y <= 48` 拖拽区与原生窗口控制按钮。
 
 ### English
 
@@ -27,12 +28,13 @@ This file documents user-facing feature additions, visual refinements, and stabi
   - **Antigravity 2.38 Sidebar Shell & `New Conversation` Card Fix**: `optical_theme.mjs` (`v21`) maps `--shell`, `--shell-canvas`, and `--onyx-*` tokens cleanly and restores crisp elevated neutral card styling on `New Conversation`.
   - **Unified Sidebar `Insights` Nav Icon, Color & Alignment**: `deck_injector.mjs` (Dev `data-deck-ver="132"`) aligns `#agy-heatmap-nav-btn` to native `gap-2 px-2.5`, `text-foreground`, and a `16×16` hollow thin-stroke icon while preserving the `__agyPrismExt` extension bus.
   - **Dynamic Per-Model Cache Expiry Estimation (Local Read-Only)**: `heatmap.mjs`, `server.mjs`, `deck_injector.mjs`, and `ui.mjs` compute Beta-smoothed + weighted PAVA monotone survival estimates per `modelId` from local SQLite history and display localized survival percentages and sample counts.
-  - **Aligned Insights KPI Popover Width**: `heatmap_ui.mjs` (Dev `v37`) aligns `.hm-kpi-pop` flush with `.hm-card` while preserving dynamic theme registration.
+  - **Aligned Insights KPI Popover Width**: `heatmap_ui.mjs` (Dev `v38`) aligns `.hm-kpi-pop` flush with `.hm-card` while preserving dynamic theme registration.
   - **Unified Optical Glass Tooltips Across All Surfaces**: `ui.mjs` (`v79`), `overview_ui.mjs` (Dev `v11` / `data-ov-ver="10"`), `deck_injector.mjs`, `heatmap_ui.mjs`, and `server.mjs` replace all OS native sharp-bordered `title` tooltips with frosted-glass rounded tooltips while keeping Dev Console & extensions intact.
   - **Immediate Context Refresh After Manual `/compact`**: `history.mjs` and `server.mjs` immediately recompute active context from the latest completed checkpoint (`step_type = 23`) when it postdates the last billed step, clearing only pre-compaction context-overflow errors.
   - **Full-Surface Context Overload Warning Colors**: Adds `color-scheme` and `body[data-context-tone]` sidebar rules, fixes sidebar `uiVersion` (`115`), and applies `80%` yellow / `95%` red warning colors consistently across Prism Lens and `Overview → Telemetry` (including the collapsed badge).
   - **Zero Idle-State DOM Mutations (Eliminating Cursor Twitching)**: Adds change guards and `layoutSig` layout caching across `optical_theme.mjs` (`v21`), `ui.mjs` (`v79`), `overview_ui.mjs` (`v11`), and `deck_injector.mjs` (Dev `data-deck-ver="132"`) so idle polling emits zero light-DOM mutations.
   - **Terminology & Docs Synchronization**: Standardizes self-referential UI naming on **Prism Lens** and updates 4-language README cache expiry docs.
+  - **Prevented Electron Titlebar Drag Region Overlap on Insights Top Bar**: Adds `-webkit-app-region: no-drag; app-region: no-drag;` on `#agy-heatmap-page-host` and `.hm-wrap`/`.hm-topbar`/`.hm-actions`/`.hm-btn`, and raises in-window overlay `.hm-container` top padding to `52px` (`heatmap_ui.mjs` Dev `v38` / `deck_injector.mjs`) so top-right action buttons clear the `y <= 48` frameless drag strip and native window controls in maximized/narrow windows.
 
 ---
 
