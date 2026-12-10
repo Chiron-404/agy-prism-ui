@@ -266,12 +266,25 @@ test('estimateRequestCostUsd prioritizes Hydrogen family over generic Orchestrat
   assert.ok(Math.abs(orchWorkerCost - 3.75) < 1e-6);
 
   const ui = createHeatmapRenderer();
-  assert.equal(ui.version, 38);
+  assert.equal(ui.version, 39);
   const fullOverlayHtml = ui.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { showClose: true });
-  assert.ok(fullOverlayHtml.includes('padding: 52px 22px 28px;'));
+  assert.ok(fullOverlayHtml.includes('hm-shell'));
+  assert.ok(fullOverlayHtml.includes('hm-shell-bar'));
+  assert.ok(fullOverlayHtml.includes('hm-sheet'));
+  assert.ok(fullOverlayHtml.includes('.hm-sheet::after'));
+  assert.ok(fullOverlayHtml.includes('box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);'));
+  assert.ok(fullOverlayHtml.includes('height: 46px;'));
+  assert.ok(fullOverlayHtml.includes('-webkit-app-region: drag;'));
+  assert.ok(fullOverlayHtml.includes('border-radius: 12px;'));
+  assert.ok(fullOverlayHtml.includes('margin: 0 8px 8px var(--card-gap-left, 0px);'));
+  assert.ok(fullOverlayHtml.includes('padding: 24px 24px 28px;'));
   assert.ok(fullOverlayHtml.includes('-webkit-app-region: no-drag;'));
   assert.ok(fullOverlayHtml.includes('app-region: no-drag;'));
+  const darkOverlayHtml = ui.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { showClose: true, dark: true });
+  assert.ok(darkOverlayHtml.includes('box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);'));
   const standaloneHtml = ui.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { showClose: false });
+  assert.ok(!standaloneHtml.includes('hm-shell-bar'));
+  assert.ok(!standaloneHtml.includes('hm-sheet'));
   assert.ok(standaloneHtml.includes('padding: 18px 22px 28px;'));
   assert.equal(typeof ui.buildDynamicPalette, 'function');
   assert.equal(typeof ui.cleanupHeatmapRoot, 'function');

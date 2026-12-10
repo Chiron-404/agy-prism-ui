@@ -1382,8 +1382,68 @@ export function createHeatmapRenderer() {
     const activity = bucket?.activity || { activeDays: 0, currentStreak: 0, longestStreak: 0, peakDay: null };
     const defaultDay = pickDefaultDay(bucket);
 
-    const style = `
-      <style>
+    const shellBg = dark ? '#090a0e' : '#ebf1f8';
+    const hostWrapCss = showClose
+      ? `
+        :host {
+          display: block;
+          width: 100%;
+          height: 100%;
+          overflow: hidden;
+          background: var(--shell-canvas, var(--shell, var(--sidebar, ${shellBg})));
+          box-sizing: border-box;
+        }
+        .hm-shell {
+          display: flex;
+          flex-direction: column;
+          width: 100%;
+          height: 100%;
+          overflow: hidden;
+          background: var(--shell-canvas, var(--shell, var(--sidebar, ${shellBg})));
+        }
+        .hm-shell-bar {
+          flex-shrink: 0;
+          height: 46px;
+          width: 100%;
+          -webkit-app-region: drag;
+          app-region: drag;
+        }
+        .hm-sheet {
+          flex: 1;
+          min-height: 0;
+          position: relative;
+          margin: 0 8px 8px var(--card-gap-left, 0px);
+          border-radius: 12px;
+          overflow: hidden;
+          background: var(--background, ${dark ? '#0b1120' : '#f8fafc'});
+          -webkit-app-region: no-drag;
+          app-region: no-drag;
+          box-sizing: border-box;
+        }
+        .hm-sheet::after {
+          content: "";
+          position: absolute;
+          inset: 0;
+          border-radius: 12px;
+          pointer-events: none;
+          z-index: 45;
+          box-shadow: inset 0 0 0 0.5px ${dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.12)'};
+        }
+        .hm-wrap {
+          display: block;
+          width: 100%;
+          height: 100%;
+          overflow: auto;
+          background: transparent;
+          color: var(--foreground, ${dark ? '#f1f5f9' : '#0f172a'});
+          font-family: "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+          font-variant-numeric: tabular-nums;
+          -webkit-font-smoothing: antialiased;
+          -webkit-app-region: no-drag;
+          app-region: no-drag;
+          box-sizing: border-box;
+        }`
+      : `
         :host, .hm-wrap {
           display: block;
           width: 100%;
@@ -1397,12 +1457,16 @@ export function createHeatmapRenderer() {
           -webkit-app-region: no-drag;
           app-region: no-drag;
           box-sizing: border-box;
-        }
+        }`;
+
+    const style = `
+      <style>
+        ${hostWrapCss}
         .hm-wrap *, .hm-wrap *::before, .hm-wrap *::after { box-sizing: border-box; }
         .hm-container {
           max-width: 1080px;
           margin: 0 auto;
-          padding: ${showClose ? '52px' : '18px'} 22px 28px;
+          padding: ${showClose ? '24px 24px 28px' : '18px 22px 28px'};
           display: flex;
           flex-direction: column;
           gap: 14px;
@@ -1895,7 +1959,12 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
     const activeDaysVal = (lang === 'en' || lang === 'ja') ? `${activity.activeDays || 0}${daysUnit}` : `${activity.activeDays || 0} ${daysUnit}`;
     const peakDaySuffix = activity.peakDay ? ` · ${activity.peakDay.d.slice(5)}` : '';
 
-    return `${style}<div class="hm-wrap"><div class="hm-container">`
+    const wrapOpen = showClose
+      ? '<div class="hm-shell"><div class="hm-shell-bar" aria-hidden="true"></div><div class="hm-sheet"><div class="hm-wrap">'
+      : '<div class="hm-wrap">';
+    const wrapClose = showClose ? '</div></div></div>' : '</div>';
+
+    return `${style}${wrapOpen}<div class="hm-container">`
       + `<div class="hm-topbar">`
       + `  <div class="hm-brand"><span class="hm-logo">${iconSvg}</span><span class="hm-title">Insights</span><span class="hm-badge">${esc(hmT(lang, 'readonlyBadge'))}</span></div>`
       + `  <div class="hm-actions">`
@@ -1938,7 +2007,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
       + `  <div class="hm-card"><div class="hm-card-head"><span class="hm-card-title">${esc(hmT(lang, 'chart14d'))}</span><span class="hm-card-meta" data-hm-meta14>${esc(bucket?.last14Days?.length ? hmFmt(lang, 'chart14dToday', { val: fmtTok(bucket.last14Days.at(-1).t) }) : '')}</span></div>${bucket ? build14DaySvg(bucket.last14Days, theme, dark, lang) : ''}</div>`
       + `  <div class="hm-card"><div class="hm-card-head"><span class="hm-card-title">${esc(hmT(lang, 'chartMonthly'))}</span><span class="hm-card-meta" data-hm-meta-mon>${esc(bucket?.monthly?.length ? hmFmt(lang, 'chartMonthlyCum', { val: fmtTok(bucket.monthly.at(-1).cum) }) : '')}</span></div>${bucket ? buildMonthlySvg(bucket.monthly, theme, dark, lang) : ''}</div>`
       + `</div>`
-      + `</div></div>`;
+      + `</div>${wrapClose}`;
   }
 
   function getHomeCells(bucket, collapsed) {
@@ -2271,7 +2340,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
     const scaleSig = getScaleSignature(bucket?.weeks52?.scale);
     const updSig = getUpdateSignature(callbacks.updateStatus);
     const themeSig = Object.keys(THEMES).sort().join(',');
-    const renderKey = JSON.stringify([38, data?.generatedAt || 0, state.source, state.theme, dark, callbacks.showClose !== false, hasOpticalControl, hasUpdateControl, prefSig, scaleSig, updSig, themeSig]);
+    const renderKey = JSON.stringify([39, data?.generatedAt || 0, state.source, state.theme, dark, callbacks.showClose !== false, hasOpticalControl, hasUpdateControl, prefSig, scaleSig, updSig, themeSig]);
     if (root._hmRenderKey === renderKey) {
       const uPop = root.querySelector('.hm-upd-pop');
       const uBtn = root.querySelector('[data-hm-action="update-toggle"]');
@@ -2770,7 +2839,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   } catch {}
 
   return {
-    version: 38,
+    version: 39,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2791,4 +2860,4 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 38) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 39) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;
