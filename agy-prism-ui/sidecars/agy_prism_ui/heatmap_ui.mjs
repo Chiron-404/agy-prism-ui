@@ -1,4 +1,15 @@
-export function createHeatmapRenderer() {
+import { readFileSync } from 'node:fs';
+
+const PLUGIN_VERSION = (() => {
+  try {
+    return String(JSON.parse(readFileSync(new URL('../../plugin.json', import.meta.url), 'utf8'))?.version || '').replace(/^v/i, '');
+  } catch {
+    return '';
+  }
+})();
+
+export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION === 'string' ? PLUGIN_VERSION : '') {
+  const fallbackVer = String(defaultVersion || '').replace(/^v/i, '');
   const THEMES = {
     blue: {
       label: 'Cobalt',
@@ -616,7 +627,7 @@ export function createHeatmapRenderer() {
   function buildUpdatePanelHtml({ updateStatus, prefs, updOpen, hasUpdateControl, lang = 'zh-CN' }) {
     if (!hasUpdateControl) return '';
     const upd = updateStatus || {};
-    const curVer = String(upd.currentVersion || '2.1.4-dev').replace(/^v/i, '');
+    const curVer = String(upd.currentVersion || fallbackVer).replace(/^v/i, '');
     const channel = ['stable', 'preview', 'dev'].includes(prefs?.updateChannel || upd.channel) ? (prefs?.updateChannel || upd.channel) : 'stable';
     const autoCheck = prefs?.autoCheckUpdates !== undefined ? prefs.autoCheckUpdates !== false : upd.autoCheckUpdates !== false;
     const latest = upd.latest || null;
@@ -665,7 +676,7 @@ export function createHeatmapRenderer() {
     return `<div class="hm-upd-wrap">`
       + `<button type="button" class="hm-btn hm-upd-btn" data-hm-action="update-toggle" aria-expanded="${updOpen ? 'true' : 'false'}">${esc(hmT(lang, 'updates'))}${hasBadge ? '<span class="hm-upd-dot" aria-hidden="true"></span>' : ''}</button>`
       + `<div class="hm-upd-pop" data-open="${updOpen ? 'true' : 'false'}" aria-hidden="${updOpen ? 'false' : 'true'}">`
-      + `  <div class="hm-upd-head"><span class="hm-upd-ver">${esc(hmFmt(lang, 'updCurrent', { ver: curVer }))}</span><span class="hm-upd-ch">${esc(chNames[channel] || channel)}</span></div>`
+      + `  <div class="hm-upd-head"><span class="hm-upd-ver">${curVer ? esc(hmFmt(lang, 'updCurrent', { ver: curVer })) : ''}</span><span class="hm-upd-ch">${esc(chNames[channel] || channel)}</span></div>`
       + `  <div class="hm-opt-row"><span class="hm-opt-lbl">${esc(hmT(lang, 'updChannelLabel'))}</span><span class="hm-opt-picks">`
       + `    <button type="button" class="hm-opt-pick" data-upd-channel="stable" data-active="${channel === 'stable'}">${esc(chNames.stable)}</button>`
       + `    <button type="button" class="hm-opt-pick" data-upd-channel="preview" data-active="${channel === 'preview'}">${esc(chNames.preview)}</button>`
@@ -1412,7 +1423,7 @@ export function createHeatmapRenderer() {
           flex: 1;
           min-height: 0;
           position: relative;
-          margin: 0 8px 8px var(--card-gap-left, 0px);
+          margin: 0 8px 8px var(--agy-hm-gap-left, var(--card-gap-left, 0px));
           border-radius: 12px;
           overflow: hidden;
           background: var(--background, ${dark ? '#0b1120' : '#f8fafc'});
@@ -2340,7 +2351,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
     const scaleSig = getScaleSignature(bucket?.weeks52?.scale);
     const updSig = getUpdateSignature(callbacks.updateStatus);
     const themeSig = Object.keys(THEMES).sort().join(',');
-    const renderKey = JSON.stringify([39, data?.generatedAt || 0, state.source, state.theme, dark, callbacks.showClose !== false, hasOpticalControl, hasUpdateControl, prefSig, scaleSig, updSig, themeSig]);
+    const renderKey = JSON.stringify([40, data?.generatedAt || 0, state.source, state.theme, dark, callbacks.showClose !== false, hasOpticalControl, hasUpdateControl, prefSig, scaleSig, updSig, themeSig]);
     if (root._hmRenderKey === renderKey) {
       const uPop = root.querySelector('.hm-upd-pop');
       const uBtn = root.querySelector('[data-hm-action="update-toggle"]');
@@ -2839,7 +2850,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   } catch {}
 
   return {
-    version: 39,
+    version: 40,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2860,4 +2871,4 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 39) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})();`;
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 40) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})(${JSON.stringify(PLUGIN_VERSION)});`;

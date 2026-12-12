@@ -542,7 +542,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       if (pill) {
         const nextLabel = `${t.requestFailure}: ${view.label}`;
         if (pill.getAttribute?.('aria-label') !== nextLabel) pill.setAttribute('aria-label', nextLabel);
-        setTooltip(pill, [view.label, view.detail, view.diagnostic].filter(Boolean).join('\n'));
+        setTooltip(pill, '');
       }
     }
     return view;
@@ -1432,7 +1432,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     };
   }
 
-  return { version: 79, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
+  return { version: 81, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 79) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 81) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;

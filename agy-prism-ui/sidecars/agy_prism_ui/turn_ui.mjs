@@ -69,10 +69,19 @@ export function createTurnPresentation(formatTokens) {
   }
   function renderTurnMetrics(root, data, labels, prefs = {}, nowMs = Date.now()) {
     const view = turnMetricsText(data || {}, labels, nowMs);
+    const nextHidden = prefs.showTurnMetrics === false || !data;
     for (const block of root.querySelectorAll('[data-turn-metrics-block]')) {
-      block.hidden = prefs.showTurnMetrics === false || !data;
-      for (const node of block.querySelectorAll('[data-turn-metric]')) node.textContent = view[node.dataset.turnMetric];
-      for (const row of block.querySelectorAll('[data-turn-row]')) row.title = view[row.dataset.turnRow + 'Title'];
+      if (block.hidden !== nextHidden) block.hidden = nextHidden;
+      for (const node of block.querySelectorAll('[data-turn-metric]')) {
+        const nextVal = view[node.dataset.turnMetric];
+        if (node.textContent !== nextVal) node.textContent = nextVal;
+      }
+      for (const row of block.querySelectorAll('[data-turn-row]')) {
+        const nextTip = view[row.dataset.turnRow + 'Title'];
+        if (nextTip && (row.hasAttribute?.('title') || row.getAttribute?.('data-agy-tip') !== nextTip) && row.title !== nextTip) {
+          row.title = nextTip;
+        }
+      }
     }
     return view;
   }

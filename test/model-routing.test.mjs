@@ -55,6 +55,16 @@ test('classifyModelInfo distinguishes Orchestrator plan vs execute phases and st
   assert.equal(claude.isOrchestrator, false);
   assert.equal(claude.shortName, 'Sonnet 5.5');
   assert.equal(claude.effort, 'High');
+
+  const hydroTiered = classifyModelInfo({ modelNum: 1530 });
+  assert.equal(hydroTiered.shortName, 'Hydrogen');
+  assert.equal(hydroTiered.effort, 'High');
+  const hydroExplicitSlug = classifyModelInfo({ modelNum: 1530, configSlug: 'gemini-4-hydrogen-xhigh' });
+  assert.equal(hydroExplicitSlug.shortName, 'Hydrogen');
+  assert.equal(hydroExplicitSlug.effort, 'XHigh');
+  const carbon = classifyModelInfo({ modelNum: 1427 });
+  assert.equal(carbon.shortName, 'Carbon');
+  assert.equal(carbon.effort, 'High');
 });
 
 test('summarizeStepModelState tracks live Orchestrator handoff from plan to execute and builds model breakdown', () => {

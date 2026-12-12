@@ -6,6 +6,30 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.5-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.5-dev) — 2026-12-12 (Dev Channel)
+
+### 中文
+
+- **同步 `v2.1.5` 正式版全部改进与修复**：
+  - **优化请求失败 Prism Lens 详情浮窗（`ui.mjs` `v81` / `deck_injector.mjs` Dev 通道 `data-deck-ver="133"`）**：移除报错圆角按钮上重复触发的 `.agy-opt-tip` 悬浮气泡，仅保留与其他 Prism Lens 一致的点击可固定面板 `.dk-error-pop`；将 `.dk-error-pop` 宽度放宽至 `min(340px, ...)`、缩小说明与灰色原始报错字号（`12px` / `11px`）、开启面板文字选中复制，并区分浮窗内拖选越界松手与外部/键盘触发关闭。
+  - **Antigravity `2.40.0` 兼容修复（`heatmap.mjs` / `heatmap_ui.mjs` Dev `v40` / `deck_injector.mjs` / `model_routing.mjs` / `turn_ui.mjs` / `server.mjs`）**：
+    - `heatmap.mjs` 解析 `parent_references.data` 长度定界字段 `6` 并逐行容错，同时在 `conversation_summaries.db` 排除自引用父 ID，防止主会话 `/compact` 后被误判为子智能体。
+    - `deck_injector.mjs` 监听当前主视图 `.agy-sheet[data-sidebar-closed]` 同步 `--agy-hm-gap-left`（`8px` / `0px`），并在视图暂缺 `.agy-sheet` 时撤回内联覆盖以保留原生 `--card-gap-left` 回退。
+    - `model_routing.mjs` 补全 `1530`（`gemini-4-hydrogen-tiered-high`）与 `1427`（`gemini-4-carbon`）兜底并确保显式 `modelName` / `configSlug` / `modelId` 优先；`turn_ui.mjs` 改为幂等写入并升级 Sidebar `uiVersion` 至 `116`；`heatmap_ui.mjs` 改为从 `plugin.json` 读取默认版本号。
+- **保留 `dev` 通道全部专属能力**：完整保留三页签 Dev Console、持久化扩展管理器与 `__agyPrismExt v3`、Dev 主题注册及样式实验区（`dev_config.mjs` / `dev_console.mjs` 同步为 `2.1.5-dev`）。
+
+### English
+
+- **Merged all `v2.1.5` improvements & fixes**:
+  - **Refined Request Failure Prism Lens Popover (`ui.mjs` `v81` / `deck_injector.mjs` Dev `data-deck-ver="133"`)**: Removes the duplicate `.agy-opt-tip` hover tooltip on the error pill so only the click-to-pin `.dk-error-pop` renders; widens `.dk-error-pop` to `min(340px, ...)`, shrinks muted detail and raw diagnostic font sizes (`12px` / `11px`), enables text selection & copying inside the popover, and safeguards overshoot drag-selection while keeping outside pointerdown and keyboard dismissals intact.
+  - **Antigravity `2.40.0` Compatibility Fixes (`heatmap.mjs` / `heatmap_ui.mjs` Dev `v40` / `deck_injector.mjs` / `model_routing.mjs` / `turn_ui.mjs` / `server.mjs`)**:
+    - `heatmap.mjs` decodes length-delimited field `6` in `parent_references.data` per row with safe malformed-row handling and excludes self-referential parent IDs in `conversation_summaries.db` so compacted main conversations are not counted as subagents.
+    - `deck_injector.mjs` mirrors `.agy-sheet[data-sidebar-closed]` onto `--agy-hm-gap-left` and removes the inline override when `.agy-sheet` is absent to keep `--card-gap-left` fallback reachable.
+    - `model_routing.mjs` adds `1530` and `1427` numeric fallbacks without overriding explicit `modelName` / `configSlug` / `modelId` effort; `turn_ui.mjs` guards redundant tooltip writes alongside Sidebar `uiVersion` bump to `116`; `heatmap_ui.mjs` defaults its version label to `plugin.json`.
+- **Preserves all `dev`-channel capabilities**: Retains the 3-tab Dev Console, file-backed extensions manager with `__agyPrismExt v3`, dynamic theme registration, and Style & Layout Lab (`dev_config.mjs` / `dev_console.mjs` synced to `2.1.5-dev`).
+
+---
+
 ## [v2.1.4-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.4-dev) — 2026-12-08 (Dev Channel)
 
 ### 中文

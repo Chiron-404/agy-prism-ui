@@ -96,7 +96,7 @@ export function createDevStore(configPath, cssPath) {
   };
 }
 
-export function buildAiDevPrompt({ pluginDir = '', extensionsDir = '', version = '2.1.4-dev', schemaSample = null } = {}) {
+export function buildAiDevPrompt({ pluginDir = '', extensionsDir = '', version = '2.1.5-dev', schemaSample = null } = {}) {
   const dir = pluginDir || '~/.gemini/config/plugins/agy-prism-ui';
   const extDir = extensionsDir || '~/.gemini/config/agy-prism-ui/extensions';
   const lines = [
