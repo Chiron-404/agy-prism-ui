@@ -266,7 +266,7 @@ test('estimateRequestCostUsd prioritizes Hydrogen family over generic Orchestrat
   assert.ok(Math.abs(orchWorkerCost - 3.75) < 1e-6);
 
   const ui = createHeatmapRenderer();
-  assert.equal(ui.version, 37);
+  assert.equal(ui.version, 38);
   const fullOverlayHtml = ui.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { showClose: true });
   assert.ok(fullOverlayHtml.includes('hm-shell'));
   assert.ok(fullOverlayHtml.includes('hm-shell-bar'));
@@ -276,7 +276,7 @@ test('estimateRequestCostUsd prioritizes Hydrogen family over generic Orchestrat
   assert.ok(fullOverlayHtml.includes('height: 46px;'));
   assert.ok(fullOverlayHtml.includes('-webkit-app-region: drag;'));
   assert.ok(fullOverlayHtml.includes('border-radius: 12px;'));
-  assert.ok(fullOverlayHtml.includes('margin: 0 8px 8px var(--card-gap-left, 0px);'));
+  assert.ok(fullOverlayHtml.includes('margin: 0 8px 8px var(--agy-hm-gap-left, var(--card-gap-left, 0px));'));
   assert.ok(fullOverlayHtml.includes('padding: 24px 24px 28px;'));
   assert.ok(fullOverlayHtml.includes('-webkit-app-region: no-drag;'));
   assert.ok(fullOverlayHtml.includes('app-region: no-drag;'));
@@ -768,6 +768,14 @@ test('Insights update UI renders channel controls, one-click update button, and 
   const home = ui.buildHomeHtml(data, { updateStatus });
   assert.ok(home.includes('data-hm-home="update"'));
   assert.ok(home.includes('新版本 v2.0.4'));
+
+  // Missing updateStatus must use current plugin.json version (never stale 2.1.4) or empty string when omitted.
+  const noStatusDefault = ui.buildFullHtml(data, { hasUpdateControl: true });
+  assert.ok(!noStatusDefault.includes('2.1.4'));
+  assert.ok(noStatusDefault.includes('当前 v2.1.5'));
+  const noStatusEmpty = createHeatmapRenderer('').buildFullHtml(data, { hasUpdateControl: true });
+  assert.ok(!noStatusEmpty.includes('2.1.4'));
+  assert.ok(noStatusEmpty.includes('<span class="hm-upd-ver"></span>'));
 });
 
 test('dynamic cache decay models learn per-sub-model curves, preserve monotonicity, and fall back safely', () => {
@@ -862,6 +870,91 @@ test('dynamic cache decay models learn per-sub-model curves, preserve monotonici
     agg.getSnapshot({ force: true, nowMs });
     const afterSnap = agg.getCacheEstimate('gemini-4-neon-high', 'Gemini 4 Neon (High)', { triggerWarmup: false });
     assert.equal(afterSnap.totalSamples, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('readConversationHeatmapRecord distinguishes compacted self-referential parent_references from real subagents', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-hm-subagent-'));
+  const appDir = join(dir, 'app');
+  mkdirSync(appDir, { recursive: true });
+  const mainId = 'aaaaaaaa-1111-2222-3333-444444444444';
+  const badRowMainId = 'cccccccc-1111-2222-3333-444444444444';
+  const subId = 'bbbbbbbb-1111-2222-3333-444444444444';
+  const summariesPath = join(dir, 'conversation_summaries.db');
+  const sec = Math.floor(new Date(2026, 11, 12, 10, 0, 0).getTime() / 1000);
+  const prRow = (stepId, cascadeId) => Buffer.concat([
+    fieldBytes(1, Buffer.from(stepId)),
+    fieldVarint(3, 4),
+    fieldVarint(5, 2),
+    fieldBytes(6, Buffer.from(cascadeId)),
+  ]);
+  const fieldFixed32 = (fn, raw4) => Buffer.concat([Buffer.from([(fn << 3) | 5]), Buffer.from(raw4, 'utf8').subarray(0, 4)]);
+
+  const writeDb = (id, parentRows) => {
+    const p = join(appDir, `${id}.db`);
+    const db = new DatabaseSync(p);
+    try {
+      db.exec(`
+        CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB);
+        CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+        CREATE TABLE parent_references (idx INTEGER PRIMARY KEY, data BLOB);
+      `);
+      db.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(0, buildStepMeta(sec));
+      db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(0, buildGenRow({
+        stepIndices: [0],
+        modelId: 'gemini-4-neon',
+        modelName: 'Gemini 4 Neon (High)',
+        uncachedIn: 5000,
+        cachedIn: 5000,
+        think: 500,
+        reply: 200,
+      }));
+      const stmt = db.prepare('INSERT INTO parent_references (idx, data) VALUES (?, ?)');
+      parentRows.forEach((val, idx) => stmt.run(idx, val));
+    } finally {
+      db.close();
+    }
+    return p;
+  };
+
+  try {
+    // Main compacted conv has self-ref + fixed32 wire-type 5 fake field 6; must NOT count as subagent.
+    const mainDbPath = writeDb(mainId, [
+      prRow('step-0', mainId),
+      Buffer.concat([fieldBytes(1, Buffer.from('step-fixed32')), fieldFixed32(6, 'abcd')]),
+    ]);
+    // Integer row followed by valid true-parent row must not swallow the valid row.
+    const badRowChildDb = writeDb(badRowMainId, [42, prRow('step-1', mainId)]);
+    // Real subagent that was itself compacted (self-ref in parent_references, distinct parent in summaries DB).
+    const subDbPath = writeDb(subId, [prRow('step-0', subId)]);
+
+    const sumDb = new DatabaseSync(summariesPath);
+    try {
+      sumDb.exec(`
+        CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, parent_conversation_id TEXT NOT NULL DEFAULT '', nesting_depth INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE conversation_parents (conversation_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL) WITHOUT ROWID;
+      `);
+      sumDb.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?)').run(mainId, mainId, 0);
+      sumDb.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?)').run(subId, mainId, 1);
+      sumDb.prepare('INSERT INTO conversation_parents VALUES (?, ?)').run(mainId, mainId);
+      sumDb.prepare('INSERT INTO conversation_parents VALUES (?, ?)').run(subId, mainId);
+    } finally {
+      sumDb.close();
+    }
+
+    assert.equal(readConversationHeatmapRecord(mainDbPath, 'app').isSubagent, false);
+    assert.equal(readConversationHeatmapRecord(badRowChildDb, 'app').isSubagent, true);
+
+    const agg = createHeatmapAggregator({
+      sources: [{ key: 'app', dir: appDir }],
+      summariesPath,
+      ttlMs: 60_000,
+    });
+    const snap = agg.getSnapshot({ force: true, nowMs: new Date(2026, 11, 12, 12, 0, 0).getTime() });
+    assert.equal(snap.sources.all.totals.mainCount, 1);
+    assert.equal(snap.sources.all.totals.subagentCount, 2);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

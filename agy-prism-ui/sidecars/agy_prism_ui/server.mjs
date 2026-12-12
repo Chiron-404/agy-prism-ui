@@ -317,7 +317,7 @@ function resolveLatestConvId() {
 
 async function makeEmptyContextResult() {
   return {
-    uiVersion: 115,
+    uiVersion: 116,
     turnSpeed: null,
     turnMetrics: null,
     history: null,
@@ -370,7 +370,7 @@ async function inspectConversation(convId, exact = false) {
   const snapshot = conversationCache.read(join(CONV_DIR, `${targetId}.db`), prefs.showTurnMetrics);
   if (!snapshot) return await makeEmptyContextResult();
   return {
-    uiVersion: 115,
+    uiVersion: 116,
     ...snapshot,
     cacheEstimate: heatmapAggregator.getCacheEstimate(snapshot.latestModelId, snapshot.latestModelName),
     prefs,
@@ -1900,7 +1900,7 @@ const UI_HTML = `<!DOCTYPE html>
         const res = await fetch('/api/context' + qStr, { method: 'GET', headers });
         const d = await res.json();
         if (d.error) return;
-        if (d.uiVersion && d.uiVersion !== 115) {
+        if (d.uiVersion && d.uiVersion !== 116) {
           window.location.reload();
           return;
         }

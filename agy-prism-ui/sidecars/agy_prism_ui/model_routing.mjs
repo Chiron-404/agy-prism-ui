@@ -8,8 +8,10 @@ const KNOWN_MODEL_NUMS = Object.freeze({
   1532: { modelId: 'gemini-4-neon', modelName: 'Gemini 4 Neon (High)' },
   1533: { modelId: 'gemini-4-neon', modelName: 'Gemini 4 Neon (Medium)' },
   1531: { modelId: 'gemini-4-neon', modelName: 'Gemini 4 Neon (Low)' },
+  1530: { modelId: 'gemini-4-hydrogen-tiered-high', modelName: 'Gemini 4 Hydrogen (High)' },
   1528: { modelId: 'gemini-4-hydrogen', modelName: 'Gemini 4 Hydrogen (XHigh)' },
   1525: { modelId: 'gemini-4-hydrogen', modelName: 'Gemini 4 Hydrogen (High)' },
+  1427: { modelId: 'gemini-4-carbon', modelName: 'Gemini 4 Carbon (High)' },
   1417: { modelId: 'gemini-4-argon-trial', modelName: 'Gemini 4 Argon (High)' },
   1418: { modelId: 'gemini-4-argon-trial', modelName: 'Gemini 4 Argon (Medium)' },
   1405: { modelId: 'claude-sonnet-5-5-high', modelName: 'Claude Sonnet 5.5 (High)' },
@@ -122,7 +124,9 @@ export function classifyModelInfo({
     isOrchestrator = true;
   }
 
-  const explicitEffort = extractEffort(resolvedName, configSlug, resolvedId);
+  const explicitEffort =
+    extractEffort(modelName, configSlug, modelId) ||
+    extractEffort(fallback?.modelName, '', fallback?.modelId);
   const effort = explicitEffort || (isOrchestrator ? 'auto' : null);
   const shortName = deriveShortName(resolvedName, resolvedId, isOrchestrator, phase);
 

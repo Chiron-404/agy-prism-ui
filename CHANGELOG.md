@@ -6,6 +6,28 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.5](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.5) — 2026-12-12
+
+### 中文
+
+- **优化请求失败 Prism Lens 详情浮窗（`ui.mjs` v81 / `deck_injector.mjs` `data-deck-ver="132"`）**：移除报错圆角按钮上重复触发的 `.agy-opt-tip` 悬浮气泡，仅保留与其他 Prism Lens 一致的点击固定面板；将 `.dk-error-pop` 宽度放宽至 `min(340px, ...)`、缩小说明与原始报错细节字号（`12px` / `11px`）、开启面板文字选中复制，并在固定浮窗内拖选越界时防误关。
+- **Antigravity 2.40.0 兼容修复**：
+  - **Insights 子智能体计数去误判（`heatmap.mjs`）**：解析 `parent_references.data` 中的 `cascade_id`（字段 6），排除主会话在 `/compact` 后写入的自引用记录，保留无 `data` 列的旧库兜底。
+  - **收起侧边栏时同步 Insights 左侧留白（`heatmap_ui.mjs` v38 / `deck_injector.mjs`）**：监听 `.agy-sheet[data-sidebar-closed]` 并通过继承变量 `--agy-hm-gap-left` 同步 `8px` 左边距。
+  - **补充 2.40.0 模型编号与消除静默刷新冗余写入（`model_routing.mjs` / `turn_ui.mjs`）**：补全 `1530`（`gemini-4-hydrogen-tiered-high`）与 `1427`（`gemini-4-carbon`）兜底映射，并将 `renderTurnMetrics` 改为幂等更新（跳过未变化的 `data-agy-tip` 重写）。
+- **版本收口**：包含此前覆盖合入 `v2.1.4` 的 `Insights` 原生 `Plugins` 壳层与 `0.5px` 描边对齐、即时 `/compact` 刷新、全表面过载变色及静默零 DOM 变更修复，方便已安装早期 `v2.1.4` 的用户统一自动升级。
+
+### English
+
+- **Refined Request Failure Prism Lens Popover (`ui.mjs` v81 / `deck_injector.mjs` `data-deck-ver="132"`)**: Removes the duplicate `.agy-opt-tip` hover tooltip on the error pill so only the click-to-pin `.dk-error-pop` appears; widens the popover to `min(340px, ...)`, shrinks muted detail and raw diagnostic font sizes (`12px` / `11px`), enables text selection & copying inside the popover, and prevents overshoot drag-selection from dismissing a pinned popover.
+- **Antigravity 2.40.0 Compatibility Fixes**:
+  - **Accurate Subagent Detection in Insights (`heatmap.mjs`)**: Decodes `parent_references.data` cascade IDs (field 6) so self-referencing entries written after `/compact` on main conversations are no longer counted as subagents, while preserving legacy schema fallback.
+  - **Collapsed-Sidebar Left Gap Parity for Insights (`heatmap_ui.mjs` v38 / `deck_injector.mjs`)**: Mirrors `.agy-sheet[data-sidebar-closed]` onto `--agy-hm-gap-left` (`8px`) so the Insights inset card matches native spacing when the sidebar collapses.
+  - **New Model ID Fallbacks & Idempotent Turn Tooltip Updates (`model_routing.mjs` / `turn_ui.mjs`)**: Adds `1530` (`gemini-4-hydrogen-tiered-high`) and `1427` (`gemini-4-carbon`) fallback mappings and makes `renderTurnMetrics` skip redundant `title` writes when `data-agy-tip` already matches.
+- **v2.1.4 Post-Release Rollup**: Incorporates all fixes previously rolled into `v2.1.4` (native `Plugins`-matching Insights inset shell & `0.5px` border, immediate post-`/compact` refresh, full-surface overload colors, and zero idle DOM mutations) so early `v2.1.4` users upgrade cleanly.
+
+---
+
 ## [v2.1.4](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.4) — 2026-12-08
 
 ### 中文

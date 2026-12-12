@@ -243,7 +243,7 @@ test('toView renders --% for null quota remainingFraction, computes compactMarkP
 
 test('Overview turn & request history rows hide details until expanded, preserve tooltip, and reset across conversations', () => {
   const ui = createPresentation();
-  assert.equal(ui.version, 79);
+  assert.equal(ui.version, 81);
   assert.equal(ui.localeWidthClass('en'), 'wide');
   assert.equal(ui.localeWidthClass('ja'), 'wide');
   assert.equal(ui.localeWidthClass('zh-CN'), 'compact');
@@ -372,7 +372,7 @@ test('context overload coloring covers sidebar, overview (including collapsed), 
   assert.ok(UI_HTML.includes('body[data-context-tone="warning"] #used-pct'));
   assert.ok(UI_HTML.includes('body[data-context-tone="error"] #used-pct'));
   const uiVersionCheck = UI_HTML.match(/d\.uiVersion !== (\d+)/)?.[1];
-  assert.equal(uiVersionCheck, '115');
+  assert.equal(uiVersionCheck, '116');
   assert.ok(UI_HTML.includes('color-scheme: light;'));
   assert.ok(UI_HTML.includes('color-scheme: dark;'));
 
@@ -421,7 +421,69 @@ test('context overload coloring covers sidebar, overview (including collapsed), 
   assert.equal(wrapNode.dataset.contextTone, 'error');
   assert.equal(badgeNode.textContent, '49%');
 
-  // Verify Insights overlay pageHost clears stale appRegion so inner .hm-shell-bar keeps top drag behavior.
+  // Verify Insights overlay clears stale appRegion, mirrors collapsed sidebar gap, and guards turn_ui tooltips cleanly.
   assert.ok(code.includes("if (pageHost.style.webkitAppRegion) pageHost.style.webkitAppRegion = '';"));
   assert.ok(code.includes("if (pageHost.style.appRegion) pageHost.style.appRegion = '';"));
+  assert.ok(code.includes('--agy-hm-gap-left'));
+  assert.ok(code.includes("removeProperty('--agy-hm-gap-left')"));
+  assert.ok(code.includes("attributeFilter: ['data-sidebar-closed']"));
+  assert.ok(code.includes('const isKeyboardClick = event.detail === 0;'));
+
+  const pres = createPresentation();
+  let tipVal = '';
+  let tipAttr = null;
+  let titleSetCalls = 0;
+  let valSetCalls = 0;
+  let metricVal = 'old';
+  const metricNode = {
+    dataset: { turnMetric: 'elapsed' },
+    get textContent() { return metricVal; },
+    set textContent(v) { metricVal = v; valSetCalls++; },
+  };
+  const rowNode = {
+    dataset: { turnRow: 'elapsed' },
+    hasAttribute: (k) => k === 'title' && Boolean(tipVal),
+    getAttribute: (k) => (k === 'data-agy-tip' ? tipAttr : null),
+    set title(v) { tipVal = v; titleSetCalls++; },
+    get title() { return tipVal; },
+  };
+  const turnBlock = {
+    hidden: true,
+    querySelectorAll: (sel) => {
+      if (sel === '[data-turn-metric]') return [metricNode];
+      if (sel === '[data-turn-row]') return [rowNode];
+      return [];
+    },
+  };
+  const fakeRoot = { querySelectorAll: () => [turnBlock] };
+
+  // First render sets values and title; simulate optical tooltip scrub moving title -> data-agy-tip.
+  pres.renderTurnMetrics(fakeRoot, { duration: 5, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: true });
+  assert.equal(turnBlock.hidden, false);
+  assert.equal(metricVal, '5s');
+  assert.equal(valSetCalls, 1);
+  assert.equal(titleSetCalls, 1);
+  tipAttr = tipVal;
+  tipVal = '';
+
+  // Unchanged refresh after tooltip conversion performs zero writes.
+  pres.renderTurnMetrics(fakeRoot, { duration: 5, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: true });
+  assert.equal(valSetCalls, 1);
+  assert.equal(titleSetCalls, 1);
+
+  // Changed metric value updates text without redundant title write; toggling visibility updates hidden.
+  pres.renderTurnMetrics(fakeRoot, { duration: 9, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: true });
+  assert.equal(metricVal, '9s');
+  assert.equal(valSetCalls, 2);
+  assert.equal(titleSetCalls, 1);
+  pres.renderTurnMetrics(fakeRoot, { duration: 9, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: false });
+  assert.equal(turnBlock.hidden, true);
+
+  // Verify request failure popover is widened, selectable, smaller gray detail text, and drag-selection safe.
+  assert.ok(code.includes('min(340px, var(--dk-pop-max-width'));
+  assert.ok(code.includes('user-select: text'));
+  assert.ok(code.includes('.dk-error-detail { font-size: 12px;'));
+  assert.ok(code.includes('.dk-error-diagnostic { margin-top: 8px;'));
+  assert.ok(code.includes('font-size: 11px;'));
+  assert.ok(code.includes('_onOutsidePointerDown'));
 });

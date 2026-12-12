@@ -55,6 +55,7 @@ function pageMount(d) {
       node._elevatedAncestors = [];
     }
     document.removeEventListener('click', node._onOutsideClick);
+    if (node._onOutsidePointerDown) document.removeEventListener('pointerdown', node._onOutsidePointerDown);
     document.removeEventListener('keydown', node._onEscape);
     if (node._onResize) window.removeEventListener('resize', node._onResize);
     node._modelObserver?.disconnect();
@@ -92,11 +93,11 @@ function pageMount(d) {
   }
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '130') {
+  if (root.getAttribute('data-deck-ver') !== '132') {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '130');
+    root.setAttribute('data-deck-ver', '132');
     root._speedActivity = null;
     root._motionPrev = null;
     root._layoutSig = '';
@@ -167,9 +168,11 @@ function pageMount(d) {
         #deck-metrics-strip [data-el="grpError"] .dk-pill,
         #deck-metrics-strip [data-el="grpError"] .dk-val,
         #deck-metrics-strip [data-el="grpError"] .dk-svg { color: #e06c75; }
-        #deck-metrics-strip .dk-error-pop { width: 240px; }
-        #deck-metrics-strip .dk-error-heading { font-weight: 600; margin-bottom: 8px; color: var(--foreground, #ddd); }
-        #deck-metrics-strip .dk-error-diagnostic { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border, #444); white-space: pre-wrap; }
+        #deck-metrics-strip .dk-error-pop { width: min(340px, var(--dk-pop-max-width, calc(100vw - 16px))); user-select: text; -webkit-user-select: text; cursor: text; }
+        #deck-metrics-strip .dk-error-pop * { user-select: text; -webkit-user-select: text; }
+        #deck-metrics-strip .dk-error-heading { font-size: 13px; font-weight: 600; line-height: 1.35; margin-bottom: 5px; color: var(--foreground, #ddd); }
+        #deck-metrics-strip .dk-error-detail { font-size: 12px; line-height: 1.45; color: var(--muted-foreground, #8e8e93); }
+        #deck-metrics-strip .dk-error-diagnostic { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border, rgba(142, 142, 147, 0.24)); font-size: 11px; line-height: 1.45; color: var(--muted-foreground, #8e8e93); white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow-y: auto; }
         #deck-metrics-strip .dk-error-diagnostic:empty { display: none; }
         #deck-metrics-strip.dk-hide-error-label [data-el="grpError"] .dk-val,
         #deck-metrics-strip.dk-hide-ctx [data-el="grpCtx"] { display: none; }
@@ -766,7 +769,7 @@ function pageMount(d) {
         </button>
         <div class="dk-pop dk-error-pop">
           <div class="dk-error-heading" data-request-error="label"></div>
-          <div data-request-error="detail"></div>
+          <div class="dk-error-detail" data-request-error="detail"></div>
           <div class="dk-error-diagnostic" data-request-error="diagnostic"></div>
         </div>
       </div>
@@ -922,6 +925,7 @@ function pageMount(d) {
       });
       grp.querySelector('.dk-pill').addEventListener('click', (event) => {
         event.stopPropagation();
+        root._pointerDownInRoot = false;
         root._refreshCacheTooltip?.();
         const wasPinned = root._pinnedGroup === grp;
         closePinned();
@@ -951,7 +955,18 @@ function pageMount(d) {
       syncElevation(false);
       globalThis.__agyPrismDeck?.openOverviewTelemetry?.({ forceOpen: true });
     });
-    root._onOutsideClick = (event) => { if (!event.composedPath().includes(root)) closePinned(); };
+    root._pointerDownInRoot = false;
+    root._onOutsidePointerDown = (event) => {
+      const inRoot = event.composedPath().includes(root);
+      root._pointerDownInRoot = inRoot;
+      if (!inRoot && event.button === 0 && root._pinnedGroup) closePinned();
+    };
+    root._onOutsideClick = (event) => {
+      const downInRoot = root._pointerDownInRoot;
+      root._pointerDownInRoot = false;
+      const isKeyboardClick = event.detail === 0;
+      if ((isKeyboardClick || !downInRoot) && !event.composedPath().includes(root)) closePinned();
+    };
     root._onEscape = (event) => {
       if (event.key !== 'Escape') return;
       closePinned(true);
@@ -961,6 +976,7 @@ function pageMount(d) {
         grp.querySelector('.dk-pill').setAttribute('aria-expanded', 'false');
       }
     };
+    document.addEventListener('pointerdown', root._onOutsidePointerDown);
     document.addEventListener('click', root._onOutsideClick);
     document.addEventListener('keydown', root._onEscape);
     root._onResize = () => root._scheduleLayout?.(true);
@@ -1882,6 +1898,15 @@ function installRuntime(owner, hash) {
       }
       lastPageHost = pageHost;
       if (pageHost.parentElement !== pane) pane.appendChild(pageHost);
+      const sheet = pane.querySelector?.('.agy-sheet') || document.querySelector('.agy-sheet');
+      if (sheet) {
+        const nextGapLeft = sheet.hasAttribute('data-sidebar-closed') ? '8px' : '0px';
+        if (pageHost.style.getPropertyValue('--agy-hm-gap-left') !== nextGapLeft) {
+          pageHost.style.setProperty('--agy-hm-gap-left', nextGapLeft);
+        }
+      } else if (pageHost.style.getPropertyValue('--agy-hm-gap-left')) {
+        pageHost.style.removeProperty('--agy-hm-gap-left');
+      }
       if (pageHost.style.webkitAppRegion) pageHost.style.webkitAppRegion = '';
       if (pageHost.style.appRegion) pageHost.style.appRegion = '';
       if (pageHost.style.display !== 'block') pageHost.style.display = 'block';
@@ -2103,7 +2128,7 @@ function installRuntime(owner, hash) {
 
   if (document.body && typeof MutationObserver === 'function') {
     uiObserver = new MutationObserver(scheduleUiSync);
-    uiObserver.observe(document.body, { childList: true, subtree: true });
+    uiObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-closed'] });
   }
 
   const onHeatmapEscape = (ev) => {

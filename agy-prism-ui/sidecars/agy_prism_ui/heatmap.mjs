@@ -53,6 +53,43 @@ function parsePbMap(buf) {
   return fields;
 }
 
+function readLengthDelimitedStrings(buf, targetFn) {
+  const out = [];
+  let i = 0;
+  while (i < buf.length) {
+    try {
+      const [tag, nextI] = readVarint(buf, i);
+      if (nextI <= i) break;
+      i = nextI;
+      const fn = tag >>> 3;
+      const wt = tag & 7;
+      if (fn === 0) break;
+      if (wt === 0) {
+        const [, nI] = readVarint(buf, i);
+        if (nI <= i) break;
+        i = nI;
+      } else if (wt === 2) {
+        const [len, nI] = readVarint(buf, i);
+        i = nI;
+        if (len < 0 || i + len > buf.length) break;
+        if (fn === targetFn) out.push(buf.subarray(i, i + len).toString('utf8').trim());
+        i += len;
+      } else if (wt === 5) {
+        if (i + 4 > buf.length) break;
+        i += 4;
+      } else if (wt === 1) {
+        if (i + 8 > buf.length) break;
+        i += 8;
+      } else {
+        break;
+      }
+    } catch {
+      break;
+    }
+  }
+  return out;
+}
+
 export const PRICING_RULES = Object.freeze({
   'gemini-4-neon': {
     inputPerM: 2.5,
@@ -459,8 +496,28 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
     let isSubagent = subagentIds.has(id);
     if (!isSubagent) {
       try {
-        const pr = db.prepare('SELECT 1 FROM parent_references LIMIT 1').get();
-        if (pr) isSubagent = true;
+        const cols = db.prepare('PRAGMA table_info(parent_references)').all();
+        const hasData = cols.some(c => c.name === 'data');
+        if (hasData) {
+          const rows = db.prepare('SELECT data FROM parent_references').all();
+          for (const pr of rows) {
+            try {
+              const raw = pr?.data;
+              if (!Buffer.isBuffer(raw) && !(raw instanceof Uint8Array)) continue;
+              const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+              for (const parentCascadeId of readLengthDelimitedStrings(buf, 6)) {
+                if (/^[0-9a-z_-]{6,}$/i.test(parentCascadeId) && parentCascadeId !== id) {
+                  isSubagent = true;
+                  break;
+                }
+              }
+              if (isSubagent) break;
+            } catch {}
+          }
+        } else if (cols.length > 0) {
+          const pr = db.prepare('SELECT 1 FROM parent_references LIMIT 1').get();
+          if (pr) isSubagent = true;
+        }
       } catch {}
     }
 
@@ -885,12 +942,17 @@ export function createHeatmapAggregator(options = {}) {
     try {
       db = new DatabaseSync(summariesPath, { readOnly: true, timeout: 1000 });
       try {
-        for (const r of db.prepare("SELECT conversation_id FROM conversation_summaries WHERE parent_conversation_id != '' OR nesting_depth > 0").all()) {
+        for (const r of db.prepare("SELECT conversation_id FROM conversation_summaries WHERE (parent_conversation_id != '' AND parent_conversation_id != conversation_id) OR nesting_depth > 0").all()) {
           if (r.conversation_id) ids.add(r.conversation_id);
         }
       } catch {}
       try {
-        for (const r of db.prepare('SELECT conversation_id FROM conversation_parents').all()) {
+        const cols = db.prepare('PRAGMA table_info(conversation_parents)').all();
+        const hasParentCol = cols.some(c => c.name === 'parent_id');
+        const rows = hasParentCol
+          ? db.prepare("SELECT conversation_id FROM conversation_parents WHERE parent_id != '' AND parent_id != conversation_id").all()
+          : db.prepare('SELECT conversation_id FROM conversation_parents').all();
+        for (const r of rows) {
           if (r.conversation_id) ids.add(r.conversation_id);
         }
       } catch {}

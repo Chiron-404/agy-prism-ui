@@ -251,3 +251,48 @@ test('readConversationSnapshot handles multi-checkpoints, zero-usage errors, mis
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('renderAlerts populates error popover fields, sets aria-label, and clears duplicate tooltip on error pill', () => {
+  const ui = createPresentation();
+  const makeNode = (initialAttrs = {}) => {
+    const attrs = { ...initialAttrs };
+    return {
+      dataset: {},
+      textContent: '',
+      get title() { return attrs.title || ''; },
+      set title(v) { if (v === '' || v == null) delete attrs.title; else attrs.title = String(v); },
+      hasAttribute: (k) => Object.prototype.hasOwnProperty.call(attrs, k),
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      removeAttribute: (k) => { delete attrs[k]; },
+    };
+  };
+  const labelNode = { ...makeNode(), dataset: { requestError: 'label' } };
+  const detailNode = { ...makeNode(), dataset: { requestError: 'detail' } };
+  const diagNode = { ...makeNode(), dataset: { requestError: 'diagnostic' } };
+  const pill = makeNode({ title: 'stale title', 'data-agy-tip': 'stale tip' });
+  const group = {
+    hidden: true,
+    querySelector: (sel) => (sel === '.dk-pill' ? pill : null),
+  };
+  const root = {
+    dataset: {},
+    querySelectorAll: (sel) => {
+      if (sel === '[data-request-error]') return [labelNode, detailNode, diagNode];
+      return [];
+    },
+    querySelector: (sel) => (sel === '[data-el="grpError"]' ? group : null),
+  };
+  const err = classifyRequestError('transport error (ResourceExhausted, HTTP 429): Individual quota reached.');
+  const view = ui.renderAlerts(root, { contextTokens: 1000, maxContextTokens: 100000, requestError: err }, { showRequestErrors: true }, ui.dictionaries['zh-CN']);
+
+  assert.equal(view.visible, true);
+  assert.equal(group.hidden, false);
+  assert.equal(labelNode.textContent, '额度耗尽');
+  assert.match(detailNode.textContent, /额度耗尽/);
+  assert.match(diagNode.textContent, /ResourceExhausted/);
+  assert.equal(pill.getAttribute('aria-label'), '请求失败: 额度耗尽');
+  assert.equal(pill.hasAttribute('title'), false);
+  assert.equal(pill.title, '');
+  assert.equal(pill.hasAttribute('data-agy-tip'), false);
+});
