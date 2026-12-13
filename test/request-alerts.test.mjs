@@ -296,3 +296,38 @@ test('renderAlerts populates error popover fields, sets aria-label, and clears d
   assert.equal(pill.title, '');
   assert.equal(pill.hasAttribute('data-agy-tip'), false);
 });
+
+test('readConversationSnapshot scopes hasActiveStep, counts retries independently of turnMetrics, and tracks error step index', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-quota-signals-'));
+  try {
+    const dbPath = join(dir, 'signals.db');
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB); CREATE TABLE executor_metadata (idx INTEGER PRIMARY KEY, data BLOB);');
+    const tsSec = Math.floor(Date.now() / 1000);
+    const stepMeta = Buffer.concat([field(1, vfield(1, tsSec))]);
+
+    // Turn 1 (idx 0..1): orphaned status-11 tool step idx=1; then Turn 2 (idx 2..3) completes cleanly
+    db.prepare('INSERT INTO steps VALUES (?,?,?,?)').run(0, 14, 3, stepMeta);
+    db.prepare('INSERT INTO steps VALUES (?,?,?,?)').run(1, 132, 11, stepMeta);
+    db.prepare('INSERT INTO steps VALUES (?,?,?,?)').run(2, 14, 3, stepMeta);
+    db.prepare('INSERT INTO steps VALUES (?,?,?,?)').run(3, 15, 3, stepMeta);
+    db.prepare('INSERT INTO executor_metadata VALUES (?,?)').run(0, Buffer.concat([vfield(1, 4), vfield(3, 3)]));
+
+    // One gen_metadata row with 2 retry entries and a final error on step 3
+    const usage = Buffer.concat([vfield(2, 100), vfield(3, 20), vfield(10, 20)]);
+    const kv = Buffer.concat([field(1, Buffer.from('last_step_index')), field(2, Buffer.from('3'))]);
+    const retry1 = field(17, Buffer.concat([field(3, Buffer.from('rate limit exceeded'))]));
+    const retry2 = field(17, Buffer.concat([field(3, Buffer.from('rate limit exceeded'))]));
+    const m1 = Buffer.concat([field(4, usage), field(19, Buffer.from('claude-opus-5-5-high')), field(20, kv), retry1, retry2]);
+    db.prepare('INSERT INTO gen_metadata VALUES (?,?)').run(0, Buffer.concat([field(1, m1), vfield(2, 3)]));
+    db.close();
+
+    const snapNoTurn = readConversationSnapshot(dbPath, false);
+    assert.equal(snapNoTurn.hasActiveStep, false, 'stale status-11 step from prior turn must not keep conversation active');
+    assert.equal(snapNoTurn.totalRequestCount, 2, 'must count retry attempts even when showTurnMetrics is false');
+    assert.equal(snapNoTurn.requestError.kind, 'rate_limited');
+    assert.equal(snapNoTurn.requestErrorStepIndex, 3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

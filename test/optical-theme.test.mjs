@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createOpticalThemeEngine } from '../agy-prism-ui/sidecars/agy_prism_ui/optical_theme.mjs';
+import { createOpticalThemeEngine, getOpticalThemeScript } from '../agy-prism-ui/sidecars/agy_prism_ui/optical_theme.mjs';
 import { createSettingsStore, DEFAULT_SETTINGS } from '../agy-prism-ui/sidecars/agy_prism_ui/settings.mjs';
 
 test('optical theme defaults and clean-room CSS cover all 4 palettes and visual layers safely', () => {
   const engine = createOpticalThemeEngine();
-  assert.equal(engine.version, 21);
+  assert.equal(engine.version, 23);
   assert.equal(typeof engine.refreshPointer, 'function');
+  assert.ok(getOpticalThemeScript().includes('__agyPrismOptical?.dispose?.()'));
   assert.deepEqual(engine.DEFAULT_OPTICAL, {
     opticalLightTheme: 'crystal',
     opticalDarkTheme: 'obsidian',
@@ -48,7 +49,13 @@ test('optical theme defaults and clean-room CSS cover all 4 palettes and visual 
   assert.ok(css.includes('border-radius: inherit'));
   assert.ok(css.includes('[data-testid="queued-messages-card"]'));
   assert.ok(css.includes(':not([data-agy-opt-has-queue="1"])'));
+  assert.ok(css.includes('isolation: isolate'));
+  assert.ok(css.includes('z-index: -1'));
+  assert.ok(css.includes('calc(var(--agy-px, 50%) + 3.5px)'));
   assert.ok(css.includes('.hidden-if-empty:has(> [data-testid="queued-messages-card"])::after'));
+  assert.ok(css.includes('--agy-q-top'));
+  assert.ok(css.includes('data-agy-opt-q-ready="1"'));
+  assert.ok(css.includes(':not([data-agy-opt-q-ready="1"])::after'));
   assert.ok(css.includes('.surface-glass'));
   assert.ok(css.includes('[role="menu"]'));
   assert.ok(css.includes('data-agy-opt-near="1"'));
@@ -304,5 +311,180 @@ test('code block header hidden on first apply becomes sticky once visible', () =
     engine.dispose();
   } finally {
     globalThis.document = prevDoc;
+  }
+});
+
+test('queued-card prism halo tracks card geometry, borders, ResizeObserver/MutationObserver, zero-size recovery, and stationary pointer', () => {
+  const prevDoc = globalThis.document;
+  const prevRO = globalThis.ResizeObserver;
+  const prevMO = globalThis.MutationObserver;
+  let styleWrites = 0;
+  let attrWrites = 0;
+  let queuedRectReads = 0;
+  let parentRectReads = 0;
+  const docListeners = new Map();
+  let roInstances = [];
+  let moInstance = null;
+
+  globalThis.ResizeObserver = class {
+    constructor(cb) {
+      this.cb = cb;
+      this.observed = [];
+      this.disconnected = false;
+      roInstances.push(this);
+    }
+    observe(el) { this.observed.push(el); }
+    disconnect() { this.disconnected = true; }
+  };
+  globalThis.MutationObserver = class {
+    constructor(cb) {
+      this.cb = cb;
+      moInstance = this;
+    }
+    observe() {}
+    disconnect() {}
+  };
+
+  const makeTrackedEl = (rectGetter, opts = {}) => {
+    const attrs = new Map();
+    const styles = new Map();
+    return {
+      dataset: {},
+      clientTop: opts.clientTop || 0,
+      clientLeft: opts.clientLeft || 0,
+      childElementCount: opts.childElementCount ?? 1,
+      style: {
+        setProperty(k, v) { styleWrites++; styles.set(k, String(v)); },
+        getPropertyValue(k) { return styles.get(k) || ''; },
+        removeProperty(k) { styles.delete(k); },
+      },
+      setAttribute(k, v) { attrWrites++; attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      getBoundingClientRect() { opts.onRead?.(); return rectGetter(); },
+      matches(sel) { return Boolean(opts.matchFn?.(sel)); },
+      remove() {},
+    };
+  };
+
+  let pRect = { left: 100, top: 500, right: 868, bottom: 700, width: 768, height: 200 };
+  let qRect = { left: 101, top: 626, right: 869, bottom: 702, width: 768, height: 76 };
+  let hasQueuedCard = true;
+
+  const hiddenIfEmpty = makeTrackedEl(() => pRect, {
+    clientTop: 2,
+    clientLeft: 1,
+    childElementCount: 2,
+    onRead: () => { parentRectReads++; },
+  });
+  const queuedCard = makeTrackedEl(() => qRect, {
+    matchFn: (sel) => sel.includes('queued-messages-card'),
+    onRead: () => { queuedRectReads++; },
+  });
+  queuedCard.parentElement = hiddenIfEmpty;
+  const htmlEl = makeTrackedEl(() => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }));
+  const styleEl = makeTrackedEl(() => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }));
+
+  globalThis.document = {
+    hidden: false,
+    documentElement: htmlEl,
+    head: { appendChild() {} },
+    body: { tagName: 'BODY' },
+    getElementById(id) { return id === 'agy-optical-style' ? styleEl : null; },
+    createElement() { return styleEl; },
+    querySelector(sel) {
+      if (hasQueuedCard && sel.includes('queued-messages-card')) return queuedCard;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (hasQueuedCard && sel.includes('queued-messages-card')) return [queuedCard];
+      return [];
+    },
+    addEventListener(t, fn) { docListeners.set(t, fn); },
+    removeEventListener(t, fn) { if (docListeners.get(t) === fn) docListeners.delete(t); },
+  };
+
+  try {
+    const engine = createOpticalThemeEngine();
+    const prefs = {
+      opticalLightTheme: 'crystal',
+      opticalDarkTheme: 'obsidian',
+      opticalPrismRim: true,
+      opticalGlass: true,
+      opticalMotion: false,
+      opticalCodeTools: false,
+    };
+    engine.apply(prefs);
+    assert.equal(htmlEl.dataset.agyOptHasQueue, '1');
+    // Border subtraction: (626-500-2)=124px, (101-100-1)=0px
+    assert.equal(hiddenIfEmpty.style.getPropertyValue('--agy-q-top'), '124px');
+    assert.equal(hiddenIfEmpty.style.getPropertyValue('--agy-q-left'), '0px');
+    assert.equal(hiddenIfEmpty.style.getPropertyValue('--agy-q-width'), '768px');
+    assert.equal(hiddenIfEmpty.style.getPropertyValue('--agy-q-height'), '76px');
+    assert.equal(hiddenIfEmpty.getAttribute('data-agy-opt-q-ready'), '1');
+    assert.equal(roInstances.length, 1);
+    assert.deepEqual(roInstances[0].observed, [hiddenIfEmpty, queuedCard]);
+
+    // Repeated apply with unchanged geometry must perform zero extra writes
+    styleWrites = 0;
+    attrWrites = 0;
+    engine.apply(prefs);
+    engine.apply(prefs);
+    assert.equal(styleWrites, 0);
+    assert.equal(attrWrites, 0);
+
+    // 50 unrelated streaming characterData mutations must NOT invoke getBoundingClientRect()
+    queuedRectReads = 0;
+    parentRectReads = 0;
+    for (let i = 0; i < 50; i++) moInstance.cb([]);
+    assert.equal(queuedRectReads, 0);
+    assert.equal(parentRectReads, 0);
+
+    // Move pointer over card (clientY=646 => 20px inside qCard), then collapse banner via ResizeObserver
+    docListeners.get('pointermove')({ clientX: 201, clientY: 646 });
+    assert.equal(hiddenIfEmpty.style.getPropertyValue('--agy-py'), '20px');
+
+    pRect = { left: 100, top: 500, right: 868, bottom: 578, width: 768, height: 78 };
+    qRect = { left: 101, top: 502, right: 869, bottom: 578, width: 768, height: 76 };
+    hiddenIfEmpty.childElementCount = 1;
+    roInstances[0].cb();
+    assert.equal(hiddenIfEmpty.style.getPropertyValue('--agy-q-top'), '0px');
+    // Stationary pointer at clientY=646 is now (646 - 502) = 144px relative to shifted card!
+    assert.equal(hiddenIfEmpty.style.getPropertyValue('--agy-py'), '144px');
+
+    // Zero-sized queued card clears geometry & ready state, drops agyOptHasQueue to 0, then recovers via RO
+    qRect = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+    roInstances[0].cb();
+    assert.equal(htmlEl.dataset.agyOptHasQueue, '0');
+    assert.equal(hiddenIfEmpty.getAttribute('data-agy-opt-q-ready'), null);
+    assert.equal(hiddenIfEmpty.style.getPropertyValue('--agy-q-height'), '');
+
+    qRect = { left: 101, top: 502, right: 869, bottom: 578, width: 768, height: 76 };
+    roInstances[0].cb();
+    assert.equal(htmlEl.dataset.agyOptHasQueue, '1');
+    assert.equal(hiddenIfEmpty.getAttribute('data-agy-opt-q-ready'), '1');
+
+    // Removing the queued card clears --agy-q-*, pointer vars, and data-agy-opt-q-ready
+    hasQueuedCard = false;
+    moInstance.cb([]);
+    assert.equal(htmlEl.dataset.agyOptHasQueue, '0');
+    assert.equal(hiddenIfEmpty.style.getPropertyValue('--agy-q-top'), '');
+    assert.equal(hiddenIfEmpty.style.getPropertyValue('--agy-px'), '');
+    assert.equal(hiddenIfEmpty.getAttribute('data-agy-opt-q-ready'), null);
+    assert.equal(roInstances[0].disconnected, true);
+
+    // Re-adding queued card and calling dispose() also cleans everything up
+    hasQueuedCard = true;
+    engine.apply(prefs);
+    assert.equal(hiddenIfEmpty.getAttribute('data-agy-opt-q-ready'), '1');
+    engine.dispose();
+    assert.equal(hiddenIfEmpty.style.getPropertyValue('--agy-q-top'), '');
+    assert.equal(hiddenIfEmpty.getAttribute('data-agy-opt-q-ready'), null);
+    assert.equal(roInstances.at(-1).disconnected, true);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.ResizeObserver = prevRO;
+    globalThis.MutationObserver = prevMO;
   }
 });

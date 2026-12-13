@@ -295,17 +295,24 @@ html[data-agy-opt-prism="1"][data-agy-opt-running="1"] [data-testid="queued-mess
   background: conic-gradient(from var(--agy-prism-angle), transparent 0deg, transparent 150deg, rgba(56, 189, 248, 0.36) 210deg, rgba(66, 133, 244, 0.56) 268deg, rgba(155, 114, 203, 0.46) 318deg, rgba(255, 255, 255, 0.45) 348deg, transparent 360deg);
   animation: agy-opt-prism-spin 4.2s linear infinite;
 }
+html[data-agy-opt-prism="1"] .hidden-if-empty:has(> [data-testid="queued-messages-card"]) {
+  position: relative;
+  isolation: isolate;
+}
 html[data-agy-opt-prism="1"] .hidden-if-empty:has(> [data-testid="queued-messages-card"])::after {
   content: '';
   position: absolute;
-  inset: -3.5px;
+  top: calc(var(--agy-q-top, 0px) - 3.5px);
+  left: calc(var(--agy-q-left, 0px) - 3.5px);
+  width: calc(var(--agy-q-width, 100%) + 7px);
+  height: calc(var(--agy-q-height, 100%) + 7px);
   border-radius: 20px;
   pointer-events: none;
-  z-index: 0;
+  z-index: -1;
   filter: blur(9px);
   opacity: 0;
   transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
-  background: radial-gradient(260px circle at var(--agy-px, 50%) var(--agy-py, 50%), rgba(56, 189, 248, 0.42), rgba(66, 133, 244, 0.32) 40%, rgba(155, 114, 203, 0.22) 70%, transparent 90%);
+  background: radial-gradient(260px circle at calc(var(--agy-px, 50%) + 3.5px) calc(var(--agy-py, 50%) + 3.5px), rgba(56, 189, 248, 0.42), rgba(66, 133, 244, 0.32) 40%, rgba(155, 114, 203, 0.22) 70%, transparent 90%);
 }
 html[data-agy-opt-prism="1"] .hidden-if-empty:has(> [data-testid="queued-messages-card"][data-agy-opt-near="1"])::after {
   opacity: calc(var(--agy-near-alpha, 0) * var(--agy-opt-bloom-hover, 0.34));
@@ -316,6 +323,9 @@ html[data-agy-opt-prism="1"][data-agy-opt-running="1"] .hidden-if-empty:has(> [d
   transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1);
   background: conic-gradient(from var(--agy-prism-angle), transparent 0deg, transparent 175deg, rgba(56, 189, 248, 0.36) 225deg, rgba(66, 133, 244, 0.56) 275deg, rgba(155, 114, 203, 0.46) 322deg, rgba(56, 189, 248, 0.16) 348deg, transparent 360deg);
   animation: agy-opt-prism-spin 4.2s linear infinite;
+}
+html[data-agy-opt-prism="1"] .hidden-if-empty:has(> [data-testid="queued-messages-card"]):not([data-agy-opt-q-ready="1"])::after {
+  opacity: 0 !important;
 }
 html[data-agy-opt-glass="1"] .agy-user-bubble-frame {
   box-shadow: var(--agy-opt-elev, 0 4px 14px -4px rgba(0, 0, 0, 0.10)) !important;
@@ -460,9 +470,20 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
   let onVisibilityChange = null;
   let cachedCss = '';
   let hasInkPainted = false;
+  let lastQueueParent = null;
+  let queueResizeObserver = null;
+  let observedQueueParent = null;
+  let observedQueueCard = null;
+  let observedQueueSiblingCount = -1;
 
   function setDataIfChanged(el, key, val) {
     if (el && el.dataset && el.dataset[key] !== val) el.dataset[key] = val;
+  }
+
+  function setStyleIfChanged(el, prop, val) {
+    if (el?.style?.setProperty && el.style.getPropertyValue?.(prop) !== val) {
+      el.style.setProperty(prop, val);
+    }
   }
 
   function hostSel(key, fallback) {
@@ -514,6 +535,101 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
     document.getElementById('agy-optical-style')?.remove();
   }
 
+  function disconnectQueueResizeObserver() {
+    if (queueResizeObserver) {
+      queueResizeObserver.disconnect?.();
+      queueResizeObserver = null;
+    }
+    observedQueueParent = null;
+    observedQueueCard = null;
+    observedQueueSiblingCount = -1;
+  }
+
+  function clearQueueGeometry(parentEl = lastQueueParent, { keepPointer = false, keepOwner = false } = {}) {
+    if (parentEl) {
+      for (const prop of ['--agy-q-top', '--agy-q-left', '--agy-q-width', '--agy-q-height']) {
+        parentEl.style?.removeProperty?.(prop);
+      }
+      if (!keepPointer) {
+        for (const prop of ['--agy-px', '--agy-py', '--agy-near-alpha']) {
+          parentEl.style?.removeProperty?.(prop);
+        }
+      }
+      if (parentEl.getAttribute?.('data-agy-opt-q-ready') !== null) {
+        parentEl.removeAttribute?.('data-agy-opt-q-ready');
+      }
+    }
+    if (!keepOwner && (!parentEl || parentEl === lastQueueParent)) {
+      lastQueueParent = null;
+    }
+  }
+
+  function applyQueueParentGeometry(parentEl, qRect, pRect) {
+    if (!parentEl) return { valid: false, changed: false };
+    if (!qRect || !pRect || !Number.isFinite(qRect.width) || !Number.isFinite(qRect.height) || qRect.width <= 0 || qRect.height <= 0) {
+      const wasReady = parentEl.getAttribute?.('data-agy-opt-q-ready') === '1';
+      clearQueueGeometry(parentEl, { keepOwner: true });
+      return { valid: false, changed: wasReady };
+    }
+    const fmtPx = (v) => Number(v.toFixed(1)) + 'px';
+    const nextTop = fmtPx(qRect.top - pRect.top - (Number(parentEl.clientTop) || 0));
+    const nextLeft = fmtPx(qRect.left - pRect.left - (Number(parentEl.clientLeft) || 0));
+    const nextWidth = fmtPx(qRect.width);
+    const nextHeight = fmtPx(qRect.height);
+    const changed =
+      parentEl.style?.getPropertyValue?.('--agy-q-top') !== nextTop ||
+      parentEl.style?.getPropertyValue?.('--agy-q-left') !== nextLeft ||
+      parentEl.style?.getPropertyValue?.('--agy-q-width') !== nextWidth ||
+      parentEl.style?.getPropertyValue?.('--agy-q-height') !== nextHeight ||
+      parentEl.getAttribute?.('data-agy-opt-q-ready') !== '1';
+    setStyleIfChanged(parentEl, '--agy-q-top', nextTop);
+    setStyleIfChanged(parentEl, '--agy-q-left', nextLeft);
+    setStyleIfChanged(parentEl, '--agy-q-width', nextWidth);
+    setStyleIfChanged(parentEl, '--agy-q-height', nextHeight);
+    if (parentEl.getAttribute?.('data-agy-opt-q-ready') !== '1') {
+      parentEl.setAttribute?.('data-agy-opt-q-ready', '1');
+    }
+    return { valid: true, changed };
+  }
+
+  function syncQueueGeometry(queueSel, { skipPointerRefresh = false } = {}) {
+    if (typeof document === 'undefined') return false;
+    const qCard = document.querySelector(queueSel);
+    if (!currentPrefs.opticalPrismRim || !qCard) {
+      clearQueueGeometry();
+      disconnectQueueResizeObserver();
+      return Boolean(qCard);
+    }
+    const parent = qCard.parentElement;
+    if (lastQueueParent && lastQueueParent !== parent) {
+      clearQueueGeometry(lastQueueParent);
+    }
+    if (!parent) {
+      disconnectQueueResizeObserver();
+      return true;
+    }
+    if (typeof globalThis.ResizeObserver === 'function' && (observedQueueParent !== parent || observedQueueCard !== qCard)) {
+      disconnectQueueResizeObserver();
+      queueResizeObserver = new globalThis.ResizeObserver(() => {
+        const visibleNow = syncQueueGeometry(queueSel);
+        setDataIfChanged(document.documentElement, 'agyOptHasQueue', visibleNow ? '1' : '0');
+      });
+      queueResizeObserver.observe?.(parent);
+      queueResizeObserver.observe?.(qCard);
+      observedQueueParent = parent;
+      observedQueueCard = qCard;
+    }
+    observedQueueSiblingCount = parent.childElementCount ?? -1;
+    const { valid, changed } = applyQueueParentGeometry(parent, qCard.getBoundingClientRect?.(), parent.getBoundingClientRect?.());
+    lastQueueParent = parent;
+    if (!valid && changed && qCard.hasAttribute?.('data-agy-opt-near')) {
+      clearNearState(qCard);
+    } else if (changed && !skipPointerRefresh && lastPointer && pointerBound) {
+      updateTrackedNear(lastPointer.x, lastPointer.y, true);
+    }
+    return valid;
+  }
+
   function clearNearState(cardEl) {
     if (!cardEl) return;
     cardEl.style.setProperty('--agy-near-alpha', '0');
@@ -527,19 +643,18 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
     }
   }
 
-  function updateTrackedNear(clientX, clientY) {
+  function updateTrackedNear(clientX, clientY, skipGeom = false) {
     if (typeof document === 'undefined') return;
     const trackedSelector = '.surface-composer, [data-testid="queued-messages-card"]';
     const PROXIMITY_RADIUS = 120;
-    const setIfChanged = (el, prop, val) => {
-      if (el.style.getPropertyValue(prop) !== val) el.style.setProperty(prop, val);
-    };
     for (const cardEl of document.querySelectorAll(trackedSelector)) {
       const r = cardEl.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) {
         if (cardEl.hasAttribute('data-agy-opt-near')) clearNearState(cardEl);
         continue;
       }
+      const isQueued = Boolean(cardEl.matches?.('[data-testid="queued-messages-card"]') && cardEl.parentElement);
+      const pRect = !skipGeom && isQueued ? cardEl.parentElement.getBoundingClientRect?.() : null;
       const dx = Math.max(r.left - clientX, 0, clientX - r.right);
       const dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
       const dist = Math.hypot(dx, dy);
@@ -548,13 +663,20 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
         const px = Math.round(clientX - r.left) + 'px';
         const py = Math.round(clientY - r.top) + 'px';
         const aStr = alpha.toFixed(3);
-        setIfChanged(cardEl, '--agy-px', px);
-        setIfChanged(cardEl, '--agy-py', py);
-        setIfChanged(cardEl, '--agy-near-alpha', aStr);
-        if (cardEl.matches?.('[data-testid="queued-messages-card"]') && cardEl.parentElement) {
-          setIfChanged(cardEl.parentElement, '--agy-px', px);
-          setIfChanged(cardEl.parentElement, '--agy-py', py);
-          setIfChanged(cardEl.parentElement, '--agy-near-alpha', aStr);
+        setStyleIfChanged(cardEl, '--agy-px', px);
+        setStyleIfChanged(cardEl, '--agy-py', py);
+        setStyleIfChanged(cardEl, '--agy-near-alpha', aStr);
+        if (isQueued) {
+          if (!skipGeom) {
+            if (lastQueueParent && lastQueueParent !== cardEl.parentElement) {
+              clearQueueGeometry(lastQueueParent);
+            }
+            applyQueueParentGeometry(cardEl.parentElement, r, pRect);
+            lastQueueParent = cardEl.parentElement;
+          }
+          setStyleIfChanged(cardEl.parentElement, '--agy-px', px);
+          setStyleIfChanged(cardEl.parentElement, '--agy-py', py);
+          setStyleIfChanged(cardEl.parentElement, '--agy-near-alpha', aStr);
         }
         if (cardEl.getAttribute('data-agy-opt-near') !== '1') {
           cardEl.setAttribute('data-agy-opt-near', '1');
@@ -854,8 +976,9 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
     const cancelSel = hostSel('cancelButton', '[data-testid="input-cancel-button"]');
     const queueSel = hostSel('queuedMessagesCard', '[data-testid="queued-messages-card"]');
     const isRunning = !!document.querySelector(cancelSel);
+    const hasQueue = syncQueueGeometry(queueSel);
     setDataIfChanged(html, 'agyOptRunning', isRunning ? '1' : '0');
-    setDataIfChanged(html, 'agyOptHasQueue', document.querySelector(queueSel) ? '1' : '0');
+    setDataIfChanged(html, 'agyOptHasQueue', hasQueue ? '1' : '0');
 
     syncPointerTracker(currentPrefs.opticalPrismRim);
     scanStreamingInk(isRunning);
@@ -871,8 +994,22 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
     if ((currentPrefs.opticalPrismRim || currentPrefs.opticalMotion || currentPrefs.opticalCodeTools) && !codeObserver && document.body) {
       codeObserver = new MutationObserver(() => {
         const runningNow = !!document.querySelector(cancelSel);
+        const qNow = document.querySelector(queueSel);
+        const parentNow = qNow?.parentElement ?? null;
+        const sibCountNow = parentNow?.childElementCount ?? -1;
+        let hasQueueNow;
+        if (!qNow) {
+          if (lastQueueParent || observedQueueCard) syncQueueGeometry(queueSel);
+          hasQueueNow = false;
+        } else if (qNow !== observedQueueCard || parentNow !== observedQueueParent || sibCountNow !== observedQueueSiblingCount) {
+          hasQueueNow = syncQueueGeometry(queueSel);
+        } else {
+          hasQueueNow = currentPrefs.opticalPrismRim
+            ? parentNow?.getAttribute?.('data-agy-opt-q-ready') === '1'
+            : true;
+        }
         setDataIfChanged(html, 'agyOptRunning', runningNow ? '1' : '0');
-        setDataIfChanged(html, 'agyOptHasQueue', document.querySelector(queueSel) ? '1' : '0');
+        setDataIfChanged(html, 'agyOptHasQueue', hasQueueNow ? '1' : '0');
         if (currentPrefs.opticalMotion && runningNow) scanStreamingInk(true);
         if (currentPrefs.opticalCodeTools && !codeTimer) {
           codeTimer = setTimeout(() => {
@@ -894,6 +1031,8 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
     active = false;
     syncVisibilityWatcher(false);
     syncPointerTracker(false);
+    clearQueueGeometry();
+    disconnectQueueResizeObserver();
     clearInkHighlights();
     clearCodeEnhancements();
     if (codeTimer) {
@@ -915,7 +1054,7 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
   }
 
   return {
-    version: 21,
+    version: 23,
     DEFAULT_OPTICAL,
     LIGHT_PALETTES,
     DARK_PALETTES,
@@ -927,4 +1066,4 @@ html[data-agy-opt-hidden="1"] .hidden-if-empty:has(> [data-testid="queued-messag
   };
 }
 
-export const getOpticalThemeScript = () => `if (globalThis.__agyPrismOptical?.version !== 21) globalThis.__agyPrismOptical = (${createOpticalThemeEngine.toString()})();`;
+export const getOpticalThemeScript = () => `if (globalThis.__agyPrismOptical?.version !== 23) { try { globalThis.__agyPrismOptical?.dispose?.(); } catch {} globalThis.__agyPrismOptical = (${createOpticalThemeEngine.toString()})(); }`;

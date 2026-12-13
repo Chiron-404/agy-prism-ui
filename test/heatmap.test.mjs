@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -770,9 +770,10 @@ test('Insights update UI renders channel controls, one-click update button, and 
   assert.ok(home.includes('新版本 v2.0.4'));
 
   // Missing updateStatus must use current plugin.json version (never stale 2.1.4) or empty string when omitted.
+  const manifestVersion = JSON.parse(readFileSync(new URL('../agy-prism-ui/plugin.json', import.meta.url), 'utf8')).version;
   const noStatusDefault = ui.buildFullHtml(data, { hasUpdateControl: true });
   assert.ok(!noStatusDefault.includes('2.1.4'));
-  assert.ok(noStatusDefault.includes('当前 v2.1.5'));
+  assert.ok(noStatusDefault.includes(`当前 v${manifestVersion}`));
   const noStatusEmpty = createHeatmapRenderer('').buildFullHtml(data, { hasUpdateControl: true });
   assert.ok(!noStatusEmpty.includes('2.1.4'));
   assert.ok(noStatusEmpty.includes('<span class="hm-upd-ver"></span>'));

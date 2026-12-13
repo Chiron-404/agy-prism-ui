@@ -6,6 +6,26 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.6](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.6) — 2026-12-13
+
+### 中文
+
+- **优化额度轮询触发信号与多窗口调度（`server.mjs` / `quota_poller.mjs`）**：
+  - 修复传入 `fetchQuota` 的状态字段：`totalRequestCount` 按实际请求/重试尝试次数计数（不受 `showTurnMetrics` 开关影响），`hasActiveStep` 改为基于当前执行边界作用域统计以避免历史遗留步骤锁死 `2s` 活跃轮询，并暴露 `requestErrorStepIndex` 作为错误变更标识。
+  - 将紧急状态基线改为按 `convId` 隔离的 32 槽 LRU `Map`（含冷启动并发期记录）与单调递增序列比较，避免多窗口交替轮询互冲信号；将 `inlineWaitMs` 调整为所有并发/顺序窗口共享 `350ms` 截止时间（避免多窗口串口阻塞 `1s` Injector 周期），在慢 RPC 按发起时刻计算 TTL 的同时增加 `minGapMs: 500ms` 下限防止零间隔连发。
+- **隔离排队消息卡片（`Queued Messages`）的棱镜流光渲染（`optical_theme.mjs` v23）**：
+  - 修复错误/额度耗尽横幅与 `[data-testid="queued-messages-card"]` 同处于 `.hidden-if-empty` 容器时外圈流光错扩至上方错误横幅的问题：改在父容器建立 `position: relative; isolation: isolate` 包含块，将 `::after` 沉至 `z-index: -1`（不覆写兄弟元素定位），并按排队卡片相对父容器内边距框精确追踪 `--agy-q-top` / `--agy-q-left` / `--agy-q-width` / `--agy-q-height`（扣减 `clientTop` / `clientLeft` 边框厚度、补偿 `3.5px` 径向梯度中心，并配合 `ResizeObserver`、未就绪透明守卫及零尺寸自动清理与静默字符流零额外布局读取）。
+
+### English
+
+- **Responsive Quota Polling Signals & Multi-Window Scheduling (`server.mjs` / `quota_poller.mjs`)**:
+  - Fixes stale signals passed into `fetchQuota`: counts retry-aware recorded request attempts via `totalRequestCount` (independently of `showTurnMetrics`), scopes `hasActiveStep` to the active user/executor turn boundary so orphaned historical steps cannot lock idle sessions in `2s` polling, and exposes `requestErrorStepIndex` for error transition keys.
+  - Tracks urgent per-conversation baselines in a 32-entry LRU `Map` (including during cold-start loads) with monotonic sequence comparison, shares a single `350ms` `inlineWaitMs` deadline across sequential callers so multi-window ticks are never overrun, and enforces a `minGapMs: 500ms` completion floor alongside start-relative TTL calculation.
+- **Isolated Prism Halo for `Queued Messages` Card (`optical_theme.mjs` v23)**:
+  - Prevents error/quota banners sharing `.hidden-if-empty` with `[data-testid="queued-messages-card"]` from hijacking the outer prism bloom: establishes a guaranteed `position: relative; isolation: isolate` containing block on `.hidden-if-empty` and sinks `::after` to `z-index: -1` (preserving native sibling positioning), while syncing exact card bounds (`--agy-q-top/left/width/height`, subtracting `clientTop`/`clientLeft`, compensating the `3.5px` gradient center, gating unmeasured states, keeping stationary pointers aligned via `ResizeObserver`, and avoiding layout reads during unrelated text streaming).
+
+---
+
 ## [v2.1.5](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.5) — 2026-12-12
 
 ### 中文
