@@ -264,7 +264,7 @@ node --test "test/*.test.mjs"
 5. **AI 協作致謝**：
    - **Google Antigravity (Gemini)**：參與核心功能改版、Optical UI / Insights / Overview Telemetry 淨室實作、測試與倉庫工程化配置。
    - **OpenAI Codex / ChatGPT**：參與獨立程式碼審查（Code Review），協助排查冗餘邏輯、競態隱患與邊界強韌性問題。
-   - **MiniMax (Command Code)**：參與日常靜態程式碼二審（Code Review），協助排查樣式層疊細節、資源清理與邊界邏輯問題。
+   - **MiniMax**：參與日常靜態程式碼二審（Code Review），協助排查樣式層疊細節、資源清理與邊界邏輯問題。
 
 ## License
 
