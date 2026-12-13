@@ -187,6 +187,7 @@ Issue や Pull Request を歓迎します。詳細は[コントリビュート�
 5. **AI 支援とコードレビュー**：
    - **Google Antigravity (Gemini)**：コア改変、Optical UI / Insights / Overview Telemetry のクリーンルーム実装、テストおよびリポジトリ整備を支援。
    - **OpenAI Codex / ChatGPT**：冗長性・競合状態・エッジケース堅牢性の独立コードレビューを実施。
+   - **MiniMax (Command Code)**：CSS スタッキングやレイアウト細部、ライフサイクル解放、エッジケースの静的セカンドオピニオンレビューを実施。
 
 ## License
 
