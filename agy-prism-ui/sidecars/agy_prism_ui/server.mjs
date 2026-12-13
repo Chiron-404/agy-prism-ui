@@ -213,11 +213,14 @@ function parseGenRow(idx, data, includeTurnMetrics = true) {
   // Proto usage.3 is TOTAL output; usage.9 and .10 are thinking and reply.
   // Missing usage/preflight rows must not become a fake zero-token result.
   const hasOutput = m1.has(4) && (usage.has(3) || (ttft !== null && streaming !== null));
+  const retries = m1.get(17) || [];
+  const rawRetry = m1.get(14)?.[0] || 0;
+  const safeRetry = Number.isFinite(rawRetry) && rawRetry > 0 ? Math.min(rawRetry, 32) : 0;
+  const hasAttempt = retries.length > 0 || hasOutput || ttft !== null || streaming !== null || top.has(5) || safeRetry > 0;
+  const attemptCount = hasAttempt ? Math.max(retries.length, safeRetry + 1) : 0;
   let attempts = [];
   let pendingAttempt = false;
   if (includeTurnMetrics) {
-    const retries = m1.get(17) || [];
-    const hasAttempt = retries.length > 0 || hasOutput || ttft !== null || streaming !== null || top.has(5) || (m1.get(14)?.[0] || 0) > 0;
     attempts = retries.map((value, index) => {
       const info = parsePbMap(value);
       const counters = parsePbMap(info.get(2)?.[0] || Buffer.alloc(0));
@@ -226,8 +229,6 @@ function parseGenRow(idx, data, includeTurnMetrics = true) {
       return { usage: recordedTokenUsage(finalSuccess && !reported ? usage : counters, finalSuccess) };
     });
     if (hasAttempt && attempts.length === 0) attempts.push({ usage: recordedTokenUsage(usage, hasOutput) });
-    const rawRetry = m1.get(14)?.[0] || 0;
-    const safeRetry = Number.isFinite(rawRetry) && rawRetry > 0 ? Math.min(rawRetry, 32) : 0;
     const expectedAttempts = hasAttempt ? Math.max(attempts.length, safeRetry + 1) : 0;
     while (attempts.length < expectedAttempts) attempts.unshift({ usage: recordedTokenUsage(new Map()) });
     pendingAttempt = !hasAttempt && stepIndices.length > 0;
@@ -294,6 +295,7 @@ function parseGenRow(idx, data, includeTurnMetrics = true) {
     lastStepIndex,
     stepIndices,
     requestError,
+    attemptCount,
     attempts,
     pendingAttempt,
     generation: {
@@ -333,6 +335,9 @@ async function makeEmptyContextResult() {
     latestModelName: '',
     cacheEstimate: null,
     requestError: classifyRequestError(),
+    requestErrorStepIndex: null,
+    totalRequestCount: 0,
+    hasActiveStep: false,
     generation: summarizeGeneration(),
     prefs: settingsStore.read(),
     cachedIn: 0,
@@ -383,11 +388,11 @@ async function inspectConversation(convId, exact = false) {
     prefs,
     ...await fetchQuota({
       convId: targetId,
-      active: Boolean(snapshot?.turnSpeed?.hasActiveStep || snapshot?.turnMetrics?.running),
+      active: Boolean(snapshot?.turnSpeed?.hasActiveStep || snapshot?.hasActiveStep || snapshot?.turnMetrics?.state === 'running'),
       stepEpochMs: Number(snapshot?.lastStepEpochMs) || 0,
-      requestCount: Number(snapshot?.turnMetrics?.requests) || 0,
+      requestCount: Number(snapshot?.totalRequestCount ?? snapshot?.turnMetrics?.knownRequestCount ?? snapshot?.turnMetrics?.requestCount ?? 0) || 0,
       errorKey: snapshot?.requestError?.kind && snapshot.requestError.kind !== 'none'
-        ? `${snapshot.requestError.kind}:${snapshot.requestError.stepIndex ?? ''}`
+        ? `${snapshot.requestError.kind}:${snapshot.requestErrorStepIndex ?? ''}`
         : '',
     }),
   };
@@ -614,14 +619,33 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
     }
   }
 
+  const totalRequestCount = parsedRequests.reduce(
+    (sum, req) => sum + (Number.isFinite(req.attemptCount) ? req.attemptCount : (Array.isArray(req.attempts) ? req.attempts.length : 0)),
+    0,
+  );
+  const lastTerminalExecutorStep = executors.reduce(
+    (maxIdx, item) => (![0, 7, 12].includes(item.reason) && item.lastStepIndex > maxIdx ? item.lastStepIndex : maxIdx),
+    -1,
+  );
+  const activeScopeStart = Math.max(userStepIndex ?? metricsUserStepIndex ?? -1, lastTerminalExecutorStep);
+  const hasActiveStep = allSteps.some(
+    step => step.idx > activeScopeStart && step.step_type !== 14 && [1, 2, 8, 9, 11].includes(step.status),
+  );
+  const requestErrorStepIndex = activeRequestError?.kind && activeRequestError.kind !== 'none' && latestErrorReqStep >= 0
+    ? latestErrorReqStep
+    : null;
+
   return {
     turnSpeed: summarizeTurnSpeed(parsedRequests, turnSteps, userStepIndex),
     turnMetrics: includeTurnMetrics ? summarizeTurnMetrics(parsedRequests, turnSteps.map(step => ({ ...step, completedAtMs: step.recordedCompletedAtMs })), metricsUserStepIndex, executors) : null,
+    totalRequestCount,
+    hasActiveStep,
     history,
     stepModel,
     latestModelId: latest.modelId || '',
     latestModelName: latest.modelName || '',
     requestError: activeRequestError,
+    requestErrorStepIndex,
     generation: summarizeGeneration(latestGeneration),
     cachedIn: activeCachedIn,
     uncachedIn: activeUncachedIn,

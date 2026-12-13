@@ -287,3 +287,160 @@ test('fingerprintQuota and startConversationActivityWatcher filter db/db-wal fil
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('interleaved multi-conversation polling preserves per-conv urgent baselines and 32-entry LRU bounds', async () => {
+  let clock = 1_000_000;
+  let calls = 0;
+  const poller = createQuotaPoller(
+    async () => {
+      calls++;
+      return { ok: true, quota: makeQuota(0.8) };
+    },
+    { now: () => clock },
+  );
+
+  // Initial visit for conv-1 and conv-2 (switching to conv-2 must not trigger urgent refresh)
+  await poller.getQuota({ convId: 'conv-1', active: false, stepEpochMs: 100, requestCount: 1, errorKey: '' });
+  assert.equal(calls, 1);
+
+  clock += 1_100;
+  await poller.getQuota({ convId: 'conv-2', active: false, stepEpochMs: 500, requestCount: 5, errorKey: '' });
+  assert.equal(calls, 1);
+
+  // Interleave back to conv-1 without change -> advance conv-1 requestCount
+  clock += 100;
+  await poller.getQuota({ convId: 'conv-1', active: false, stepEpochMs: 100, requestCount: 2, errorKey: '' });
+  assert.equal(calls, 2);
+
+  // Switch back to conv-2 with an urgent advance -> preserved baseline detects transition!
+  clock += 1_000;
+  await poller.getQuota({ convId: 'conv-2', active: false, stepEpochMs: 500, requestCount: 6, errorKey: '' });
+  assert.equal(calls, 3);
+
+  // Fill remaining 30 slots (conv-3..conv-32), promote conv-1, then insert conv-33 -> conv-2 must be evicted
+  for (let i = 3; i <= 32; i++) {
+    await poller.getQuota({ convId: `conv-${i}`, active: false, stepEpochMs: 100, requestCount: 1, errorKey: '' });
+  }
+  await poller.getQuota({ convId: 'conv-1', active: false, stepEpochMs: 100, requestCount: 2, errorKey: '' }); // promotes conv-1
+  await poller.getQuota({ convId: 'conv-33', active: false, stepEpochMs: 100, requestCount: 1, errorKey: '' }); // evicts conv-2
+  assert.equal(calls, 3);
+
+  // Wait 1_000ms (< 10_000ms idle TTL): revisiting evicted conv-2 with higher count must NOT trigger urgent refresh
+  clock += 1_000;
+  await poller.getQuota({ convId: 'conv-2', active: false, stepEpochMs: 999, requestCount: 99, errorKey: '' });
+  assert.equal(calls, 3);
+
+  // Wait past idle TTL? No, verify promoted conv-1 STILL remembers requestCount: 2 and triggers on requestCount: 3
+  clock += 500;
+  await poller.getQuota({ convId: 'conv-1', active: false, stepEpochMs: 100, requestCount: 3, errorKey: '' });
+  assert.equal(calls, 4);
+});
+
+test('cold-start concurrent urgent transition, shared 350ms inline deadline, and minGapMs floor', async () => {
+  let clock = 1_000_000;
+  let calls = 0;
+  let releaseCold = null;
+  let releaseSlow = null;
+
+  const poller = createQuotaPoller(
+    async () => {
+      calls++;
+      if (calls === 1) {
+        await new Promise((r) => { releaseCold = r; });
+        return { ok: true, quota: makeQuota(0.9) };
+      }
+      if (calls === 2) {
+        return { ok: true, quota: makeQuota(0.85) };
+      }
+      if (calls === 3) {
+        await new Promise((r) => { releaseSlow = r; });
+        return { ok: true, quota: makeQuota(0.8) };
+      }
+      return { ok: true, quota: makeQuota(0.75) };
+    },
+    { now: () => clock, inlineWaitMs: 60, minGapMs: 500 },
+  );
+
+  // 1. Cold start begins with conv-a at requestCount=1; mid-flight caller advances requestCount=2
+  const coldA = poller.getQuota({ convId: 'conv-a', active: false, requestCount: 1 });
+  clock += 50;
+  const coldB = poller.getQuota({ convId: 'conv-a', active: false, requestCount: 2 });
+  releaseCold();
+  await Promise.all([coldA, coldB]);
+  assert.equal(calls, 1);
+
+  // 1000ms after cold load started, urgent transition recorded mid-flight triggers follow-up load
+  clock = 1_001_000;
+  const afterCold = await poller.getQuota({ convId: 'conv-a', active: false, requestCount: 2 });
+  assert.equal(calls, 2);
+  assert.equal(afterCold.quotaGroups[0].buckets[0].remainingFraction, 0.85);
+
+  // 2. Shared inline-wait deadline across 3 sequential callers joining a slow RPC
+  clock += 2_000;
+  await poller.getQuota({ convId: 'conv-a', active: true, requestCount: 2 });
+  // Triggered slow call #3 -> first caller waits ~60ms, advancing wall time past loadStartedAtMs+60ms;
+  // callers #2 and #3 must NOT sleep another 60ms each
+  clock += 70; // simulated elapsed > inlineWaitMs (60ms) since loadStartedAtMs
+  const t0 = Date.now();
+  await poller.getQuota({ convId: 'conv-a', active: true, requestCount: 2 });
+  await poller.getQuota({ convId: 'conv-a', active: true, requestCount: 2 });
+  assert.ok(Date.now() - t0 < 40, 'subsequent joiners past shared inline deadline must return immediately');
+  assert.equal(calls, 3);
+
+  // 3. minGapMs floor: even if slow RPC finishes > activeTtlMs (2500ms >= 2000ms), enforce 500ms minGapMs
+  clock += 2_500;
+  releaseSlow();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(poller.getState(clock).inFlight, false);
+
+  clock += 400; // < 500ms minGapMs -> still cached
+  await poller.getQuota({ convId: 'conv-a', active: true, requestCount: 2 });
+  assert.equal(calls, 3);
+
+  clock += 100; // >= 500ms minGapMs -> triggers refresh #4
+  await poller.getQuota({ convId: 'conv-a', active: true, requestCount: 2 });
+  assert.equal(calls, 4);
+});
+
+test('slow successful RPC measures next TTL from loadStartedAtMs while errors backoff from doneAt', async () => {
+  let clock = 1_000_000;
+  let calls = 0;
+  let mode = 'slow-ok';
+  const poller = createQuotaPoller(
+    async () => {
+      calls++;
+      if (calls === 1) return { ok: true, quota: makeQuota(0.9) };
+      if (mode === 'slow-ok') {
+        clock += 400; // RPC took 400ms
+        return { ok: true, quota: makeQuota(0.85) };
+      }
+      clock += 400;
+      return { ok: false };
+    },
+    { now: () => clock },
+  );
+
+  await poller.getQuota({ convId: 'c1', active: true });
+  assert.equal(calls, 1);
+
+  // At +2000ms: starts load at 1_002_000, completes at 1_002_400
+  clock += 2_000;
+  await poller.getQuota({ convId: 'c1', active: true });
+  assert.equal(calls, 2);
+
+  // At loadStartedAtMs + 2000ms (= 1_004_000, only 1600ms after doneAt), next active poll should fire
+  clock = 1_004_000;
+  mode = 'slow-fail';
+  await poller.getQuota({ convId: 'c1', active: true });
+  assert.equal(calls, 3); // started at 1_004_000, doneAt = 1_004_400
+
+  // Failed attempt enforces errorBackoffMs (3000ms) from doneAt (1_004_400 -> 1_007_400)
+  clock = 1_007_300;
+  await poller.getQuota({ convId: 'c1', active: true });
+  assert.equal(calls, 3);
+
+  clock = 1_007_400;
+  mode = 'slow-ok';
+  await poller.getQuota({ convId: 'c1', active: true });
+  assert.equal(calls, 4);
+});

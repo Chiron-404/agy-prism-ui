@@ -9,7 +9,8 @@ export const DEFAULT_QUOTA_POLLER_OPTIONS = Object.freeze({
   triggerCooldownMs: 1_000,
   activeWindowMs: 15_000,
   errorBackoffMs: 3_000,
-  inlineWaitMs: 150,
+  inlineWaitMs: 350,
+  minGapMs: 500,
 });
 
 const CONV_DB_FILE_RE = /^([0-9a-zA-Z_-]+)\.db(?:-wal)?$/i;
@@ -49,10 +50,11 @@ export function createQuotaPoller(loadFn, options = {}) {
   let lastAttemptOk = true;
   let lastQuotaChangeMs = 0;
   let loadStartedAtMs = 0;
-  let lastUrgentEventMs = 0;
+  let urgentSeq = 0;
+  let loadStartedUrgentSeq = 0;
   const recentConvs = new Map();
   let lastWriteMs = 0;
-  let lastSignalByConv = null;
+  const signalByConv = new Map();
   let inFlightPromise = null;
 
   function pruneRecentConvs(nowMs) {
@@ -70,28 +72,35 @@ export function createQuotaPoller(loadFn, options = {}) {
     pruneRecentConvs(stamp);
   }
 
-  function resolveTtlMs(nowMs, signals = {}) {
-    pruneRecentConvs(nowMs);
+  function recordSignal(signals = {}) {
     const convId = typeof signals.convId === 'string' ? signals.convId : '';
+    if (!convId) return;
     const stepEpochMs = Number(signals.stepEpochMs) || 0;
     const requestCount = Number(signals.requestCount) || 0;
     const errorKey = typeof signals.errorKey === 'string' ? signals.errorKey : '';
-
-    if (convId) {
-      if (lastSignalByConv && lastSignalByConv.convId === convId) {
-        if (
-          stepEpochMs > lastSignalByConv.stepEpochMs ||
-          requestCount > lastSignalByConv.requestCount ||
-          (errorKey && errorKey !== lastSignalByConv.errorKey)
-        ) {
-          lastUrgentEventMs = nowMs;
-        }
+    if (signalByConv.has(convId)) {
+      const prev = signalByConv.get(convId);
+      if (
+        stepEpochMs > prev.stepEpochMs ||
+        requestCount > prev.requestCount ||
+        (errorKey && errorKey !== prev.errorKey)
+      ) {
+        urgentSeq++;
       }
-      lastSignalByConv = { convId, stepEpochMs, requestCount, errorKey };
     }
+    signalByConv.delete(convId);
+    signalByConv.set(convId, { stepEpochMs, requestCount, errorKey });
+    if (signalByConv.size > 32) {
+      signalByConv.delete(signalByConv.keys().next().value);
+    }
+  }
+
+  function resolveTtlMs(nowMs, signals = {}) {
+    pruneRecentConvs(nowMs);
+    recordSignal(signals);
 
     if (!lastAttemptOk) return cfg.errorBackoffMs;
-    if (lastUrgentEventMs > loadStartedAtMs) return cfg.triggerCooldownMs;
+    if (urgentSeq > loadStartedUrgentSeq) return cfg.triggerCooldownMs;
     if (
       recentConvs.size >= 2 ||
       (lastQuotaChangeMs > 0 && nowMs - lastQuotaChangeMs < cfg.activeWindowMs)
@@ -107,6 +116,7 @@ export function createQuotaPoller(loadFn, options = {}) {
   function startLoad() {
     if (inFlightPromise) return inFlightPromise;
     loadStartedAtMs = now();
+    loadStartedUrgentSeq = urgentSeq;
     inFlightPromise = (async () => {
       try {
         const res = await loadFn();
@@ -134,6 +144,7 @@ export function createQuotaPoller(loadFn, options = {}) {
   async function getQuota(signals = {}) {
     const nowMs = now();
     if (cachedQuota === null) {
+      recordSignal(signals);
       if (lastAttemptMs > 0 && !lastAttemptOk && nowMs - lastAttemptMs < cfg.errorBackoffMs) {
         return NO_QUOTA;
       }
@@ -143,19 +154,24 @@ export function createQuotaPoller(loadFn, options = {}) {
     }
 
     const ttlMs = resolveTtlMs(nowMs, signals);
-    if (!inFlightPromise && nowMs - lastAttemptMs < ttlMs) {
+    const referenceMs = lastAttemptOk && loadStartedAtMs > 0 ? loadStartedAtMs : lastAttemptMs;
+    const minGapMs = Math.max(0, Number(cfg.minGapMs) || 0);
+    if (!inFlightPromise && (nowMs - referenceMs < ttlMs || nowMs - lastAttemptMs < minGapMs)) {
       return cachedQuota;
     }
 
     const pending = inFlightPromise || startLoad();
-    if (cfg.inlineWaitMs <= 0) {
+    const remainingWaitMs = cfg.inlineWaitMs <= 0
+      ? 0
+      : Math.max(0, cfg.inlineWaitMs - Math.max(0, now() - loadStartedAtMs));
+    if (remainingWaitMs <= 0) {
       return cachedQuota;
     }
 
     let timer = null;
     try {
       const timeout = new Promise((resolve) => {
-        timer = setTimeout(resolve, cfg.inlineWaitMs);
+        timer = setTimeout(resolve, remainingWaitMs);
         timer.unref?.();
       });
       await Promise.race([pending, timeout]);

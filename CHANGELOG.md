@@ -6,6 +6,24 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.6-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.6-dev) — 2026-12-13 (Dev Channel)
+
+### 中文
+
+- **同步 `v2.1.6` 正式版全部改进与修复**：
+  - **优化额度轮询触发信号与多窗口调度（`server.mjs` / `quota_poller.mjs`）**：`totalRequestCount` 按实际请求/重试尝试次数计数（独立于 `showTurnMetrics`）、`hasActiveStep` 收紧至当前执行边界作用域、暴露 `requestErrorStepIndex`；`quota_poller.mjs` 改用 32 槽 LRU `Map` + 单调递增紧急序列（含冷启动并发记录）、所有顺序/并发窗口共享 `350ms` `inlineWaitMs` 截止时间，并增加 `minGapMs: 500ms` 防止零间隔连发。
+  - **隔离 `Queued Messages` 卡片的棱镜流光渲染（`optical_theme.mjs` v23）**：在 `.hidden-if-empty` 建立 `position: relative; isolation: isolate` 包含块并将 `::after` 沉至 `z-index: -1`，按排队卡片相对父容器内边距框精确追踪 `--agy-q-top/left/width/height`（扣减边框厚度、补偿 `3.5px` 径向梯度中心，并配合 `ResizeObserver`、未就绪透明守卫、零尺寸清理与静默文本流零布局读取），防止错误横幅抢占排队流光。
+- **保留 `dev` 通道全部专属能力**：完整保留三页签 Dev Console、持久化扩展管理器与 `__agyPrismExt v3`、Dev 主题注册及样式实验区（`dev_config.mjs` / `dev_console.mjs` 同步为 `2.1.6-dev`）。
+
+### English
+
+- **Merged all `v2.1.6` improvements & fixes**:
+  - **Responsive Quota Polling Signals & Multi-Window Scheduling (`server.mjs` / `quota_poller.mjs`)**: Counts retry-aware request attempts via `totalRequestCount` independently of `showTurnMetrics`, scopes `hasActiveStep` to the current turn/executor boundary, exposes `requestErrorStepIndex`, tracks per-conversation baselines in a 32-entry LRU `Map` with monotonic urgent sequences (including cold-start loads), shares a single `350ms` `inlineWaitMs` deadline across sequential callers, and enforces `minGapMs: 500ms`.
+  - **Isolated Prism Halo for `Queued Messages` Card (`optical_theme.mjs` v23)**: Establishes `position: relative; isolation: isolate` on `.hidden-if-empty` and sinks `::after` to `z-index: -1`, syncing `--agy-q-top/left/width/height` (with `clientTop`/`clientLeft` border subtraction, `3.5px` gradient compensation, `ResizeObserver` alignment, unmeasured/zero-size guards, and streaming zero-layout-read filtering).
+- **Preserves all `dev`-channel capabilities**: Retains the 3-tab Dev Console, file-backed extensions manager with `__agyPrismExt v3`, dynamic theme registration, and Style & Layout Lab (`dev_config.mjs` / `dev_console.mjs` synced to `2.1.6-dev`).
+
+---
+
 ## [v2.1.5-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.5-dev) — 2026-12-12 (Dev Channel)
 
 ### 中文
