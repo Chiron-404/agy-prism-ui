@@ -264,6 +264,7 @@ Issues and pull requests are welcome. See the [contribution guide](./CONTRIBUTIN
 5. **AI Assistance & Code Review**:
    - **Google Antigravity (Gemini)**: Assisted with core modifications, clean-room implementation of Optical UI, Insights, and Overview Telemetry, testing, and repository tooling.
    - **OpenAI Codex / ChatGPT**: Provided independent code review for redundancy, race conditions, and edge-case robustness.
+   - **MiniMax (Command Code)**: Provided static second-opinion code review for CSS stacking/layout details, lifecycle cleanup, and edge-case logic.
 
 ## License
 
