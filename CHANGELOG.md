@@ -6,6 +6,24 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.7-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.7-dev) — 2026-12-19 (Dev Channel)
+
+### 中文
+
+- **同步 `v2.1.7` 正式版全部性能优化与修复**（保留 Dev 渠道 3 标签页控制台与 `__agyPrismExt` v3 扩展能力）：
+  - **棱镜流光改为纯 GPU 合成旋转（`optical_theme.mjs` v25）**：移除 `@property` 60fps 主线程软件重绘，改为 `aria-hidden="true"` 合成层内 `240×240` 静态纹理 GPU 旋转（空闲释放 `will-change`、隐藏态自动休眠、排队卡片仅有效几何尺寸挂载）。
+  - **观察器与指针节流 + 短代码块防回流（`optical_theme.mjs` v25 / `heatmap_ui.mjs` v41 / `deck_injector.mjs` `data-deck-ver="134"`）**：全局 `pointermove` 合帧至 `rAF`；`codeObserver` 过滤自身节点并 `rAF + 50ms` 节流、`scanStreamingInk` 增量扫描、`uiObserver` 过滤流式正文子树并增加 `visibilitychange` 恢复补偿；短 `<pre>` 用 `countLinesFast` + `WeakMap` + 共享相邻校验 `ResizeObserver` 消除无限回流。
+  - **Heatmap 持久化磁盘缓存与非阻塞分片扫描（`heatmap.mjs` / `server.mjs`）**：新增结构/时区校验的磁盘记录缓存与 30s 尾部异步原子落盘、时间片让出式 `getSnapshotAsync()`（`12ms` 分片、合并并发 `force`、让出后重检 WAL）及有界零 `Map` 分配的 `readStepTimestampSec()`。
+
+### English
+
+- **Ports all `v2.1.7` performance optimizations while preserving Dev Console & `__agyPrismExt` v3**:
+  - **GPU-Composited Prism Halo Rotation (`optical_theme.mjs` v25)**: Replaces 60fps `@property` repaints with `aria-hidden="true"` GPU transform-rotated static `240×240` conic layers (idle `will-change` release, hidden sleep, geometry-gated queued layers).
+  - **Throttled Observers & Pointer Tracking + Short `<pre>` Reflow Fix (`optical_theme.mjs` v25 / `heatmap_ui.mjs` v41 / `deck_injector.mjs` `data-deck-ver="134"`)**: `rAF`-coalesced `pointermove`, `codeObserver` throttling & incremental `scanStreamingInk`, streaming-filtered `uiObserver` with `visibilitychange` recovery, and `WeakMap` + `ResizeObserver` short-`<pre>` reflow elimination.
+  - **Persistent Disk Cache & Non-Blocking Chunked Heatmap Scan (`heatmap.mjs` / `server.mjs`)**: Schema/timezone-validated persistent disk cache with revision-safe trailing async persistence, time-sliced `getSnapshotAsync()`, and bounded zero-`Map` `readStepTimestampSec()`.
+
+---
+
 ## [v2.1.6-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.6-dev) — 2026-12-13 (Dev Channel)
 
 ### 中文

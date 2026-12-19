@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 function readVarint(buf, offset) {
   let val = 0n;
@@ -291,10 +292,102 @@ export function computeDynamicHeatmapScale(positiveValues = []) {
   };
 }
 
-function fileStamp(path) {
+function readVarintBounded(buf, offset, end) {
+  let val = 0n;
+  let shift = 0n;
+  let i = offset;
+  while (i < end) {
+    const b = buf[i++];
+    val |= BigInt(b & 0x7f) << shift;
+    if ((b & 0x80) === 0) return [Number(val), i];
+    shift += 7n;
+    if (shift >= 64n) return null;
+  }
+  return null;
+}
+
+function readStepTimestampSec(buf) {
+  if (!buf || !buf.length) return 0;
+  const totalEnd = buf.length;
+  let i = 0;
+  while (i < totalEnd) {
+    const tagRes = readVarintBounded(buf, i, totalEnd);
+    if (!tagRes) break;
+    const [tag, nextI] = tagRes;
+    if (nextI <= i) break;
+    i = nextI;
+    const fn = tag >>> 3;
+    const wt = tag & 7;
+    if (fn === 0) break;
+    if (wt === 0) {
+      const valRes = readVarintBounded(buf, i, totalEnd);
+      if (!valRes || valRes[1] <= i) break;
+      i = valRes[1];
+    } else if (wt === 2) {
+      const lenRes = readVarintBounded(buf, i, totalEnd);
+      if (!lenRes) break;
+      const [len, nI] = lenRes;
+      i = nI;
+      if (len < 0 || i + len > totalEnd) break;
+      if (fn === 1) {
+        const end = i + len;
+        let j = i;
+        while (j < end) {
+          const subTagRes = readVarintBounded(buf, j, end);
+          if (!subTagRes) break;
+          const [subTag, nextJ] = subTagRes;
+          if (nextJ <= j) break;
+          j = nextJ;
+          const subFn = subTag >>> 3;
+          const subWt = subTag & 7;
+          if (subFn === 0) break;
+          if (subWt === 0) {
+            const subValRes = readVarintBounded(buf, j, end);
+            if (!subValRes) break;
+            const [val, nJ] = subValRes;
+            if (subFn === 1) return val;
+            if (nJ <= j) break;
+            j = nJ;
+          } else if (subWt === 2) {
+            const subLenRes = readVarintBounded(buf, j, end);
+            if (!subLenRes) break;
+            const [subLen, nJ] = subLenRes;
+            j = nJ;
+            if (subLen < 0 || j + subLen > end) break;
+            j += subLen;
+          } else if (subWt === 5) {
+            if (j + 4 > end) break;
+            j += 4;
+          } else if (subWt === 1) {
+            if (j + 8 > end) break;
+            j += 8;
+          } else {
+            break;
+          }
+        }
+        return 0;
+      }
+      i += len;
+    } else if (wt === 5) {
+      if (i + 4 > totalEnd) break;
+      i += 4;
+    } else if (wt === 1) {
+      if (i + 8 > totalEnd) break;
+      i += 8;
+    } else {
+      break;
+    }
+  }
+  return 0;
+}
+
+function fileStamp(path, walKnown = null) {
   try {
     const s = statSync(path);
-    const w = existsSync(path + '-wal') ? statSync(path + '-wal') : null;
+    let w = null;
+    if (walKnown !== false) {
+      try { w = statSync(path + '-wal'); } catch {}
+    }
     return `${s.mtimeMs}:${s.size}:${w ? `${w.mtimeMs}:${w.size}` : ''}`;
   } catch {
     return '';
@@ -424,8 +517,9 @@ export function buildCacheDecayModels(records = [], nowMs = Date.now()) {
   const grouped = new Map();
 
   for (const r of records) {
-    if (!r?.cacheStats) continue;
+    if (!r?.cacheStats || typeof r.cacheStats !== 'object') continue;
     for (const [modelKey, info] of Object.entries(r.cacheStats)) {
+      if (!info || typeof info !== 'object') continue;
       let entry = grouped.get(modelKey);
       if (!entry) {
         entry = {
@@ -523,13 +617,10 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
 
     const stepTs = new Map();
     try {
-      for (const s of db.prepare('SELECT idx, metadata FROM steps').all()) {
+      for (const s of db.prepare('SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL').iterate()) {
         if (!s.metadata) continue;
-        const sm = parsePbMap(Buffer.from(s.metadata));
-        if (sm.has(1)) {
-          const ts = parsePbMap(sm.get(1)[0]).get(1)?.[0];
-          if (ts) stepTs.set(s.idx, ts * 1000);
-        }
+        const ts = readStepTimestampSec(s.metadata);
+        if (ts) stepTs.set(s.idx, ts * 1000);
       }
     } catch {}
 
@@ -915,6 +1006,23 @@ export function buildHeatmapData(records = [], nowMs = Date.now()) {
   };
 }
 
+const HEATMAP_DISK_CACHE_VERSION = 1;
+
+function yieldEventLoop() {
+  return new Promise((resolve) => {
+    if (typeof setImmediate === 'function') setImmediate(resolve);
+    else setTimeout(resolve, 0);
+  });
+}
+
+function resolveLocalTimeZoneKey() {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz) return tz;
+  } catch {}
+  return `offset:${new Date().getTimezoneOffset()}`;
+}
+
 export function createHeatmapAggregator(options = {}) {
   const rootGemini = join(homedir(), '.gemini');
   const sources = options.sources || [
@@ -923,15 +1031,188 @@ export function createHeatmapAggregator(options = {}) {
     { key: 'cli', dir: join(rootGemini, 'antigravity-cli', 'conversations') },
   ];
   const summariesPath = options.summariesPath ?? join(rootGemini, 'antigravity', 'conversation_summaries.db');
+  const cachePath = options.cachePath !== undefined
+    ? (options.cachePath || '')
+    : (options.sources ? '' : join(rootGemini, 'config', 'agy-prism-ui', 'heatmap-cache-v1.json'));
   const ttlMs = options.ttlMs ?? 15_000;
+  const defaultSliceBudgetMs = Math.max(2, Number(options.sliceBudgetMs) || 12);
+  const persistMinIntervalMs = Math.max(0, options.persistMinIntervalMs ?? 30_000);
+  const cacheTimeZone = resolveLocalTimeZoneKey();
 
   const fileCache = new Map();
+  let diskCacheLoaded = false;
+  let diskDirty = false;
+  let cacheRevision = 0;
+  let persistedRevision = 0;
+  let lastPersistAt = 0;
+  let persistTimer = null;
+  let persistChain = Promise.resolve();
   let summaryStamp = '';
   let cachedSubagentIds = new Set();
   let lastSnapshot = null;
   let lastCacheModels = null;
   let lastBuildAt = 0;
   let warmupTimer = null;
+  let inFlightScan = null;
+  let pendingForceScan = null;
+  let pendingForceNowMs = 0;
+  let scanGeneration = 0;
+  let scanRevision = 0;
+  let finalizedRevision = 0;
+
+  function isPlainObject(v) {
+    return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function isValidCachedRecord(rec) {
+    if (rec === null) return true;
+    if (!isPlainObject(rec)) return false;
+    if (typeof rec.id !== 'string' || typeof rec.source !== 'string') return false;
+    if (!isPlainObject(rec.days)) return false;
+    for (const dayVal of Object.values(rec.days)) {
+      if (!isPlainObject(dayVal)) return false;
+    }
+    if (rec.cacheStats !== undefined) {
+      if (!isPlainObject(rec.cacheStats)) return false;
+      for (const info of Object.values(rec.cacheStats)) {
+        if (!isPlainObject(info)) return false;
+        if (info.days !== undefined) {
+          if (!isPlainObject(info.days)) return false;
+          for (const buckets of Object.values(info.days)) {
+            if (!Array.isArray(buckets) || buckets.length !== CACHE_DECAY_BUCKETS.length) return false;
+            for (const pair of buckets) {
+              if (!Array.isArray(pair) || pair.length < 2 || !Number.isFinite(Number(pair[0])) || !Number.isFinite(Number(pair[1]))) {
+                return false;
+              }
+            }
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  function loadDiskCache() {
+    if (diskCacheLoaded) return;
+    diskCacheLoaded = true;
+    if (!cachePath || !existsSync(cachePath)) return;
+    try {
+      const raw = JSON.parse(readFileSync(cachePath, 'utf8'));
+      if (!isPlainObject(raw) || raw.version !== HEATMAP_DISK_CACHE_VERSION || !isPlainObject(raw.entries)) {
+        return;
+      }
+      if (raw.tz && raw.tz !== cacheTimeZone) {
+        return;
+      }
+      for (const [full, entry] of Object.entries(raw.entries)) {
+        if (!isPlainObject(entry) || typeof entry.stamp !== 'string' || !entry.stamp) continue;
+        if (!isValidCachedRecord(entry.record)) continue;
+        fileCache.set(full, {
+          stamp: entry.stamp,
+          summaryBased: Boolean(entry.summaryBased),
+          record: entry.record,
+        });
+      }
+    } catch {}
+  }
+
+  function serializeDiskCacheEntries() {
+    const entries = Object.create(null);
+    for (const [full, entry] of fileCache.entries()) {
+      entries[full] = {
+        stamp: entry.stamp,
+        summaryBased: Boolean(entry.summaryBased),
+        record: entry.record,
+      };
+    }
+    return JSON.stringify({ version: HEATMAP_DISK_CACHE_VERSION, tz: cacheTimeZone, entries });
+  }
+
+  function clearPersistTimer() {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+  }
+
+  function scheduleTrailingPersist(gen, delayMs) {
+    if (!cachePath || !diskDirty || persistTimer) return;
+    persistTimer = setTimeout(() => {
+      persistTimer = null;
+      if (gen !== scanGeneration || !diskDirty) return;
+      persistDiskCacheAsync(gen, Date.now(), true).catch(() => {});
+    }, Math.max(10, delayMs));
+    persistTimer.unref?.();
+  }
+
+  function shouldPersistNow(nowMs, forceFlush = false) {
+    if (!cachePath || !diskDirty) return false;
+    if (forceFlush || lastPersistAt === 0) return true;
+    return (nowMs - lastPersistAt) >= persistMinIntervalMs;
+  }
+
+  function persistDiskCacheSync(gen, targetRev, nowMs = Date.now()) {
+    if (!cachePath || !diskDirty) return;
+    if (!shouldPersistNow(nowMs)) {
+      scheduleTrailingPersist(gen, persistMinIntervalMs - (nowMs - lastPersistAt));
+      return;
+    }
+    clearPersistTimer();
+    const tmp = `${cachePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    try {
+      mkdirSync(dirname(cachePath), { recursive: true });
+      writeFileSync(tmp, serializeDiskCacheEntries(), 'utf8');
+      if (gen !== scanGeneration || targetRev < persistedRevision) {
+        try { unlinkSync(tmp); } catch {}
+        return;
+      }
+      renameSync(tmp, cachePath);
+      lastPersistAt = nowMs;
+      persistedRevision = Math.max(persistedRevision, targetRev);
+      if (persistedRevision >= cacheRevision) diskDirty = false;
+    } catch {
+      try { unlinkSync(tmp); } catch {}
+    }
+  }
+
+  function persistDiskCacheAsync(gen, nowMs = Date.now(), forceFlush = false) {
+    if (!cachePath || !diskDirty) return Promise.resolve();
+    if (!shouldPersistNow(nowMs, forceFlush)) {
+      scheduleTrailingPersist(gen, persistMinIntervalMs - (nowMs - lastPersistAt));
+      return Promise.resolve();
+    }
+    clearPersistTimer();
+    const targetRev = cacheRevision;
+    const payload = serializeDiskCacheEntries();
+    const next = persistChain.then(async () => {
+      if (gen !== scanGeneration || targetRev < persistedRevision) return;
+      const tmp = `${cachePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+      try {
+        await mkdir(dirname(cachePath), { recursive: true });
+        await writeFile(tmp, payload, 'utf8');
+        if (gen !== scanGeneration || targetRev < persistedRevision) {
+          await unlink(tmp).catch(() => {});
+          return;
+        }
+        await rename(tmp, cachePath);
+        if (gen !== scanGeneration) {
+          await unlink(cachePath).catch(() => {});
+          return;
+        }
+        lastPersistAt = nowMs;
+        persistedRevision = Math.max(persistedRevision, targetRev);
+        if (persistedRevision >= cacheRevision) {
+          diskDirty = false;
+        } else {
+          scheduleTrailingPersist(gen, persistMinIntervalMs);
+        }
+      } catch {
+        await unlink(tmp).catch(() => {});
+      }
+    });
+    persistChain = next.catch(() => {});
+    return next;
+  }
 
   function loadSubagentIds() {
     if (!summariesPath || !existsSync(summariesPath)) return cachedSubagentIds;
@@ -963,14 +1244,8 @@ export function createHeatmapAggregator(options = {}) {
     return cachedSubagentIds;
   }
 
-  function getSnapshot({ force = false, nowMs = Date.now() } = {}) {
-    if (!force && lastSnapshot && nowMs - lastBuildAt < ttlMs) {
-      return lastSnapshot;
-    }
-    const subagentIds = loadSubagentIds();
-    const seenPaths = new Set();
-    const records = [];
-
+  function collectDbWorkList() {
+    const items = [];
     for (const { key, dir } of sources) {
       if (!dir || !existsSync(dir)) continue;
       let files;
@@ -979,42 +1254,161 @@ export function createHeatmapAggregator(options = {}) {
       } catch {
         continue;
       }
+      const fileSet = new Set(files);
       for (const name of files) {
         if (!name.endsWith('.db')) continue;
-        const full = join(dir, name);
-        seenPaths.add(full);
-        const stamp = fileStamp(full);
-        if (!stamp) continue;
-        const cached = fileCache.get(full);
-        if (cached && cached.stamp === stamp) {
-          if (cached.record) records.push(cached.record);
-          continue;
-        }
-        const record = readConversationHeatmapRecord(full, key, subagentIds);
-        if (record === undefined) {
-          if (cached?.record) records.push(cached.record);
-          continue;
-        }
-        fileCache.set(full, { stamp, record });
-        if (record) records.push(record);
+        items.push({ key, full: join(dir, name), hasWal: fileSet.has(name + '-wal') });
       }
     }
+    return items;
+  }
 
-    for (const cachedPath of fileCache.keys()) {
-      if (!seenPaths.has(cachedPath)) fileCache.delete(cachedPath);
+  function resolveCachedOrParse(item, subagentIds, state, didYield = false) {
+    const { key, full, hasWal } = item;
+    state.seenPaths.add(full);
+    const stamp = fileStamp(full, didYield ? null : hasWal);
+    if (!stamp) return;
+    const cached = fileCache.get(full);
+    if (cached && cached.stamp === stamp) {
+      const rec = cached.record;
+      if (!rec) return;
+      const inSummaries = subagentIds.has(rec.id);
+      if (inSummaries && !rec.isSubagent) {
+        const updated = { ...rec, isSubagent: true };
+        fileCache.set(full, { stamp, summaryBased: true, record: updated });
+        state.dirty = true;
+        state.records.push(updated);
+        return;
+      }
+      if (!inSummaries && cached.summaryBased) {
+        // Subagent status previously came from summaries DB and is no longer there; re-read DB once.
+      } else {
+        state.records.push(rec);
+        return;
+      }
     }
+    const record = readConversationHeatmapRecord(full, key, subagentIds);
+    if (record === undefined) {
+      if (cached?.record) state.records.push(cached.record);
+      return;
+    }
+    const summaryBased = Boolean(record && record.isSubagent && subagentIds.has(record.id));
+    fileCache.set(full, { stamp, summaryBased, record });
+    state.dirty = true;
+    if (record) state.records.push(record);
+  }
 
-    lastSnapshot = buildHeatmapData(records, nowMs);
-    lastCacheModels = buildCacheDecayModels(records, nowMs);
+  function finalizeScan(state, nowMs, gen, rev, { asyncPersist = false } = {}) {
+    if (gen !== scanGeneration || rev < finalizedRevision) {
+      return { snapshot: lastSnapshot, persistPromise: Promise.resolve() };
+    }
+    for (const cachedPath of fileCache.keys()) {
+      if (!state.seenPaths.has(cachedPath)) {
+        fileCache.delete(cachedPath);
+        state.dirty = true;
+      }
+    }
+    if (state.dirty) {
+      cacheRevision++;
+      diskDirty = true;
+    }
+    finalizedRevision = rev;
+    try {
+      lastSnapshot = buildHeatmapData(state.records, nowMs);
+    } catch {
+      lastSnapshot = buildHeatmapData([], nowMs);
+    }
+    try {
+      lastCacheModels = buildCacheDecayModels(state.records, nowMs);
+    } catch {
+      lastCacheModels = Object.create(null);
+    }
     lastBuildAt = nowMs;
-    return lastSnapshot;
+    let persistPromise = Promise.resolve();
+    if (diskDirty) {
+      if (asyncPersist) persistPromise = persistDiskCacheAsync(gen, nowMs);
+      else persistDiskCacheSync(gen, cacheRevision, nowMs);
+    }
+    return { snapshot: lastSnapshot, persistPromise };
+  }
+
+  function getSnapshot({ force = false, nowMs = Date.now() } = {}) {
+    loadDiskCache();
+    if (!force && lastSnapshot && nowMs - lastBuildAt < ttlMs) {
+      return lastSnapshot;
+    }
+    const gen = scanGeneration;
+    const rev = ++scanRevision;
+    const subagentIds = loadSubagentIds();
+    const items = collectDbWorkList();
+    const state = { seenPaths: new Set(), records: [], dirty: false };
+    for (const item of items) {
+      resolveCachedOrParse(item, subagentIds, state, false);
+    }
+    return finalizeScan(state, nowMs, gen, rev, { asyncPersist: false }).snapshot;
+  }
+
+  function getSnapshotAsync({ force = false, nowMs = Date.now(), sliceBudgetMs = defaultSliceBudgetMs } = {}) {
+    loadDiskCache();
+    if (!force && lastSnapshot && nowMs - lastBuildAt < ttlMs) {
+      return Promise.resolve(lastSnapshot);
+    }
+    if (inFlightScan) {
+      if (!force) return inFlightScan;
+      pendingForceNowMs = nowMs;
+      if (!pendingForceScan) {
+        const queued = inFlightScan.then(() => {
+          if (pendingForceScan === queued) pendingForceScan = null;
+          return getSnapshotAsync({ force: true, nowMs: pendingForceNowMs || Date.now(), sliceBudgetMs });
+        });
+        pendingForceScan = queued;
+        const clearQueued = () => {
+          if (pendingForceScan === queued) pendingForceScan = null;
+        };
+        queued.then(clearQueued, clearQueued);
+      }
+      return pendingForceScan;
+    }
+    const gen = scanGeneration;
+    const rev = ++scanRevision;
+    const budget = Math.max(2, Number(sliceBudgetMs) || defaultSliceBudgetMs);
+    const run = (async () => {
+      const subagentIds = loadSubagentIds();
+      const items = collectDbWorkList();
+      const state = { seenPaths: new Set(), records: [], dirty: false };
+      let sliceStart = performance.now();
+      let didYield = false;
+      for (let idx = 0; idx < items.length; idx++) {
+        if (gen !== scanGeneration) {
+          return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
+        }
+        resolveCachedOrParse(items[idx], subagentIds, state, didYield);
+        if (idx + 1 < items.length && performance.now() - sliceStart >= budget) {
+          await yieldEventLoop();
+          didYield = true;
+          sliceStart = performance.now();
+        }
+      }
+      if (gen !== scanGeneration) {
+        return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
+      }
+      const { snapshot, persistPromise } = finalizeScan(state, nowMs, gen, rev, { asyncPersist: true });
+      await persistPromise;
+      return snapshot;
+    })();
+    inFlightScan = run;
+    const clearInFlight = () => {
+      if (inFlightScan === run) inFlightScan = null;
+    };
+    run.then(clearInFlight, clearInFlight);
+    return run;
   }
 
   function scheduleWarmup() {
-    if (warmupTimer) return;
+    if (warmupTimer || inFlightScan) return;
     warmupTimer = setTimeout(() => {
       warmupTimer = null;
-      try { getSnapshot(); } catch {}
+      Promise.resolve(getSnapshotAsync()).catch(() => {});
     }, 1500);
     warmupTimer.unref?.();
   }
@@ -1030,18 +1424,39 @@ export function createHeatmapAggregator(options = {}) {
 
   return {
     getSnapshot,
+    getSnapshotAsync,
     getCacheEstimate,
     clearCache: () => {
+      scanGeneration++;
+      scanRevision++;
+      finalizedRevision = scanRevision;
+      inFlightScan = null;
+      pendingForceScan = null;
       if (warmupTimer) {
         clearTimeout(warmupTimer);
         warmupTimer = null;
       }
+      clearPersistTimer();
       fileCache.clear();
+      diskCacheLoaded = true;
+      diskDirty = false;
+      cacheRevision++;
+      persistedRevision = cacheRevision;
+      lastPersistAt = 0;
       summaryStamp = '';
       cachedSubagentIds = new Set();
       lastSnapshot = null;
       lastCacheModels = null;
       lastBuildAt = 0;
+      if (cachePath) {
+        try { unlinkSync(cachePath); } catch {}
+        const clearGen = scanGeneration;
+        persistChain = persistChain.then(async () => {
+          if (clearGen === scanGeneration) {
+            await unlink(cachePath).catch(() => {});
+          }
+        }).catch(() => {});
+      }
     },
   };
 }

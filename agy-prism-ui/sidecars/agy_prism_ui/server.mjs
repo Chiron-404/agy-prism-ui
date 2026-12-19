@@ -2235,7 +2235,7 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
       composerModelText: deckInjector?.selectedModelText?.() || '',
     };
   }, 'GET');
-  app.api('/api/heatmap', (data) => heatmapAggregator.getSnapshot({ force: data?.force === '1' || data?.force === true }), 'GET');
+  app.api('/api/heatmap', async (data) => await heatmapAggregator.getSnapshotAsync({ force: data?.force === '1' || data?.force === true }), 'GET');
   app.api('/api/settings', () => settingsStore.read(), 'GET');
   app.api('/api/settings', (data) => settingsStore.update(data), 'POST');
   app.api('/api/update/status', (data) => updater.getStatus(data?.channel), 'GET');
@@ -2315,7 +2315,7 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
 }
 if (hasSidecarRuntime) {
   const injector = deckInjector = startDeckInjector(inspectConversation, {
-    getHeatmap: (force) => heatmapAggregator.getSnapshot({ force }),
+    getHeatmap: (force) => heatmapAggregator.getSnapshotAsync({ force }),
     getPrefs: () => settingsStore.read(),
     updateSettings: (patch) => settingsStore.update(patch),
     getDevState: () => ({ config: devStore.readConfig(), customCss: devStore.readCustomCss() }),

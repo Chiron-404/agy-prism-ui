@@ -94,11 +94,11 @@ function pageMount(d) {
   }
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '133') {
+  if (root.getAttribute('data-deck-ver') !== '134') {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '133');
+    root.setAttribute('data-deck-ver', '134');
     root._speedActivity = null;
     root._motionPrev = null;
     root._layoutSig = '';
@@ -904,10 +904,34 @@ function pageMount(d) {
     };
     for (const grp of root.querySelectorAll('.dk-grp')) {
       const pop = grp.querySelector('.dk-pop');
+      let popMoveRaf = 0;
+      let popMovePt = null;
       pop?.addEventListener('pointermove', (ev) => {
-        const r = pop.getBoundingClientRect();
-        pop.style.setProperty('--dk-px', Math.round(ev.clientX - r.left) + 'px');
-        pop.style.setProperty('--dk-py', Math.round(ev.clientY - r.top) + 'px');
+        popMovePt = { x: ev.clientX, y: ev.clientY };
+        if (typeof requestAnimationFrame === 'function') {
+          if (!popMoveRaf) {
+            popMoveRaf = requestAnimationFrame(() => {
+              popMoveRaf = 0;
+              const pt = popMovePt;
+              popMovePt = null;
+              if (!pt || !pop.isConnected) return;
+              const r = pop.getBoundingClientRect();
+              pop.style.setProperty('--dk-px', Math.round(pt.x - r.left) + 'px');
+              pop.style.setProperty('--dk-py', Math.round(pt.y - r.top) + 'px');
+            });
+          }
+        } else {
+          const r = pop.getBoundingClientRect();
+          pop.style.setProperty('--dk-px', Math.round(ev.clientX - r.left) + 'px');
+          pop.style.setProperty('--dk-py', Math.round(ev.clientY - r.top) + 'px');
+        }
+      }, { passive: true });
+      pop?.addEventListener('pointerleave', () => {
+        if (popMoveRaf && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(popMoveRaf);
+          popMoveRaf = 0;
+        }
+        popMovePt = null;
       }, { passive: true });
       grp.addEventListener('mouseenter', () => {
         root._refreshCacheTooltip?.();
@@ -2173,16 +2197,57 @@ function installRuntime(owner, hash) {
     renderHeatmapViews();
   };
 
-  const scheduleUiSync = () => {
-    if (disposed || uiSyncRaf) return;
-    uiSyncRaf = requestAnimationFrame(() => {
-      uiSyncRaf = 0;
-      if (disposed) return;
-      ensureHeatmapChrome();
-      syncConvHoverCard();
-      syncOverviewTelemetry();
-    });
+  let uiSyncTimer = 0;
+  let uiLastSyncAt = 0;
+  let uiDirtyWhileHidden = false;
+  const UI_SYNC_MIN_MS = 100;
+  const runUiSyncNow = () => {
+    uiLastSyncAt = Date.now();
+    if (disposed) return;
+    if (document.hidden) {
+      uiDirtyWhileHidden = true;
+      return;
+    }
+    uiDirtyWhileHidden = false;
+    ensureHeatmapChrome();
+    syncConvHoverCard();
+    syncOverviewTelemetry();
   };
+  const scheduleUiSync = () => {
+    if (disposed) return;
+    if (document.hidden) {
+      uiDirtyWhileHidden = true;
+      return;
+    }
+    if (uiSyncRaf || uiSyncTimer) return;
+    const elapsed = Date.now() - uiLastSyncAt;
+    if (elapsed >= UI_SYNC_MIN_MS) {
+      uiSyncRaf = requestAnimationFrame(() => {
+        uiSyncRaf = 0;
+        runUiSyncNow();
+      });
+    } else {
+      uiSyncTimer = setTimeout(() => {
+        uiSyncTimer = 0;
+        if (disposed || uiSyncRaf) return;
+        if (document.hidden) {
+          uiDirtyWhileHidden = true;
+          return;
+        }
+        uiSyncRaf = requestAnimationFrame(() => {
+          uiSyncRaf = 0;
+          runUiSyncNow();
+        });
+      }, UI_SYNC_MIN_MS - elapsed);
+    }
+  };
+  const onUiVisibilityChange = () => {
+    if (!disposed && !document.hidden && uiDirtyWhileHidden) {
+      uiDirtyWhileHidden = false;
+      scheduleUiSync();
+    }
+  };
+  document.addEventListener('visibilitychange', onUiVisibilityChange, { passive: true });
 
   const onSidebarPointerOver = (ev) => {
     const row = ev.target?.closest?.(`${convRowSel}[data-cascade-id]`);
@@ -2190,8 +2255,32 @@ function installRuntime(owner, hash) {
   };
   document.addEventListener('pointerover', onSidebarPointerOver, { passive: true, capture: true });
 
+  const streamIgnoreSel = `${HS.agentResponse || '[data-testid="agent-response"], [data-testid="planner-response-text"]'}, [data-agy-opt-prism-layer]`;
   if (document.body && typeof MutationObserver === 'function') {
-    uiObserver = new MutationObserver(scheduleUiSync);
+    uiObserver = new MutationObserver((mutations) => {
+      if (disposed) return;
+      if (document.hidden) {
+        uiDirtyWhileHidden = true;
+        return;
+      }
+      if (Array.isArray(mutations) && mutations.length > 0) {
+        let relevant = false;
+        for (let i = 0; i < mutations.length; i++) {
+          const m = mutations[i];
+          if (m.type === 'attributes') {
+            relevant = true;
+            break;
+          }
+          const el = m.target?.nodeType === 3 ? m.target.parentElement : m.target;
+          if (!el?.closest?.(streamIgnoreSel)) {
+            relevant = true;
+            break;
+          }
+        }
+        if (!relevant) return;
+      }
+      scheduleUiSync();
+    });
     uiObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-closed'] });
   }
 
@@ -2361,7 +2450,9 @@ function installRuntime(owner, hash) {
       disposed = true;
       clearInterval(timer);
       if (uiSyncRaf) cancelAnimationFrame(uiSyncRaf);
+      if (uiSyncTimer) clearTimeout(uiSyncTimer);
       if (uiObserver) uiObserver.disconnect();
+      document.removeEventListener('visibilitychange', onUiVisibilityChange);
       document.removeEventListener('pointerover', onSidebarPointerOver, true);
       document.removeEventListener('keydown', onHeatmapEscape);
       if (sidebarListenerRoot && sidebarListener) {
