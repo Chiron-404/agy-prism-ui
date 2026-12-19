@@ -2604,6 +2604,8 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
     if (card && typeof document !== 'undefined') {
       const PROX = 120;
       let rafId = 0;
+      let moveRafId = 0;
+      let pendingMove = null;
       const setCardProp = (prop, val) => {
         if (card.style.getPropertyValue(prop) !== val) card.style.setProperty(prop, val);
       };
@@ -2632,10 +2634,29 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
         }
       };
       const onMove = (ev) => {
+        if (document.hidden) return;
         root._hmLastPointer = { x: ev.clientX, y: ev.clientY };
-        applyNearAt(ev.clientX, ev.clientY);
+        pendingMove = root._hmLastPointer;
+        if (typeof requestAnimationFrame === 'function') {
+          if (!moveRafId) {
+            moveRafId = requestAnimationFrame(() => {
+              moveRafId = 0;
+              const pt = pendingMove;
+              pendingMove = null;
+              if (pt && !document.hidden) applyNearAt(pt.x, pt.y);
+            });
+          }
+        } else {
+          pendingMove = null;
+          applyNearAt(ev.clientX, ev.clientY);
+        }
       };
       const onLeave = () => {
+        if (moveRafId && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(moveRafId);
+          moveRafId = 0;
+        }
+        pendingMove = null;
         root._hmLastPointer = null;
         clearNear();
       };
@@ -2647,6 +2668,11 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
           cancelAnimationFrame(rafId);
           rafId = 0;
         }
+        if (moveRafId && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(moveRafId);
+          moveRafId = 0;
+        }
+        pendingMove = null;
         if (bodyAnimCleanup) {
           bodyAnimCleanup(true);
           bodyAnimCleanup = null;
@@ -2813,7 +2839,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   }
 
   return {
-    version: 38,
+    version: 39,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2832,4 +2858,4 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 38) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})(${JSON.stringify(PLUGIN_VERSION)});`;
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 39) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})(${JSON.stringify(PLUGIN_VERSION)});`;

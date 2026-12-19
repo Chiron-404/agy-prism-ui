@@ -8,7 +8,7 @@ import { createSettingsStore, DEFAULT_SETTINGS } from '../agy-prism-ui/sidecars/
 
 test('optical theme defaults and clean-room CSS cover all 4 palettes and visual layers safely', () => {
   const engine = createOpticalThemeEngine();
-  assert.equal(engine.version, 23);
+  assert.equal(engine.version, 25);
   assert.equal(typeof engine.refreshPointer, 'function');
   assert.ok(getOpticalThemeScript().includes('__agyPrismOptical?.dispose?.()'));
   assert.deepEqual(engine.DEFAULT_OPTICAL, {
@@ -39,8 +39,15 @@ test('optical theme defaults and clean-room CSS cover all 4 palettes and visual 
   assert.ok(css.includes('[data-testid="new-conversation-button"].agy-sidebar-raised'));
   assert.ok(!css.includes('[data-testid="new-conversation-button"] svg'));
   assert.ok(css.includes('[data-testid="new-conversation-button"]:is(.bg-card, .agy-sidebar-raised)'));
-  assert.ok(css.includes('@property --agy-prism-angle'));
-  assert.ok(css.includes('conic-gradient(from var(--agy-prism-angle)'));
+  assert.ok(!css.includes('@property --agy-prism-angle'));
+  assert.ok(!css.includes('agy-opt-prism-spin'));
+  assert.ok(css.includes('@keyframes agy-opt-prism-rotate'));
+  assert.ok(css.includes('scale(6.5) rotate(360deg)'));
+  assert.ok(css.includes('conic-gradient(from 0deg,'));
+  assert.ok(css.includes('width: 240px;'));
+  assert.ok(css.includes('.agy-opt-prism-rim'));
+  assert.ok(css.includes('.agy-opt-prism-bloom'));
+  assert.ok(css.includes('.agy-opt-prism-rotor'));
   assert.ok(css.includes('mask-composite: exclude'));
   assert.ok(!css.includes('z-index: 2;\n  -webkit-mask'));
   assert.ok(css.includes('.surface-composer::after'));
@@ -486,5 +493,232 @@ test('queued-card prism halo tracks card geometry, borders, ResizeObserver/Mutat
     globalThis.document = prevDoc;
     globalThis.ResizeObserver = prevRO;
     globalThis.MutationObserver = prevMO;
+  }
+});
+
+test('optical performance guards: GPU layers mount/clean aria-hidden, pointermove & MO coalesce via rAF, and short <pre> avoids repeated reflows', () => {
+  const prevDoc = globalThis.document;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+  const prevMO = globalThis.MutationObserver;
+  const prevRO = globalThis.ResizeObserver;
+
+  const pendingRafs = new Map();
+  let rafSeq = 1;
+  globalThis.requestAnimationFrame = (cb) => {
+    const id = rafSeq++;
+    pendingRafs.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id) => { pendingRafs.delete(id); };
+  const flushRafs = () => {
+    const entries = [...pendingRafs.entries()];
+    pendingRafs.clear();
+    for (const [, cb] of entries) cb();
+  };
+
+  let moOpts = null;
+  let moCb = null;
+  globalThis.MutationObserver = class {
+    constructor(cb) { moCb = cb; }
+    observe(_target, opts) { moOpts = opts; }
+    disconnect() {}
+  };
+
+  const roList = [];
+  globalThis.ResizeObserver = class {
+    constructor(cb) {
+      this.cb = cb;
+      this.observed = new Set();
+      roList.push(this);
+    }
+    observe(el) { this.observed.add(el); }
+    unobserve(el) { this.observed.delete(el); }
+    disconnect() { this.observed.clear(); }
+  };
+
+  const makeNode = (tagName = 'DIV', rect = { left: 100, top: 100, right: 500, bottom: 200, width: 400, height: 100 }) => {
+    const attrs = new Map();
+    const styles = new Map();
+    const children = [];
+    let rectReads = 0;
+    let textReads = 0;
+    let _text = '';
+    const el = {
+      tagName,
+      nodeType: 1,
+      className: '',
+      dataset: {},
+      children,
+      parentElement: null,
+      get childElementCount() { return children.length; },
+      get _rectReads() { return rectReads; },
+      set _rectReads(v) { rectReads = v; },
+      get _textReads() { return textReads; },
+      set _textReads(v) { textReads = v; },
+      get textContent() { textReads++; return _text; },
+      set textContent(v) { _text = String(v); },
+      classList: { contains: () => false },
+      style: {
+        setProperty(k, v) { styles.set(k, String(v)); },
+        getPropertyValue(k) { return styles.get(k) || ''; },
+        removeProperty(k) { styles.delete(k); },
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      appendChild(child) {
+        if (child.parentElement) child.remove();
+        child.parentElement = el;
+        children.push(child);
+        return child;
+      },
+      remove() {
+        if (!el.parentElement) return;
+        const idx = el.parentElement.children.indexOf(el);
+        if (idx >= 0) el.parentElement.children.splice(idx, 1);
+        el.parentElement = null;
+      },
+      querySelector(sel) {
+        const m = /data-agy-opt-prism-layer="([^"]+)"/.exec(sel);
+        if (m) return children.find(c => c.getAttribute('data-agy-opt-prism-layer') === m[1]) || null;
+        return null;
+      },
+      closest() { return null; },
+      matches() { return false; },
+      getBoundingClientRect() { rectReads++; return rect; },
+      addEventListener() {},
+    };
+    return el;
+  };
+
+  const docListeners = new Map();
+  const htmlEl = makeNode('HTML');
+  const styleEl = makeNode('STYLE');
+  const composer = makeNode('DIV', { left: 100, top: 200, right: 500, bottom: 280, width: 400, height: 80 });
+  const shortPrePrev = makeNode('P', { left: 0, top: 0, right: 400, bottom: 90, width: 400, height: 90 });
+  const shortPre = makeNode('PRE');
+  shortPre.textContent = 'const a = 1;\nconst b = 2;\n';
+  shortPre.previousElementSibling = shortPrePrev;
+
+  const candidateHead = makeNode('DIV', { left: 0, top: 0, right: 400, bottom: 0, width: 400, height: 0 });
+  const shortPreWithDivHead = makeNode('PRE');
+  shortPreWithDivHead.textContent = 'echo hi\n';
+  shortPreWithDivHead.previousElementSibling = candidateHead;
+
+  const createdNodes = [];
+  globalThis.document = {
+    hidden: false,
+    documentElement: htmlEl,
+    head: makeNode('HEAD'),
+    body: makeNode('BODY'),
+    getElementById(id) { return id === 'agy-optical-style' ? styleEl : null; },
+    createElement(tag) {
+      const n = makeNode(String(tag).toUpperCase());
+      createdNodes.push(n);
+      return n;
+    },
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel === '.surface-composer') return [composer];
+      if (sel.includes('.surface-composer')) return [composer];
+      if (sel === 'pre') return [shortPre, shortPreWithDivHead];
+      if (sel === '[data-agy-opt-prism-layer]') return [...composer.children];
+      return [];
+    },
+    addEventListener(t, fn) { docListeners.set(t, fn); },
+    removeEventListener(t, fn) { if (docListeners.get(t) === fn) docListeners.delete(t); },
+  };
+
+  try {
+    const engine = createOpticalThemeEngine();
+    const prefs = {
+      opticalLightTheme: 'crystal',
+      opticalDarkTheme: 'obsidian',
+      opticalPrismRim: true,
+      opticalGlass: true,
+      opticalMotion: false,
+      opticalCodeTools: true,
+    };
+    engine.apply(prefs);
+
+    // 1. GPU marquee layers mounted with aria-hidden="true" and rotor child
+    assert.equal(composer.children.length, 2);
+    assert.equal(composer.children[0].getAttribute('data-agy-opt-prism-layer'), 'composer-rim');
+    assert.equal(composer.children[0].getAttribute('aria-hidden'), 'true');
+    assert.equal(composer.children[0].children.length, 1);
+    assert.equal(composer.children[1].getAttribute('data-agy-opt-prism-layer'), 'composer-bloom');
+    assert.equal(composer.children[1].getAttribute('aria-hidden'), 'true');
+
+    // 2. MutationObserver keeps characterData when opticalCodeTools is enabled, and drops it when both motion & codeTools are off
+    assert.equal(moOpts.characterData, true);
+    assert.equal(moOpts.childList, true);
+    engine.apply({ ...prefs, opticalCodeTools: false });
+    assert.equal(moOpts.characterData, false);
+    engine.apply(prefs);
+    assert.equal(moOpts.characterData, true);
+
+    // 3. 25 pointermove events coalesce to a single getBoundingClientRect() on rAF flush
+    composer._rectReads = 0;
+    const onMove = docListeners.get('pointermove');
+    for (let i = 0; i < 25; i++) {
+      onMove({ clientX: 120 + i, clientY: 220 });
+    }
+    assert.equal(composer._rectReads, 0, 'pointermove must defer rect reads until rAF');
+    assert.equal(pendingRafs.size, 1);
+    flushRafs();
+    assert.equal(composer._rectReads, 1);
+    assert.equal(composer.style.getPropertyValue('--agy-px'), '44px');
+
+    // 4. pointerleave cancels pending rAF
+    onMove({ clientX: 130, clientY: 220 });
+    assert.equal(pendingRafs.size, 1);
+    docListeners.get('pointerleave')();
+    assert.equal(pendingRafs.size, 0);
+
+    // 5. Short <pre> blocks perform ZERO textContent reads or getBoundingClientRect calls on repeated apply()
+    shortPre._textReads = 0;
+    shortPrePrev._rectReads = 0;
+    shortPreWithDivHead._textReads = 0;
+    candidateHead._rectReads = 0;
+    for (let i = 0; i < 5; i++) engine.apply(prefs);
+    assert.equal(shortPre._textReads, 0, 'short <pre> must not re-read textContent');
+    assert.equal(shortPrePrev._rectReads, 0, 'semantic <p> sibling must never trigger reflow');
+    assert.equal(shortPreWithDivHead._textReads, 0, 'short <pre> with candidate head must not re-read textContent');
+    assert.equal(candidateHead._rectReads, 0, 'observed candidate head must not poll getBoundingClientRect');
+
+    // 6. Candidate header promoted cleanly via ResizeObserver when height becomes 28px
+    const headRo = roList.find(r => r.observed.has(candidateHead));
+    assert.ok(headRo, 'candidate head should be observed by shared ResizeObserver');
+    headRo.cb([{ target: candidateHead, contentRect: { height: 28 } }]);
+    assert.equal(candidateHead.getAttribute('data-agy-opt-sticky-head'), '1');
+    assert.equal(headRo.observed.has(candidateHead), false);
+
+    // 7. Own optical layer mutations are ignored by MutationObserver
+    assert.equal(pendingRafs.size, 0);
+    moCb([{ type: 'childList', target: composer, addedNodes: [composer.children[0]], removedNodes: [] }]);
+    assert.equal(pendingRafs.size, 0, 'own prism-layer mutations must not schedule MO flush');
+
+    // 7b. Hidden-tab short <pre> growth recovers its fold button on visibility restore
+    shortPre.insertAdjacentElement = () => {};
+    globalThis.document.hidden = true;
+    docListeners.get('visibilitychange')();
+    shortPre.textContent = 'line\n'.repeat(42);
+    moCb([{ type: 'characterData', target: { nodeType: 3, parentElement: shortPre } }]);
+    globalThis.document.hidden = false;
+    docListeners.get('visibilitychange')();
+    engine.apply(prefs);
+    assert.equal(shortPre.hasAttribute('data-agy-opt-code-bound'), true, 'hidden-tab <pre> growth must bind fold button after recovery');
+
+    // 8. dispose() removes all GPU marquee layers
+    engine.dispose();
+    assert.equal(composer.children.length, 0);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCaf;
+    globalThis.MutationObserver = prevMO;
+    globalThis.ResizeObserver = prevRO;
   }
 });

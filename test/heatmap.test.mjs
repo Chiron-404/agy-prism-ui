@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -266,7 +266,7 @@ test('estimateRequestCostUsd prioritizes Hydrogen family over generic Orchestrat
   assert.ok(Math.abs(orchWorkerCost - 3.75) < 1e-6);
 
   const ui = createHeatmapRenderer();
-  assert.equal(ui.version, 38);
+  assert.equal(ui.version, 39);
   const fullOverlayHtml = ui.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { showClose: true });
   assert.ok(fullOverlayHtml.includes('hm-shell'));
   assert.ok(fullOverlayHtml.includes('hm-shell-bar'));
@@ -956,6 +956,159 @@ test('readConversationHeatmapRecord distinguishes compacted self-referential par
     const snap = agg.getSnapshot({ force: true, nowMs: new Date(2026, 11, 12, 12, 0, 0).getTime() });
     assert.equal(snap.sources.all.totals.mainCount, 1);
     assert.equal(snap.sources.all.totals.subagentCount, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('createHeatmapAggregator persists disk record cache across restarts and runs non-blocking chunked getSnapshotAsync', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-hm-cache-'));
+  const appDir = join(dir, 'app');
+  mkdirSync(appDir, { recursive: true });
+  const cachePath = join(dir, 'heatmap-cache-v1.json');
+  const summariesPath = join(dir, 'conversation_summaries.db');
+  const sec = Math.floor(new Date(2026, 11, 18, 12, 0, 0).getTime() / 1000);
+
+  const writeConv = (name, tokens) => {
+    const p = join(appDir, `${name}.db`);
+    const db = new DatabaseSync(p);
+    try {
+      db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB); CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);');
+      db.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(0, buildStepMeta(sec));
+      db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(0, buildGenRow({
+        stepIndices: [0],
+        modelId: 'gemini-4-neon',
+        modelName: 'Gemini 4 Neon (High)',
+        uncachedIn: tokens,
+        cachedIn: 0,
+        think: 100,
+        reply: 200,
+      }));
+    } finally {
+      db.close();
+    }
+    return p;
+  };
+
+  try {
+    writeConv('11111111-1111-1111-1111-111111111111', 5000);
+    writeConv('22222222-2222-2222-2222-222222222222', 8000);
+
+    const nowMs = new Date(2026, 11, 18, 15, 0, 0).getTime();
+    const agg1 = createHeatmapAggregator({
+      sources: [{ key: 'app', dir: appDir }],
+      summariesPath,
+      cachePath,
+      ttlMs: 60_000,
+    });
+
+    // Deduplicated async scan builds snapshot and persists disk cache
+    const [snapA, snapB] = await Promise.all([
+      agg1.getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: 2 }),
+      agg1.getSnapshotAsync({ force: false, nowMs, sliceBudgetMs: 2 }),
+    ]);
+    assert.strictEqual(snapA, snapB);
+    assert.equal(snapA.sources.all.totals.totalTokens, 13_600);
+    assert.equal(snapA.sources.all.totals.mainCount, 2);
+    assert.equal(snapA.sources.all.totals.subagentCount, 0);
+
+    const persisted = JSON.parse(readFileSync(cachePath, 'utf8'));
+    assert.equal(persisted.version, 1);
+    assert.equal(Object.keys(persisted.entries).length, 2);
+
+    // New aggregator instance reloads from disk cache and self-heals subagent status from summaries DB
+    const sumDb = new DatabaseSync(summariesPath);
+    try {
+      sumDb.exec('CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, parent_conversation_id TEXT NOT NULL DEFAULT \'\', nesting_depth INTEGER NOT NULL DEFAULT 0);');
+      sumDb.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?)').run('22222222-2222-2222-2222-222222222222', '11111111-1111-1111-1111-111111111111', 1);
+    } finally {
+      sumDb.close();
+    }
+
+    const agg2 = createHeatmapAggregator({
+      sources: [{ key: 'app', dir: appDir }],
+      summariesPath,
+      cachePath,
+      ttlMs: 60_000,
+    });
+    const snap2 = await agg2.getSnapshotAsync({ nowMs });
+    assert.equal(snap2.sources.all.totals.totalTokens, 13_600);
+    assert.equal(snap2.sources.all.totals.mainCount, 1);
+    assert.equal(snap2.sources.all.totals.subagentCount, 1);
+
+    // Adding a new DB updates cache incrementally
+    writeConv('33333333-3333-3333-3333-333333333333', 2000);
+    const snap3 = await agg2.getSnapshotAsync({ force: true, nowMs: nowMs + 1000 });
+    assert.equal(snap3.sources.all.totals.totalTokens, 15_900);
+    assert.equal(snap3.sources.all.totals.conversationCount, 3);
+
+    // clearCache removes disk cache file; malformed matching-path cached entry is rejected & reparsed individually
+    agg2.clearCache();
+    assert.equal(existsSync(cachePath), false);
+    const db1Path = join(appDir, '11111111-1111-1111-1111-111111111111.db');
+    const st1 = statSync(db1Path);
+    writeFileSync(cachePath, JSON.stringify({
+      version: 1,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      entries: {
+        [db1Path]: {
+          stamp: `${st1.mtimeMs}:${st1.size}:`,
+          summaryBased: false,
+          record: { id: '11111111-1111-1111-1111-111111111111', source: 'app', isSubagent: false, days: { '2026-12-18': null } },
+        },
+      },
+    }), 'utf8');
+    const agg3 = createHeatmapAggregator({
+      sources: [{ key: 'app', dir: appDir }],
+      summariesPath,
+      cachePath,
+      ttlMs: 60_000,
+      persistMinIntervalMs: 40,
+    });
+    const snap4 = await agg3.getSnapshotAsync({ nowMs: nowMs + 2000 });
+    assert.equal(snap4.sources.all.totals.conversationCount, 3);
+    assert.equal(snap4.sources.all.totals.totalTokens, 15_900);
+
+    // Trailing throttled persistence flushes dirty writes arriving inside persistMinIntervalMs
+    writeConv('44444444-4444-4444-4444-444444444444', 1000);
+    const snap5 = await agg3.getSnapshotAsync({ force: true, nowMs: nowMs + 2005 });
+    assert.equal(snap5.sources.all.totals.conversationCount, 4);
+    await new Promise(r => setTimeout(r, 90));
+    const trailingDisk = JSON.parse(readFileSync(cachePath, 'utf8'));
+    assert.equal(Object.keys(trailingDisk.entries).length, 4);
+
+    // Timezone mismatch invalidates stale disk cache entries
+    trailingDisk.tz = 'Etc/GMT+12';
+    writeFileSync(cachePath, JSON.stringify(trailingDisk), 'utf8');
+    const aggTz = createHeatmapAggregator({
+      sources: [{ key: 'app', dir: appDir }],
+      summariesPath,
+      cachePath,
+      ttlMs: 60_000,
+    });
+    const snapTz = await aggTz.getSnapshotAsync({ nowMs: nowMs + 3000 });
+    assert.equal(snapTz.sources.all.totals.conversationCount, 4);
+
+    // Truncated nested step timestamp (0A 01 08 10 01) must NOT over-read into 1970-01-01
+    const badTsDbPath = join(appDir, '55555555-5555-5555-5555-555555555555.db');
+    const badDb = new DatabaseSync(badTsDbPath);
+    try {
+      badDb.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB); CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);');
+      badDb.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(0, Buffer.from([0x0a, 0x01, 0x08, 0x10, 0x01]));
+      badDb.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(0, buildGenRow({
+        stepIndices: [0],
+        modelId: 'gemini-4-neon',
+        modelName: 'Gemini 4 Neon (High)',
+        uncachedIn: 500,
+        cachedIn: 0,
+        think: 0,
+        reply: 100,
+      }));
+    } finally {
+      badDb.close();
+    }
+    const badTsRec = readConversationHeatmapRecord(badTsDbPath, 'app');
+    assert.ok(!('1970-01-01' in badTsRec.days), 'truncated nested varint must not decode timestamp from outer bytes');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

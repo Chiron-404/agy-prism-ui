@@ -6,6 +6,36 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.7](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.7) — 2026-12-19
+
+### 中文
+
+- **棱镜流光改为纯 GPU 合成旋转（`optical_theme.mjs` v25）**：
+  - 移除触发 60fps 主线程软件重绘的 `@property --agy-prism-angle` 与 `@keyframes agy-opt-prism-spin`，改为 `aria-hidden="true"` 独立合成层内的 `240×240` 静态 `conic-gradient` 纹理配合 GPU 合成 `transform: translate3d(-50%, -50%, 0) scale(6.5) rotate(...)` 旋转；空闲时释放 `will-change` 与动画，窗口隐藏自动休眠，读屏（`screenReaderMode`）开启下显著降低主线程与核显负担。
+  - 排队卡片外圈流光层仅在有效几何尺寸时挂载并在移除时立即清理，保持 `.hidden-if-empty:empty` 原生语义且消除零尺寸反复重建。
+- **全面节流观察器与指针追踪、修复短代码块无限回流（`optical_theme.mjs` v25 / `heatmap_ui.mjs` v39 / `deck_injector.mjs` `data-deck-ver="133"`）**：
+  - `optical_theme.mjs`、`heatmap_ui.mjs` 与 Prism Lens 浮层的 `pointermove` 全部合帧至 `requestAnimationFrame`（每帧最多一次布局读取，离开/失焦/销毁自动取消）。
+  - `codeObserver` 过滤自身注入节点、`rAF + 50ms` 节流并支持窗口隐藏暂停与恢复重同步；`scanStreamingInk` 改为仅扫描变更节点的增量模式（溢出 128 自动回退全量一次、释放断连引用、`inkWaves` 限流 ≤ 48）；`deck_injector.mjs` 的 `uiObserver` 过滤流式正文子树并增加 `100ms + rAF` 节流与可见恢复补偿。
+  - 短代码块（`<36` 行 `<pre>`）使用无数组分配的 `countLinesFast` 并记入 `WeakMap`，跳过语义非表头兄弟节点，候选表头改由共享 `ResizeObserver` 按需提升（自动校验相邻关系与回收），彻底消除定时轮询强制同步回流。
+- **Heatmap 持久化磁盘缓存与非阻塞分片扫描（`heatmap.mjs` / `server.mjs`）**：
+  - 新增带结构校验、时区失效校验、30s 尾部节流异步原子落盘及代际/修订号防竞态的磁盘记录缓存（`~/.gemini/config/agy-prism-ui/heatmap-cache-v1.json`），重启冷扫百倍级提速。
+  - 新增时间片让出式 `getSnapshotAsync()`（每 `12ms` 让出事件循环、合并并发 `force` 请求、让出后重检新增 `-wal`），`/api/heatmap`、Injector 与启动预热全链路改为非阻塞异步扫描；`steps` 时间戳解码升级为有界零 `Map` 分配的 `readStepTimestampSec()` + 流式 `.iterate()`。
+
+### English
+
+- **GPU-Composited Prism Halo Rotation (`optical_theme.mjs` v25)**:
+  - Replaces main-thread 60fps `@property --agy-prism-angle` conic-gradient repaints with `aria-hidden="true"` composited marquee layers rotating a static `240×240` `conic-gradient` texture via GPU `transform: translate3d(-50%, -50%, 0) scale(6.5) rotate(...)`, releasing `will-change` when idle and pausing when hidden for substantially lower renderer/GPU CPU usage—especially with `screenReaderMode` enabled.
+  - Gates queued-card prism layers on valid geometry and removes them immediately on card removal so `.hidden-if-empty:empty` stays intact with zero repeated rebuilds.
+- **Throttled Observers & Pointer Tracking + Short Code Block Reflow Fix (`optical_theme.mjs` v25 / `heatmap_ui.mjs` v39 / `deck_injector.mjs` `data-deck-ver="133"`)**:
+  - Coalesces `pointermove` listeners across `optical_theme.mjs`, `heatmap_ui.mjs`, and Prism Lens popovers into `requestAnimationFrame` (canceling cleanly on leave/blur/dispose).
+  - Throttles `codeObserver` (`rAF + 50ms`), skips self-injected mutations, switches `scanStreamingInk` to incremental mutated-node scanning (with overflow full-scan fallback, detached-root release, and 48-wave cap), and pauses/resyncs across hidden tabs; filters streaming prose mutations in `deck_injector.mjs`'s `uiObserver` with `100ms + rAF` throttling and `visibilitychange` recovery.
+  - Eliminates repeated forced synchronous reflows on short (`<36`-line) `<pre>` blocks via allocation-free `countLinesFast`, `WeakMap` caching, non-header tag skipping, and a shared adjacency-verified `ResizeObserver` for candidate headers.
+- **Persistent Disk Cache & Non-Blocking Chunked Heatmap Scanning (`heatmap.mjs` / `server.mjs`)**:
+  - Adds a schema- and timezone-validated persistent disk record cache (`~/.gemini/config/agy-prism-ui/heatmap-cache-v1.json`) with revision-safe trailing async atomic persistence, dramatically accelerating post-restart cold scans.
+  - Introduces time-sliced `getSnapshotAsync()` (`12ms` slices, coalesced concurrent `force` refreshes, post-yield WAL rechecks) across `/api/heatmap`, deck injection, and startup warmup, alongside a bounded zero-`Map` protobuf timestamp reader (`readStepTimestampSec`) and streaming `steps` iteration.
+
+---
+
 ## [v2.1.6](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.6) — 2026-12-13
 
 ### 中文
