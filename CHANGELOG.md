@@ -6,6 +6,18 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.8-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.8-dev) — 2026-12-21 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v2.1.8` 的新版无版本号 Gemini 元素代号精简与匹配修复（`model_routing.mjs` / `ui.mjs` v82：`Gemini Helium (High)` → `Helium`、`Gemini Neon (High)` → `Neon` 等，补充 `KNOWN_MODEL_NUMS[1556]` 与 `helium` slug 兜底，修复仅 `modelId` 兜底与括号内 `Gemini ` 前缀解析），完整保留 Dev Console 三标签页与 `__agyPrismExt v3` 扩展接口。
+
+### English
+
+- Ports `v2.1.8` versionless Gemini element codename streamlining (`model_routing.mjs` / `ui.mjs` v82: `Gemini Helium (High)` → `Helium`, `Gemini Neon (High)` → `Neon`, etc., `KNOWN_MODEL_NUMS[1556]` + `helium` slug fallback, and parenthesized `Gemini ` stripping in `parseComposerOrchestrator`) while preserving the 3-tab Dev Console and `__agyPrismExt v3` extension surface.
+
+---
+
 ## [v2.1.7-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.7-dev) — 2026-12-19 (Dev Channel)
 
 ### 中文
