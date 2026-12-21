@@ -6,6 +6,22 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.8](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.8) — 2026-12-21
+
+### 中文
+
+- **简化 Orchestrator 与底栏透镜的新版 Gemini 元素代号（`model_routing.mjs` / `ui.mjs` v82）**：
+  - 将显示名前缀清理规则从 `^Gemini 4 ` 放宽为 `^Gemini (?:4 )?(?=[A-Za-z])`，使 Antigravity 新版去掉版本号的元素命名（如 `Gemini Helium (High)`、`Gemini Neon (High)`、`Gemini Hydrogen (High)`、`Gemini Carbon (High)`）在底栏透镜与模型分工中统一精简显示为 `Helium` / `Neon` / `Hydrogen` / `Carbon`（同时保留 `3.8 Flash` 与裸 `Gemini` 不受影响）。
+  - 新增 `KNOWN_MODEL_NUMS[1556]`（`gemini-4-helium`）与 `helium` slug 兜底，拆分 `explicitName` / `resolvedName` 修复仅含 `modelId` 时 slug 兜底失效的问题，并同步增强 `parseComposerOrchestrator` 对括号内 `Gemini ` 前缀与 `Helium` 的识别，确保 Orchestrator 规划/执行阶段精准匹配。
+
+### English
+
+- **Streamlined Versionless Gemini Element Codenames in Orchestrator & Prism Lens (`model_routing.mjs` / `ui.mjs` v82)**:
+  - Broadens prefix stripping from `^Gemini 4 ` to `^Gemini (?:4 )?(?=[A-Za-z])` so versionless Antigravity display names (`Gemini Helium (High)`, `Gemini Neon (High)`, `Gemini Hydrogen (High)`, `Gemini Carbon (High)`) render concisely as `Helium` / `Neon` / `Hydrogen` / `Carbon` in the Orchestrator pill and routing breakdown while keeping `3.8 Flash` and bare `Gemini` intact.
+  - Adds `KNOWN_MODEL_NUMS[1556]` (`gemini-4-helium`) and `helium` slug fallback, separates `explicitName` from `resolvedName` so `modelId`-only fallback works reliably, and strips `Gemini ` inside `parseComposerOrchestrator` parenthesized planner labels for accurate active-step matching.
+
+---
+
 ## [v2.1.7](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.7) — 2026-12-19
 
 ### 中文

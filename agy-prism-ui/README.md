@@ -1,4 +1,4 @@
-# Agy Prism UI (`agy-prism-ui` · v2.1.7)
+# Agy Prism UI (`agy-prism-ui` · v2.1.8)
 
 > **Provenance, Non-Originality & Credits (`IMMO-CHIRON` · `GNU GPL-3.0`)**
 >

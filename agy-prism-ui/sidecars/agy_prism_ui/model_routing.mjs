@@ -4,6 +4,7 @@
 const KNOWN_MODEL_NUMS = Object.freeze({
   1537: { modelId: 'gemini-pro-orchestrator-neon', modelName: 'Orchestrator (Neon)' },
   1669: { modelId: 'gemini-flash-worker-agy', modelName: 'Gemini 4 Hydrogen (Orchestrator)' },
+  1556: { modelId: 'gemini-4-helium', modelName: 'Gemini Helium (High)' },
   1535: { modelId: 'gemini-4-neon', modelName: 'Gemini 4 Neon (XHigh)' },
   1532: { modelId: 'gemini-4-neon', modelName: 'Gemini 4 Neon (High)' },
   1533: { modelId: 'gemini-4-neon', modelName: 'Gemini 4 Neon (Medium)' },
@@ -58,7 +59,15 @@ function deriveShortName(displayName = '', modelId = '', isOrchestrator = false,
 
   if (isOrchestrator && phase === 'plan' && /^orchestrator\b/i.test(name)) {
     const m = /Orchestrator\s*\(([^)]+)\)/i.exec(name);
-    if (m) return m[1].trim();
+    if (m) {
+      const inner = m[1].trim()
+        .replace(/^Gemini\s+(?:4\s+)?(?=[A-Za-z])/i, '')
+        .replace(/^Claude\s+/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (inner) return inner;
+    }
+    if (slug.includes('helium')) return 'Helium';
     if (slug.includes('neon')) return 'Neon';
     if (slug.includes('argon') || slug.includes('g1-pro')) return 'Argon';
     if (slug.includes('opus')) return 'Opus';
@@ -69,7 +78,7 @@ function deriveShortName(displayName = '', modelId = '', isOrchestrator = false,
   if (name) {
     let cleaned = name
       .replace(/\s*\((?:XHigh|Extra\s*High|Extra|High|Medium|Med|Low|Minimal|Max|Orchestrator)\)\s*/gi, ' ')
-      .replace(/^Gemini\s+4\s+/i, '')
+      .replace(/^Gemini\s+(?:4\s+)?(?=[A-Za-z])/i, '')
       .replace(/^Gemini\s+3\.8\s+/i, '3.8 ')
       .replace(/^Gemini\s+3\.5\s+/i, '3.5 ')
       .replace(/^Claude\s+/i, '')
@@ -78,6 +87,7 @@ function deriveShortName(displayName = '', modelId = '', isOrchestrator = false,
     if (cleaned) return cleaned;
   }
 
+  if (slug.includes('helium')) return 'Helium';
   if (slug.includes('worker') || slug.includes('hydrogen')) return 'Hydrogen';
   if (slug.includes('neon')) return 'Neon';
   if (slug.includes('argon') || slug.includes('g1-pro')) return 'Argon';
@@ -99,7 +109,8 @@ export function classifyModelInfo({
 } = {}) {
   const fallback = modelNum > 0 ? KNOWN_MODEL_NUMS[modelNum] : null;
   const resolvedId = String(modelId || fallback?.modelId || '').trim();
-  const resolvedName = String(modelName || fallback?.modelName || resolvedId || '').trim();
+  const explicitName = String(modelName || fallback?.modelName || '').trim();
+  const resolvedName = explicitName || resolvedId;
   const lowerId = resolvedId.toLowerCase();
 
   const isLegacyWorker =
@@ -128,7 +139,7 @@ export function classifyModelInfo({
     extractEffort(modelName, configSlug, modelId) ||
     extractEffort(fallback?.modelName, '', fallback?.modelId);
   const effort = explicitEffort || (isOrchestrator ? 'auto' : null);
-  const shortName = deriveShortName(resolvedName, resolvedId, isOrchestrator, phase);
+  const shortName = deriveShortName(explicitName, resolvedId, isOrchestrator, phase);
 
   return {
     modelNum: Number(modelNum) || 0,

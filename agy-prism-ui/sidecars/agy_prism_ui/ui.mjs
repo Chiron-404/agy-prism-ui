@@ -1010,9 +1010,14 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       else if (/\bargon\b/i.test(raw)) plannerName = 'Argon';
       else if (/\bopus(?:\s*5\.5)?\b/i.test(raw)) plannerName = /opus\s*5\.5/i.test(raw) ? 'Opus 5.5' : 'Opus';
       else if (/\bcarbon\b/i.test(raw)) plannerName = 'Carbon';
+      else if (/\bhelium\b/i.test(raw)) plannerName = 'Helium';
       else plannerName = 'Orchestrator';
-    } else if (/^claude\s+opus/i.test(plannerName)) {
-      plannerName = plannerName.replace(/^claude\s+/i, '').trim();
+    } else {
+      plannerName = plannerName
+        .replace(/^claude\s+/i, '')
+        .replace(/^gemini\s+(?:4\s+)?(?=[a-z])/i, '')
+        .replace(/\s+/g, ' ')
+        .trim() || plannerName;
     }
     const effortMatch = /\b(XHigh|Extra\s*High|Extra|High|Medium|Med|Low|Minimal|Max)\b/i.exec(raw);
     const effortMap = { xhigh: 'XHigh', extrahigh: 'XHigh', extra: 'XHigh', high: 'High', medium: 'Medium', med: 'Medium', low: 'Low', minimal: 'Minimal', max: 'Max' };
@@ -1432,7 +1437,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     };
   }
 
-  return { version: 81, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
+  return { version: 82, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 81) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 82) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
