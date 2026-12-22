@@ -143,7 +143,7 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
 node --test "test/*.test.mjs"
 ```
 
-ブラウザ回帰テストは任意です。Playwright と Chromium を導入した環境では `node test/browser-regressions.mjs` を実行できます。設計制約および AI コーディングエージェント向けプロンプトは [AI_DEV_GUIDE.md](./AI_DEV_GUIDE.md) を参照してください。
+ブラウザ回帰テストは任意です。Playwright と Chromium を導入した環境では `node test/browser-regressions.mjs` を実行できます。アーキテクチャおよび設計制約は [AI_DEV_GUIDE.md](./AI_DEV_GUIDE.md) を参照してください。
 
 ## 改変・二次開発・再配布ライセンス
 

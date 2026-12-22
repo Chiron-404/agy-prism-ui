@@ -1,6 +1,6 @@
-# Agy Prism UI — AI Agent Developer Guide (`AI_DEV_GUIDE.md`)
+# Agy Prism UI — Developer & Architecture Guide (`AI_DEV_GUIDE.md`)
 
-> For AI coding agents (Antigravity, Claude Code, Codex, Cursor, etc.) and contributors modifying or extending **Agy Prism UI (`agy-prism-ui`)**.
+> Architecture overview, runtime invariants, and development workflow for contributors modifying or extending **Agy Prism UI (`agy-prism-ui`)**.
 
 ---
 
@@ -31,19 +31,19 @@ agy-prism-ui/
 
 ---
 
-## 2. Hard Invariants (Must Not Break)
+## 2. Runtime Invariants
 
 1. **Browser-Serialized Functions (`toString()`)**:
    - `getPresentationScript()`, `getOpticalThemeScript()`, `getOverviewRendererScript()`, and `getHeatmapRendererScript()` serialize factory functions via `.toString()` into the Electron renderer.
-   - **Never reference module-scope imports or variables** inside `createPresentation`, `createOpticalThemeEngine`, `createOverviewRenderer`, or `createHeatmapRenderer`. Keep every helper strictly inside the factory body!
-   - When modifying a serialized renderer, bump its `version` integer consistently in BOTH the factory return object AND its `get*Script()` guard (plus any version assertion in `test/`).
+   - Keep all helpers strictly inside each factory body (`createPresentation`, `createOpticalThemeEngine`, `createOverviewRenderer`, `createHeatmapRenderer`) without module-scope imports or variables.
+   - When modifying a serialized renderer, bump its `version` integer consistently in both the factory return object and its `get*Script()` guard (along with any version assertion in `test/`).
 2. **Shadow DOM & Host Lifecycle**:
    - All injected panels (`#agy-prism-host`, `#agy-heatmap-home-host`, `#agy-heatmap-page-host`, `#agy-overview-telemetry-host`) use Shadow DOM (`mode: 'open'`).
    - Always detach `document`/`window` listeners when `host.isConnected === false` or `dispose()` runs.
    - `Overview → Telemetry` must keep `contain: inline-size` and respect Antigravity's native `320px` overview panel width.
 3. **Settings & Test Sync (`test/display-settings.test.mjs`)**:
-   - Every key in `settings.mjs` (`DEFAULT_SETTINGS` / `choices`) must have a matching control in `server.mjs` (`UI_HTML` `#sidebar-settings`), and every `data-i18n` key must exist identically in all dictionaries (`en`, `zh-CN`, `zh-TW`) in `ui.mjs`.
-   - Do NOT add extra `.setting-help-dot` spans in `#sidebar-settings` without updating `test/display-settings.test.mjs` (currently asserts exact count `3`).
+   - Every key in `settings.mjs` (`DEFAULT_SETTINGS` / `choices`) must have a matching control in `server.mjs` (`UI_HTML` `#sidebar-settings`), and every `data-i18n` key must exist identically in all dictionaries (`en`, `zh-CN`, `zh-TW`, `ja`) in `ui.mjs`.
+   - Update `test/display-settings.test.mjs` if the number of `.setting-help-dot` spans in `#sidebar-settings` changes (currently asserts exact count `3`).
 4. **Release Channels (`updater.mjs`)**:
    - `stable`: GitHub Release with `prerelease: false` & tag `vX.Y.Z` (published as `Latest`).
    - `preview`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-beta.N` / `-rc.N`.
@@ -63,18 +63,4 @@ git diff --check
 
 # Sync local edits into ~/.gemini/config/plugins/agy-prism-ui (auto hot-reloads Antigravity)
 .\install.bat
-```
-
----
-
-## 4. Copy-Ready Prompt for Other AI Agents
-
-```markdown
-You are working on **Agy Prism UI** (`agy-prism-ui`), a zero-dependency Node.js ESM Sidecar + CDP-injected UI plugin for Antigravity Desktop.
-
-Key rules before editing:
-1. Read `AI_DEV_GUIDE.md` first. Any code inside `createPresentation` (`ui.mjs`), `createOpticalThemeEngine` (`optical_theme.mjs`), `createOverviewRenderer` (`overview_ui.mjs`), or `createHeatmapRenderer` (`heatmap_ui.mjs`) is serialized with `.toString()` into Electron — keep all helpers inside those factories and bump their `version` + `get*Script()` guard when changed.
-2. Never widen `[data-testid="overview-panel"]` beyond native `320px`, never add external npm dependencies, and keep `.db` reads strictly read-only.
-3. Keep `settings.mjs`, `ui.mjs` dictionaries (`en`, `zh-CN`, `zh-TW`), and `server.mjs` controls in sync.
-4. After editing, run `node --test "test/*.test.mjs"` (require 0 failures) and sync locally with `scripts/manage-plugin.ps1 -Action install` (or `./install.sh` on macOS/Linux) to hot-reload.
 ```
