@@ -230,14 +230,14 @@
 node --test "test/*.test.mjs"
 ```
 
-瀏覽器回歸為可選項目。安裝好 Playwright 與 Chromium 後，可單獨執行 `node test/browser-regressions.mjs`。面向開發者與 AI Agent 的架構規範及提示詞見 [AI_DEV_GUIDE.md](./AI_DEV_GUIDE.md)。
+瀏覽器回歸為可選項目。安裝好 Playwright 與 Chromium 後，可單獨執行 `node test/browser-regressions.mjs`。面向開發者的架構規範與執行約束見 [AI_DEV_GUIDE.md](./AI_DEV_GUIDE.md)。
 
 ## 二次開發、程式碼修改與分發授權
 
 ### 本機修改與熱重載引導
 
 - **核心原始碼路徑**：主要邏輯皆位於 `agy-prism-ui/sidecars/agy_prism_ui/`（純 Node.js 24+ ESM、零第三方依賴）。修改程式碼後，先在倉庫根目錄執行 `node --test "test/*.test.mjs"` 確認測試全數通過，再執行 `.\install.bat`（macOS / Linux 執行 `./install.sh`）同步至本機外掛目錄，Sidecar 會在約 `2–3` 秒內自動觸發熱重載。
-- **關鍵注入約束**：`ui.mjs`、`optical_theme.mjs`、`overview_ui.mjs`、`heatmap_ui.mjs` 中的工廠函式會透過 `.toString()` 序列化並注入桌面端渲染層，內部禁止引用模組頂層變數或外部 import；改動渲染工廠時請同步遞增其 `version` 回傳值與對應的 `get*Script()` 版本守衛。完整開發紅線與可直接複製給 AI Coding Agent 的開發提示詞見 [AI_DEV_GUIDE.md](./AI_DEV_GUIDE.md)。
+- **關鍵注入約束**：`ui.mjs`、`optical_theme.mjs`、`overview_ui.mjs`、`heatmap_ui.mjs` 中的工廠函式會透過 `.toString()` 序列化並注入桌面端渲染層，內部禁止引用模組頂層變數或外部 import；改動渲染工廠時請同步遞增其 `version` 回傳值與對應的 `get*Script()` 版本守衛。完整架構說明與開發約束見 [AI_DEV_GUIDE.md](./AI_DEV_GUIDE.md)。
 - **輕量化擴充方式**：若您希望在不直接修改核心檔案的前提下擴充卡片、底欄透鏡或樣式，可在 Insights 頂欄「更新」浮窗中切換至 **`dev` 通道（`v2.x.x-dev`）**，透過預留的執行期擴充匯流排 `globalThis.__agyPrismExt` 與設定頁中的自訂 CSS／覆寫開關進行擴充。
 
 ### 二次修改與二次分發授權（GNU GPL-3.0）
