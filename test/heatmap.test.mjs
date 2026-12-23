@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -152,8 +152,38 @@ test('readConversationHeatmapRecord and createHeatmapAggregator decode SQLite pr
     const rec = readConversationHeatmapRecord(dbPath, 'app');
     assert.equal(rec.isSubagent, true);
     assert.equal(rec.days['2026-11-26'].total, 1_002_000);
-    assert.ok(Math.abs(estimateRequestCostUsd('gemini-4-neon', '', { uncachedIn: 50_000, cachedIn: 50_000, totalOut: 2_000 }) - (2.5 * 0.05 + 0.25 * 0.05 + 15.0 * 0.002)) < 1e-6);
-    assert.ok(Math.abs(estimateRequestCostUsd('gemini-4-neon', '', { uncachedIn: 100_000, cachedIn: 900_000, totalOut: 2_000 }) - (5.0 * 0.1 + 0.5 * 0.9 + 22.5 * 0.002)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-4-neon', '', { uncachedIn: 50_000, cachedIn: 50_000, totalOut: 2_000 }) - (3.0 * 0.05 + 0.15 * 0.05 + 15.0 * 0.002)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-4-neon', '', { uncachedIn: 100_000, cachedIn: 900_000, totalOut: 2_000 }) - (3.0 * 0.1 + 0.15 * 0.9 + 15.0 * 0.002)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-4-helium', 'Gemini Helium (High)', { uncachedIn: 100_000, cachedIn: 400_000, totalOut: 20_000 }) - (1.5 * 0.1 + 0.075 * 0.4 + 7.5 * 0.02)) < 1e-6);
+    // Time-effective historical pricing: Argon & Carbon intro promo through 2026-11-30 UTC vs standard from 2026-12-01 UTC
+    const nov2026 = Date.UTC(2026, 10, 20, 12, 0, 0);
+    const dec2026 = Date.UTC(2026, 11, 1, 0, 0, 0);
+    const jan2027 = Date.UTC(2027, 0, 1, 0, 0, 0);
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-4-argon-trial', '', { uncachedIn: 100_000, cachedIn: 500_000, totalOut: 10_000, tsMs: nov2026 }) - (2.0 * 0.1 + 0.1 * 0.5 + 10.0 * 0.01)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-4-argon-trial', '', { uncachedIn: 100_000, cachedIn: 500_000, totalOut: 10_000, tsMs: dec2026 }) - (4.0 * 0.1 + 0.2 * 0.5 + 20.0 * 0.01)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-4-carbon', '', { uncachedIn: 100_000, cachedIn: 900_000, totalOut: 10_000, tsMs: nov2026 }) - (2.0 * 0.1 + 0.1 * 0.9 + 10.0 * 0.01)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-4-carbon', '', { uncachedIn: 100_000, cachedIn: 900_000, totalOut: 10_000, tsMs: dec2026 }) - (4.0 * 0.1 + 0.2 * 0.9 + 20.0 * 0.01)) < 1e-6);
+    // Gemini 3.8 Flash intro through 2026-12-31 UTC vs 2027-01-01 UTC standard, and Gemini 3.5 Flash-Lite
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-3.8-flash-tiered', '', { uncachedIn: 1_000_000, cachedIn: 1_000_000, totalOut: 1_000_000, tsMs: dec2026 }) - (0.75 + 0.075 + 3.75)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-3.8-flash-tiered', '', { uncachedIn: 1_000_000, cachedIn: 1_000_000, totalOut: 1_000_000, tsMs: jan2027 }) - (1.5 + 0.15 + 7.5)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', { uncachedIn: 1_000_000, cachedIn: 1_000_000, totalOut: 1_000_000, tsMs: dec2026 }) - (0.3 + 0.03 + 2.5)) < 1e-6);
+    // Claude version-aware + era-aware pricing
+    assert.ok(Math.abs(estimateRequestCostUsd('claude-opus-5-5-high', '', { uncachedIn: 100_000, cachedIn: 500_000, totalOut: 10_000, tsMs: dec2026 }) - (4.0 * 0.1 + 0.2 * 0.5 + 20.0 * 0.01)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('claude-opus-4-6', '', { uncachedIn: 100_000, cachedIn: 500_000, totalOut: 10_000, tsMs: dec2026 }) - (5.0 * 0.1 + 0.5 * 0.5 + 25.0 * 0.01)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('claude-opus-4-1', '', { uncachedIn: 100_000, cachedIn: 500_000, totalOut: 10_000, tsMs: dec2026 }) - (15.0 * 0.1 + 1.5 * 0.5 + 75.0 * 0.01)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('claude-opus', '', { uncachedIn: 100_000, cachedIn: 0, totalOut: 10_000, tsMs: Date.UTC(2026, 7, 1) }) - (5.0 * 0.1 + 25.0 * 0.01)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('claude-sonnet-5-5-high', '', { uncachedIn: 100_000, cachedIn: 500_000, totalOut: 10_000, tsMs: dec2026 }) - (2.0 * 0.1 + 0.1 * 0.5 + 10.0 * 0.01)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('claude-sonnet-4-6', '', { uncachedIn: 100_000, cachedIn: 500_000, totalOut: 10_000, tsMs: dec2026 }) - (3.0 * 0.1 + 0.3 * 0.5 + 15.0 * 0.01)) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('claude-sonnet', '', { uncachedIn: 100_000, cachedIn: 0, totalOut: 10_000, tsMs: Date.UTC(2026, 3, 1) }) - (3.0 * 0.1 + 15.0 * 0.01)) < 1e-6);
+    // Argon g1-pro alias, underscore Claude variants, modelId priority over conflicting modelName, and Infinity guard
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-pro-orchestrator-g1-pro', '', { uncachedIn: 1_000_000, tsMs: nov2026 }) - 2.0) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('gemini-pro-orchestrator-g1-pro', 'Orchestrator', { uncachedIn: 1_000_000, tsMs: dec2026 }) - 4.0) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('claude_opus_5_high', '', { uncachedIn: 1_000_000, tsMs: dec2026 }) - 5.0) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('claude_opus_5_0_high', '', { uncachedIn: 1_000_000, tsMs: dec2026 }) - 5.0) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('claude_opus_5_20260724', '', { uncachedIn: 1_000_000, tsMs: dec2026 }) - 5.0) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('claude_sonnet_4_6', '', { uncachedIn: 1_000_000, tsMs: dec2026 }) - 3.0) < 1e-6);
+    assert.ok(Math.abs(estimateRequestCostUsd('claude-opus-5-5-high', 'Claude Opus 5', { uncachedIn: 1_000_000, tsMs: dec2026 }) - 4.0) < 1e-6);
+    assert.equal(estimateRequestCostUsd('gemini-4-carbon', '', { uncachedIn: Infinity, cachedIn: -5, totalOut: Number.NaN }), 0);
 
     const agg = createHeatmapAggregator({
       sources: [{ key: 'app', dir: appDir }],
@@ -165,6 +195,109 @@ test('readConversationHeatmapRecord and createHeatmapAggregator decode SQLite pr
     assert.equal(snap1.sources.all.totals.subagentCount, 1);
     const snap2 = agg.getSnapshot({ nowMs: new Date(2026, 10, 26, 10, 0, 5).getTime() });
     assert.strictEqual(snap2, snap1);
+
+    // End-to-end SQLite historical pricing: same model across Nov 2026 promo vs Dec 2026 standard (timezone-agnostic local day key)
+    const localDayKeyOf = (ms) => {
+      const d = new Date(ms);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const novUtcMs = Date.UTC(2026, 10, 28, 12, 0, 0);
+    const decUtcMs = Date.UTC(2026, 11, 2, 12, 0, 0);
+    const histDbPath = join(appDir, '22222222-2222-2222-2222-222222222222.db');
+    const histDb = new DatabaseSync(histDbPath);
+    try {
+      histDb.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB); CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);');
+      histDb.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(0, buildStepMeta(Math.floor(novUtcMs / 1000)));
+      histDb.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(1, buildStepMeta(Math.floor(decUtcMs / 1000)));
+      histDb.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(0, buildGenRow({
+        stepIndices: [0],
+        modelId: 'gemini-4-carbon',
+        modelName: 'Gemini 4 Carbon (High)',
+        uncachedIn: 1_000_000,
+        cachedIn: 0,
+        think: 0,
+        reply: 100_000,
+      }));
+      histDb.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(1, buildGenRow({
+        stepIndices: [1],
+        modelId: 'gemini-4-carbon',
+        modelName: 'Gemini 4 Carbon (High)',
+        uncachedIn: 1_000_000,
+        cachedIn: 0,
+        think: 0,
+        reply: 100_000,
+      }));
+    } finally {
+      histDb.close();
+    }
+    const histRec = readConversationHeatmapRecord(histDbPath, 'app');
+    const novDay = histRec.days[localDayKeyOf(novUtcMs)];
+    const decDay = histRec.days[localDayKeyOf(decUtcMs)];
+    assert.ok(Math.abs(novDay.costUsd - 3.0) < 1e-6, `expected $3.00 ($2 in + $1 out) in Nov promo, got ${novDay.costUsd}`);
+    assert.ok(Math.abs(decDay.costUsd - 6.0) < 1e-6, `expected $6.00 ($4 in + $2 out) in Dec standard, got ${decDay.costUsd}`);
+
+    // Unordered step references use min(stepTss) for current request and max(stepTss) for subsequent untimed fallback
+    const straddleDbPath = join(appDir, '44444444-4444-4444-4444-444444444444.db');
+    const straddleDb = new DatabaseSync(straddleDbPath);
+    try {
+      straddleDb.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB); CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);');
+      straddleDb.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(0, buildStepMeta(Math.floor(Date.UTC(2026, 10, 30, 23, 59, 59) / 1000)));
+      straddleDb.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(1, buildStepMeta(Math.floor(Date.UTC(2026, 11, 1, 0, 0, 1) / 1000)));
+      // Reversed stepIndices [1, 0] still anchors current request on earliest step (Nov promo = $2),
+      // while following untimed request inherits latest step (Dec standard = $4).
+      straddleDb.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(0, buildGenRow({
+        stepIndices: [1, 0],
+        modelId: 'gemini-4-carbon',
+        modelName: 'Gemini 4 Carbon (High)',
+        uncachedIn: 1_000_000,
+        cachedIn: 0,
+        think: 0,
+        reply: 0,
+      }));
+      straddleDb.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(1, buildGenRow({
+        stepIndices: [99],
+        modelId: 'gemini-4-carbon',
+        modelName: 'Gemini 4 Carbon (High)',
+        uncachedIn: 1_000_000,
+        cachedIn: 0,
+        think: 0,
+        reply: 0,
+      }));
+    } finally {
+      straddleDb.close();
+    }
+    const straddleRec = readConversationHeatmapRecord(straddleDbPath, 'app');
+    const straddleTotalCost = Object.values(straddleRec.days).reduce((s, d) => s + d.costUsd, 0);
+    assert.ok(Math.abs(straddleTotalCost - 6.0) < 1e-6, `expected $2 (min step) + $4 (max step inheritance) = $6.00, got ${straddleTotalCost}`);
+
+    // Missing step timestamps must NOT drift pricing era even when DB file mtime is in Nov promo era vs Dec standard era
+    const noTsDbPath = join(appDir, '33333333-3333-3333-3333-333333333333.db');
+    const noTsDb = new DatabaseSync(noTsDbPath);
+    try {
+      noTsDb.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB); CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);');
+      noTsDb.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(0, buildGenRow({
+        stepIndices: [0],
+        modelId: 'gemini-4-carbon',
+        modelName: 'Gemini 4 Carbon (High)',
+        uncachedIn: 1_000_000,
+        cachedIn: 0,
+        think: 0,
+        reply: 100_000,
+      }));
+    } finally {
+      noTsDb.close();
+    }
+    const novMtime = new Date(Date.UTC(2026, 10, 20, 12, 0, 0));
+    utimesSync(noTsDbPath, novMtime, novMtime);
+    const noTsNovRec = readConversationHeatmapRecord(noTsDbPath, 'app');
+    const noTsNovDay = Object.values(noTsNovRec.days)[0];
+    assert.ok(Math.abs(noTsNovDay.costUsd - 6.0) < 1e-6, `Nov mtime without step timestamps must still use deterministic standard rate ($6.00), got ${noTsNovDay.costUsd}`);
+
+    const decMtime = new Date(Date.UTC(2026, 11, 23, 12, 0, 0));
+    utimesSync(noTsDbPath, decMtime, decMtime);
+    const noTsDecRec = readConversationHeatmapRecord(noTsDbPath, 'app');
+    const noTsDecDay = Object.values(noTsDecRec.days)[0];
+    assert.ok(Math.abs(noTsDecDay.costUsd - 6.0) < 1e-6, `Dec mtime without step timestamps must use standard rate ($6.00), got ${noTsDecDay.costUsd}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -259,11 +392,13 @@ test('createHeatmapRenderer defaults to blue theme and renders both full dashboa
   assert.equal((homeCollapsed.match(/class="hm-cell"/g) || []).length, 14);
 });
 
-test('estimateRequestCostUsd prioritizes Hydrogen family over generic Orchestrator label and heatmap_ui renders r/th fields', () => {
+test('estimateRequestCostUsd prioritizes Hydrogen and Helium families over generic Orchestrator label and heatmap_ui renders r/th fields', () => {
   const directCost = estimateRequestCostUsd('gemini-4-hydrogen', 'Gemini 4 Hydrogen (High)', { uncachedIn: 0, cachedIn: 0, totalOut: 1_000_000 });
   const orchWorkerCost = estimateRequestCostUsd('gemini-4-hydrogen-worker', 'Gemini 4 Hydrogen (Orchestrator)', { uncachedIn: 0, cachedIn: 0, totalOut: 1_000_000 });
-  assert.ok(Math.abs(directCost - 3.75) < 1e-6);
-  assert.ok(Math.abs(orchWorkerCost - 3.75) < 1e-6);
+  const heliumOrchCost = estimateRequestCostUsd('gemini-4-helium', 'Gemini Helium (Orchestrator)', { uncachedIn: 0, cachedIn: 0, totalOut: 1_000_000 });
+  assert.ok(Math.abs(directCost - 7.5) < 1e-6);
+  assert.ok(Math.abs(orchWorkerCost - 7.5) < 1e-6);
+  assert.ok(Math.abs(heliumOrchCost - 7.5) < 1e-6);
 
   const ui = createHeatmapRenderer();
   assert.equal(ui.version, 39);
@@ -1013,7 +1148,7 @@ test('createHeatmapAggregator persists disk record cache across restarts and run
     assert.equal(snapA.sources.all.totals.subagentCount, 0);
 
     const persisted = JSON.parse(readFileSync(cachePath, 'utf8'));
-    assert.equal(persisted.version, 1);
+    assert.equal(persisted.version, 2);
     assert.equal(Object.keys(persisted.entries).length, 2);
 
     // New aggregator instance reloads from disk cache and self-heals subagent status from summaries DB
@@ -1048,7 +1183,7 @@ test('createHeatmapAggregator persists disk record cache across restarts and run
     const db1Path = join(appDir, '11111111-1111-1111-1111-111111111111.db');
     const st1 = statSync(db1Path);
     writeFileSync(cachePath, JSON.stringify({
-      version: 1,
+      version: 2,
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       entries: {
         [db1Path]: {
@@ -1077,9 +1212,36 @@ test('createHeatmapAggregator persists disk record cache across restarts and run
     const trailingDisk = JSON.parse(readFileSync(cachePath, 'utf8'));
     assert.equal(Object.keys(trailingDisk.entries).length, 4);
 
-    // Timezone mismatch invalidates stale disk cache entries
-    trailingDisk.tz = 'Etc/GMT+12';
+    // Legacy v1 disk cache version is invalidated so historical costUsd recomputes under v2 pricing
+    trailingDisk.version = 1;
+    for (const entry of Object.values(trailingDisk.entries)) {
+      if (entry?.record?.days) {
+        for (const day of Object.values(entry.record.days)) day.costUsd = 9999;
+      }
+    }
     writeFileSync(cachePath, JSON.stringify(trailingDisk), 'utf8');
+    const aggVer = createHeatmapAggregator({
+      sources: [{ key: 'app', dir: appDir }],
+      summariesPath,
+      cachePath,
+      ttlMs: 60_000,
+    });
+    const snapVer = await aggVer.getSnapshotAsync({ nowMs: nowMs + 2500 });
+    assert.equal(snapVer.sources.all.totals.conversationCount, 4);
+    assert.equal(snapVer.sources.all.totals.totalCostUsd, 0.07, 'stale v1 disk cache cost must be recomputed under v2 rates');
+    const upgradedDisk = JSON.parse(readFileSync(cachePath, 'utf8'));
+    assert.equal(upgradedDisk.version, 2);
+
+    // clearCache followed immediately by sync getSnapshot must NOT lose the newly persisted v2 cache on next tick
+    aggVer.clearCache();
+    aggVer.getSnapshot({ nowMs: nowMs + 2600 });
+    await new Promise(r => setImmediate(r));
+    assert.equal(existsSync(cachePath), true, 'delayed clearCache unlink must not delete a newly persisted sync cache');
+    assert.equal(JSON.parse(readFileSync(cachePath, 'utf8')).version, 2);
+
+    // Timezone mismatch invalidates stale disk cache entries
+    upgradedDisk.tz = 'Etc/GMT+12';
+    writeFileSync(cachePath, JSON.stringify(upgradedDisk), 'utf8');
     const aggTz = createHeatmapAggregator({
       sources: [{ key: 'app', dir: appDir }],
       summariesPath,

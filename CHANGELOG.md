@@ -6,6 +6,24 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.9](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.9) — 2026-12-23
+
+### 中文
+
+- **按请求时间与模型版本生效的 Insights 历史 API 计费校准（`heatmap.mjs`）**：
+  - 补全 **Gemini Helium**（`$1.50 / $0.075 / $7.50`）与 **Gemini 3.8 Flash**（2026-12-31 前优惠价 `$0.75 / $0.075 / $3.75`，2027-01-01 起 `$1.50 / $0.15 / $7.50`）、**Gemini 3.5 Flash Lite**（`$0.30 / $0.03 / $2.50`）独立计价规则，并校准 **Gemini 4 Neon**（`$3.00 / $0.15 / $15.00`）、**Hydrogen**（`$1.50 / $0.075 / $7.50`）、**Carbon / Argon**（2026-11-30 前优惠价 `$2.00 / $0.10 / $10.00`，2026-12-01 起 `$4.00 / $0.20 / $20.00`，含 `g1-pro` 别名）全 1M 上下文平价及 **Claude Opus / Sonnet** 4.x / 5.0 / 5.5–5.6 分版本与时代费率，便于按当时单价更准确估算周配额消耗。
+  - 优化模型匹配与时间锚点健壮性：统一规范分隔符修复下划线版本匹配、优先使用 `modelId` 避免显示名冲突、过滤非有限 Token（`Infinity`/`NaN`）；单次请求按最早步骤时间戳计价、后续无时间戳请求沿用上一请求最晚步骤时间，且绝不使用可变文件 `mtimeMs` 判定计费时代。
+  - 将 Heatmap 持久化磁盘缓存版本升级为 `v2`（`HEATMAP_DISK_CACHE_VERSION = 2`），升级后自动作废旧 `v1` 缓存并按历史单价重算；同时修复 `clearCache()` 后立即同步 `getSnapshot()` 时延迟异步删文件的竞态。
+
+### English
+
+- **Time-Effective & Version-Aware API Pricing Calibration for Insights (`heatmap.mjs`)**:
+  - Adds dedicated pricing for **Gemini Helium** (`$1.50 / $0.075 / $7.50`), **Gemini 3.8 Flash** (`$0.75 / $0.075 / $3.75` intro through 2026-12-31 UTC; `$1.50 / $0.15 / $7.50` from 2027-01-01 UTC), and **Gemini 3.5 Flash Lite** (`$0.30 / $0.03 / $2.50`), and calibrates **Gemini 4 Neon** (`$3.00 / $0.15 / $15.00`), **Hydrogen** (`$1.50 / $0.075 / $7.50`), **Carbon / Argon** (`$2.00 / $0.10 / $10.00` intro through 2026-11-30 UTC; `$4.00 / $0.20 / $20.00` from 2026-12-01 UTC, including the `g1-pro` alias) as flat 1M-context rates alongside version- and era-aware **Claude Opus / Sonnet** (4.x / 5.0 / 5.5–5.6) tiers for accurate weekly quota estimation.
+  - Hardens model matching and timestamp anchoring: normalizes underscore/dot/space separators, prioritizes `modelId` over conflicting `modelName`, guards against non-finite token counts (`Infinity`/`NaN`), anchors each request's pricing era on `min(stepTss)` while inheriting `max(stepTss)` for untimed follow-ups, and decouples pricing era from mutable file `mtimeMs`.
+  - Bumps the persistent Heatmap disk cache schema to `v2` (`HEATMAP_DISK_CACHE_VERSION = 2`) so stale `v1` cost totals recalculate automatically on upgrade, and fixes a delayed async `unlink` race when `clearCache()` is immediately followed by a synchronous `getSnapshot()`.
+
+---
+
 ## [v2.1.8](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.8) — 2026-12-21
 
 ### 中文
