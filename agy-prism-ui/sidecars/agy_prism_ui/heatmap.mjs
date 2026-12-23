@@ -92,67 +92,156 @@ function readLengthDelimitedStrings(buf, targetFn) {
 }
 
 export const PRICING_RULES = Object.freeze({
-  'gemini-4-neon': {
-    inputPerM: 2.5,
-    cacheReadPerM: 0.25,
+  'gemini-4-neon': Object.freeze({
+    inputPerM: 3.0,
+    cacheReadPerM: 0.15,
     outputPerM: 15.0,
-    above200k: { inputPerM: 5.0, cacheReadPerM: 0.5, outputPerM: 22.5 },
-  },
-  'gemini-4-argon': {
-    inputPerM: 2.0,
-    cacheReadPerM: 0.1,
-    outputPerM: 10.0,
-  },
-  'gemini-4-carbon': {
-    inputPerM: 2.5,
-    cacheReadPerM: 0.25,
-    outputPerM: 15.0,
-    above200k: { inputPerM: 5.0, cacheReadPerM: 0.5, outputPerM: 22.5 },
-  },
-  'gemini-4-hydrogen': {
-    inputPerM: 0.75,
+  }),
+  'gemini-4-argon': Object.freeze({
+    inputPerM: 4.0,
+    cacheReadPerM: 0.2,
+    outputPerM: 20.0,
+    history: Object.freeze([
+      // Introductory promotional pricing through 2026-11-30 UTC
+      Object.freeze({ untilMs: Date.UTC(2026, 11, 1), inputPerM: 2.0, cacheReadPerM: 0.1, outputPerM: 10.0 }),
+    ]),
+  }),
+  'gemini-4-carbon': Object.freeze({
+    inputPerM: 4.0,
+    cacheReadPerM: 0.2,
+    outputPerM: 20.0,
+    history: Object.freeze([
+      // Introductory promotional pricing through 2026-11-30 UTC
+      Object.freeze({ untilMs: Date.UTC(2026, 11, 1), inputPerM: 2.0, cacheReadPerM: 0.1, outputPerM: 10.0 }),
+    ]),
+  }),
+  'gemini-4-helium': Object.freeze({
+    inputPerM: 1.5,
     cacheReadPerM: 0.075,
-    outputPerM: 3.75,
-  },
-  'claude-opus': {
+    outputPerM: 7.5,
+  }),
+  'gemini-4-hydrogen': Object.freeze({
+    inputPerM: 1.5,
+    cacheReadPerM: 0.075,
+    outputPerM: 7.5,
+  }),
+  'gemini-3.8-flash': Object.freeze({
+    inputPerM: 1.5,
+    cacheReadPerM: 0.15,
+    outputPerM: 7.5,
+    history: Object.freeze([
+      // Introductory pricing through 2026-12-31 UTC
+      Object.freeze({ untilMs: Date.UTC(2027, 0, 1), inputPerM: 0.75, cacheReadPerM: 0.075, outputPerM: 3.75 }),
+    ]),
+  }),
+  'gemini-3.5-flash-lite': Object.freeze({
+    inputPerM: 0.3,
+    cacheReadPerM: 0.03,
+    outputPerM: 2.5,
+  }),
+  'claude-opus': Object.freeze({
+    inputPerM: 4.0,
+    cacheReadPerM: 0.2,
+    outputPerM: 20.0,
+    history: Object.freeze([
+      // Opus 4 / 4.1 era prior to Opus 4.5 (2025-11)
+      Object.freeze({ untilMs: Date.UTC(2025, 10, 1), inputPerM: 15.0, cacheReadPerM: 1.5, outputPerM: 75.0 }),
+      // Opus 4.5–5.0 era prior to Opus 5.5 (2026-09-22)
+      Object.freeze({ untilMs: Date.UTC(2026, 8, 22), inputPerM: 5.0, cacheReadPerM: 0.5, outputPerM: 25.0 }),
+    ]),
+  }),
+  'claude-opus-4.5': Object.freeze({
+    inputPerM: 5.0,
+    cacheReadPerM: 0.5,
+    outputPerM: 25.0,
+  }),
+  'claude-opus-4': Object.freeze({
     inputPerM: 15.0,
     cacheReadPerM: 1.5,
     outputPerM: 75.0,
-  },
-  'claude-sonnet': {
+  }),
+  'claude-sonnet': Object.freeze({
+    inputPerM: 2.0,
+    cacheReadPerM: 0.1,
+    outputPerM: 10.0,
+    history: Object.freeze([
+      // Sonnet 4.x era prior to Sonnet 5 (2026-06)
+      Object.freeze({ untilMs: Date.UTC(2026, 5, 1), inputPerM: 3.0, cacheReadPerM: 0.3, outputPerM: 15.0 }),
+    ]),
+  }),
+  'claude-sonnet-4': Object.freeze({
     inputPerM: 3.0,
     cacheReadPerM: 0.3,
     outputPerM: 15.0,
-  },
-  'gpt': {
+  }),
+  'gpt': Object.freeze({
     inputPerM: 1.5,
     cacheReadPerM: 0.15,
     outputPerM: 6.0,
-  },
+  }),
 });
 
-function matchPricingRule(modelId = '', modelName = '') {
-  const tag = `${modelId} ${modelName}`.toLowerCase();
-  if (tag.includes('neon')) return PRICING_RULES['gemini-4-neon'];
-  if (tag.includes('argon')) return PRICING_RULES['gemini-4-argon'];
-  if (tag.includes('hydrogen') || tag.includes('flash')) return PRICING_RULES['gemini-4-hydrogen'];
-  if (tag.includes('carbon')) return PRICING_RULES['gemini-4-carbon'];
-  if (tag.includes('opus')) return PRICING_RULES['claude-opus'];
-  if (tag.includes('sonnet')) return PRICING_RULES['claude-sonnet'];
-  if (tag.includes('gpt') || tag.includes('codex')) return PRICING_RULES['gpt'];
-  if (tag.includes('orchestrator')) return PRICING_RULES['gemini-4-carbon'];
+function matchSpecificPricingTag(raw = '') {
+  const norm = String(raw || '').trim().toLowerCase().replace(/[_.\s]+/g, '-');
+  if (!norm) return null;
+  if (norm.includes('neon')) return PRICING_RULES['gemini-4-neon'];
+  if (norm.includes('argon') || norm.includes('g1-pro')) return PRICING_RULES['gemini-4-argon'];
+  if (norm.includes('helium')) return PRICING_RULES['gemini-4-helium'];
+  if (norm.includes('flash-lite')) return PRICING_RULES['gemini-3.5-flash-lite'];
+  if (/(?:^|-)3-8(?:-|$)/.test(norm) && norm.includes('flash')) return PRICING_RULES['gemini-3.8-flash'];
+  if (norm.includes('hydrogen') || norm.includes('flash')) return PRICING_RULES['gemini-4-hydrogen'];
+  if (norm.includes('carbon')) return PRICING_RULES['gemini-4-carbon'];
+  if (norm.includes('opus')) {
+    if (/opus-?4-[5-9](?:-|$)/.test(norm) || /opus-?5(?!(?:-[5-9])(?:-|$))(?:-|$)/.test(norm)) {
+      return PRICING_RULES['claude-opus-4.5'];
+    }
+    if (/opus-?4(?:-|$)/.test(norm)) {
+      return PRICING_RULES['claude-opus-4'];
+    }
+    return PRICING_RULES['claude-opus'];
+  }
+  if (norm.includes('sonnet')) {
+    if (/sonnet-?4(?:-|$)/.test(norm)) return PRICING_RULES['claude-sonnet-4'];
+    return PRICING_RULES['claude-sonnet'];
+  }
+  if (norm.includes('gpt') || norm.includes('codex')) return PRICING_RULES['gpt'];
   return null;
 }
 
-export function estimateRequestCostUsd(modelId = '', modelName = '', { uncachedIn = 0, cachedIn = 0, totalOut = 0 } = {}) {
-  const rule = matchPricingRule(modelId, modelName);
-  if (!rule) return 0;
-  const promptTotal = Math.max(0, Number(uncachedIn) || 0) + Math.max(0, Number(cachedIn) || 0);
-  const rates = rule.above200k && promptTotal > 200_000 ? rule.above200k : rule;
+function matchPricingRule(modelId = '', modelName = '') {
+  const byId = matchSpecificPricingTag(modelId);
+  if (byId) return byId;
+  const byName = matchSpecificPricingTag(modelName);
+  if (byName) return byName;
+  const combined = `${modelId} ${modelName}`;
+  const byCombined = matchSpecificPricingTag(combined);
+  if (byCombined) return byCombined;
+  if (combined.toLowerCase().includes('orchestrator')) return PRICING_RULES['gemini-4-neon'];
+  return null;
+}
+
+function resolvePricingRates(rule, tsMs) {
+  if (!rule) return null;
+  if (Array.isArray(rule.history) && Number.isFinite(tsMs) && tsMs > 0) {
+    for (const entry of rule.history) {
+      if (tsMs < entry.untilMs) return entry;
+    }
+  }
+  return rule;
+}
+
+function cleanTokenCount(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+export function estimateRequestCostUsd(modelId = '', modelName = '', { uncachedIn = 0, cachedIn = 0, totalOut = 0, tsMs = 0 } = {}) {
+  const rates = resolvePricingRates(matchPricingRule(modelId, modelName), tsMs);
+  if (!rates) return 0;
   return (
-    (Math.max(0, Number(uncachedIn) || 0) / 1e6) * rates.inputPerM
-    + (Math.max(0, Number(cachedIn) || 0) / 1e6) * rates.cacheReadPerM
-    + (Math.max(0, Number(totalOut) || 0) / 1e6) * rates.outputPerM
+    (cleanTokenCount(uncachedIn) / 1e6) * rates.inputPerM
+    + (cleanTokenCount(cachedIn) / 1e6) * rates.cacheReadPerM
+    + (cleanTokenCount(totalOut) / 1e6) * rates.outputPerM
   );
 }
 
@@ -616,11 +705,16 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
     }
 
     const stepTs = new Map();
+    let firstConvStepTsMs = 0;
     try {
       for (const s of db.prepare('SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL').iterate()) {
         if (!s.metadata) continue;
         const ts = readStepTimestampSec(s.metadata);
-        if (ts) stepTs.set(s.idx, ts * 1000);
+        if (ts) {
+          const ms = ts * 1000;
+          stepTs.set(s.idx, ms);
+          if (!firstConvStepTsMs || ms < firstConvStepTsMs) firstConvStepTsMs = ms;
+        }
       }
     } catch {}
 
@@ -628,6 +722,7 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
     const cacheStats = Object.create(null);
     let hasUsage = false;
     let prevReq = null;
+    let lastKnownStepTsMs = 0;
 
     for (const row of gens) {
       const top = parsePbMap(Buffer.from(row.data || []));
@@ -645,7 +740,6 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
       hasUsage = true;
       const modelId = m1.has(19) && Buffer.isBuffer(m1.get(19)[0]) ? m1.get(19)[0].toString('utf8').trim() : '';
       const modelName = m1.has(21) && Buffer.isBuffer(m1.get(21)[0]) ? m1.get(21)[0].toString('utf8').trim() : '';
-      const costUsd = estimateRequestCostUsd(modelId, modelName, { uncachedIn, cachedIn, totalOut });
 
       const stepTss = [];
       for (const v of top.get(2) || []) {
@@ -659,7 +753,17 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
           }
         }
       }
-      const tsMs = stepTss.length > 0 ? stepTss[0] : fallbackMs;
+      let firstTs = 0;
+      let lastTs = 0;
+      for (const t of stepTss) {
+        if (!firstTs || t < firstTs) firstTs = t;
+        if (t > lastTs) lastTs = t;
+      }
+      if (lastTs > 0) lastKnownStepTsMs = lastTs;
+      const tsMs = firstTs > 0 ? firstTs : fallbackMs;
+      // Never derive pricing era from mutable file mtimeMs; use DB step timestamps or 0 (standard rate).
+      const pricingTsMs = firstTs > 0 ? firstTs : (lastKnownStepTsMs || firstConvStepTsMs || 0);
+      const costUsd = estimateRequestCostUsd(modelId, modelName, { uncachedIn, cachedIn, totalOut, tsMs: pricingTsMs });
 
       const dayKey = toLocalDayKey(tsMs);
       const bucket = days[dayKey] || (days[dayKey] = { in: 0, cache: 0, out: 0, think: 0, total: 0, costUsd: 0, reqs: 0 });
@@ -672,9 +776,7 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
       bucket.reqs += 1;
 
       const ctx = uncachedIn + cachedIn;
-      if (ctx >= 4000 && stepTss.length > 0) {
-        const firstTs = Math.min(...stepTss);
-        const lastTs = Math.max(...stepTss);
+      if (ctx >= 4000 && firstTs > 0) {
         const modelInfo = normalizeCacheModelKey(modelId, modelName);
         if (prevReq && prevReq.key === modelInfo.key && ctx >= prevReq.ctx * 0.85) {
           const gapSec = (firstTs - prevReq.lastTs) / 1000;
@@ -1006,7 +1108,7 @@ export function buildHeatmapData(records = [], nowMs = Date.now()) {
   };
 }
 
-const HEATMAP_DISK_CACHE_VERSION = 1;
+const HEATMAP_DISK_CACHE_VERSION = 2;
 
 function yieldEventLoop() {
   return new Promise((resolve) => {
@@ -1451,8 +1553,9 @@ export function createHeatmapAggregator(options = {}) {
       if (cachePath) {
         try { unlinkSync(cachePath); } catch {}
         const clearGen = scanGeneration;
+        const clearRev = persistedRevision;
         persistChain = persistChain.then(async () => {
-          if (clearGen === scanGeneration) {
+          if (clearGen === scanGeneration && persistedRevision === clearRev) {
             await unlink(cachePath).catch(() => {});
           }
         }).catch(() => {});

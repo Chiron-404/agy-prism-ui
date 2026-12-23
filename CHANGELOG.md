@@ -6,6 +6,18 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.1.9-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.9-dev) — 2026-12-23 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v2.1.9` 的 Insights 按请求时间与模型版本生效的历史 API 计费校准（`heatmap.mjs`：补全 Helium / Gemini 3.8 Flash / 3.5 Flash Lite，校准 Gemini 4 全 1M 平价、Argon/Carbon 11 月优惠期切点与 `g1-pro` 别名、Claude Opus/Sonnet 分版本与时代费率、下划线版本规范化与 `modelId` 优先、最早/最晚步骤时间锚点与防 `mtimeMs` 漂移、持久化磁盘缓存升级至 `v2` 及修复 `clearCache` 同步重建竞态），完整保留 Dev Console 三标签页与 `__agyPrismExt v3` 扩展接口。
+
+### English
+
+- Ports `v2.1.9` time-effective & version-aware Insights API pricing calibration (`heatmap.mjs`: Gemini Helium / 3.8 Flash / 3.5 Flash Lite, flat 1M-context Gemini 4 rates, Argon/Carbon Nov promo cutoff & `g1-pro` alias, version/era-aware Claude Opus/Sonnet tiers, separator normalization & `modelId` priority, `min`/`max(stepTss)` anchoring decoupled from `mtimeMs`, `v2` disk cache migration, and `clearCache` sync-rebuild unlink race fix) while preserving the 3-tab Dev Console and `__agyPrismExt v3` extension surface.
+
+---
+
 ## [v2.1.8-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.8-dev) — 2026-12-21 (Dev Channel)
 
 ### 中文
