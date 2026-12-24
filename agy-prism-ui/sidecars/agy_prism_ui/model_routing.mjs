@@ -293,7 +293,7 @@ export function buildStepPhaseMap(parsedRequests = [], allSteps = []) {
   return phaseByReqIndex;
 }
 
-export function summarizeStepModelState(parsedRequests = [], allSteps = [], latestThinkingDurationSec = null) {
+export function summarizeStepModelState(parsedRequests = [], allSteps = [], latestThinkingDurationSec = null, options = {}) {
   const phaseByReqIndex = buildStepPhaseMap(parsedRequests, allSteps);
   const knownByNum = new Map();
   let sessionUsesOrchestrator = false;
@@ -428,6 +428,13 @@ export function summarizeStepModelState(parsedRequests = [], allSteps = [], late
       stepReplyTokens = null;
       stepOutputTokens = null;
     }
+  }
+
+  const hasResolvedIdentity = Boolean(
+    currentInfo && (currentInfo.modelNum > 0 || currentInfo.modelId || (currentInfo.displayName && currentInfo.displayName !== 'Unknown'))
+  );
+  if (!hasResolvedIdentity && Number(options?.fallbackModelNum) > 0) {
+    currentInfo = classifyModelInfo({ modelNum: Number(options.fallbackModelNum) });
   }
 
   if (!currentInfo || (!currentInfo.displayName && currentInfo.modelNum === 0)) {

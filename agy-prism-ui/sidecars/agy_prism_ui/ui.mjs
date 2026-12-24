@@ -76,6 +76,16 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       updateChannelStable: 'Stable', updateChannelPreview: 'Preview', updateChannelDev: 'Dev',
       autoCheckUpdates: 'Auto-check at 09:00 & 19:00',
       openOverviewTelemetry: 'Open Overview Telemetry',
+      phaseSubagent: 'Subagent', subagentRole: 'Role', subagentType: 'Type',
+      requestedModel: 'Requested', backToParent: 'Back to parent', openSubagent: 'Open session',
+      subagentsSection: 'Subagents', subagentsRunning: '{n} running', subagentWorkflow: 'Workflow',
+      subagentAgentsCount: '{n} agents',
+      subagentStatus_running: 'Running', subagentStatus_queued: 'Queued',
+      subagentStatus_completed: 'Done', subagentStatus_failed: 'Failed',
+      subagentStatus_interrupted: 'Stopped', subagentStatus_missing: 'Unavailable',
+      subagentStatus_unknown: 'Pending',
+      subagentElapsed: 'Duration', subagentCtx: 'Context', subagentTokens: 'Tokens',
+      subagentNested: 'Nested', subagentMissingDb: 'Session log not available locally.',
     },
     'zh-CN': {
       cache: '缓存', turn0: '首轮', read: '读取', think: '思考', write: '写入',
@@ -150,6 +160,16 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       updateChannelStable: '正式版', updateChannelPreview: '预览版', updateChannelDev: '开发版',
       autoCheckUpdates: '每日 09:00 / 19:00 自动检查更新',
       openOverviewTelemetry: '在 Overview 遥测面板中展开详情',
+      phaseSubagent: '子代理', subagentRole: '角色', subagentType: '类型',
+      requestedModel: '请求参数', backToParent: '返回父会话', openSubagent: '进入子会话',
+      subagentsSection: '子代理', subagentsRunning: '{n} 运行中', subagentWorkflow: '工作流',
+      subagentAgentsCount: '{n} 个子代理',
+      subagentStatus_running: '运行中', subagentStatus_queued: '排队中',
+      subagentStatus_completed: '已完成', subagentStatus_failed: '失败',
+      subagentStatus_interrupted: '已中断', subagentStatus_missing: '无本地记录',
+      subagentStatus_unknown: '待记录',
+      subagentElapsed: '耗时', subagentCtx: '上下文', subagentTokens: '累计用量',
+      subagentNested: '嵌套子代理', subagentMissingDb: '本地暂无该子会话日志。',
     },
     'zh-TW': {
       cache: '快取', turn0: '首輪', read: '讀取', think: '思考', write: '寫入',
@@ -224,6 +244,16 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       updateChannelStable: '正式版', updateChannelPreview: '預覽版', updateChannelDev: '開發版',
       autoCheckUpdates: '每日 09:00 / 19:00 自動檢查更新',
       openOverviewTelemetry: '在 Overview 遙測面板中展開詳情',
+      phaseSubagent: '子代理', subagentRole: '角色', subagentType: '類型',
+      requestedModel: '請求參數', backToParent: '返回父會話', openSubagent: '進入子會話',
+      subagentsSection: '子代理', subagentsRunning: '{n} 執行中', subagentWorkflow: '工作流',
+      subagentAgentsCount: '{n} 個子代理',
+      subagentStatus_running: '執行中', subagentStatus_queued: '排隊中',
+      subagentStatus_completed: '已完成', subagentStatus_failed: '失敗',
+      subagentStatus_interrupted: '已中斷', subagentStatus_missing: '無本機記錄',
+      subagentStatus_unknown: '待記錄',
+      subagentElapsed: '耗時', subagentCtx: '上下文', subagentTokens: '累計用量',
+      subagentNested: '巢狀子代理', subagentMissingDb: '本機暫無此子會話日誌。',
     },
     ja: {
       cache: 'キャッシュ', turn0: '初回', read: '読込', think: '思考', write: '書込',
@@ -298,6 +328,16 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       updateChannelStable: '安定版', updateChannelPreview: 'プレビュー', updateChannelDev: '開発版',
       autoCheckUpdates: '毎日 09:00 / 19:00 に自動確認',
       openOverviewTelemetry: 'Overview テレメトリで詳細を開く',
+      phaseSubagent: 'サブエージェント', subagentRole: 'ロール', subagentType: '種類',
+      requestedModel: '指定', backToParent: '親会話へ戻る', openSubagent: '会話を開く',
+      subagentsSection: 'サブエージェント', subagentsRunning: '{n} 実行中', subagentWorkflow: 'ワークフロー',
+      subagentAgentsCount: '{n} 件',
+      subagentStatus_running: '実行中', subagentStatus_queued: '待機中',
+      subagentStatus_completed: '完了', subagentStatus_failed: '失敗',
+      subagentStatus_interrupted: '中断', subagentStatus_missing: '記録なし',
+      subagentStatus_unknown: '未記録',
+      subagentElapsed: '所要時間', subagentCtx: 'コンテキスト', subagentTokens: 'トークン',
+      subagentNested: '入れ子', subagentMissingDb: 'このサブ会話のローカル記録はありません。',
     },
   };
   const SUPPORTED_LOCALES = ['en', 'zh-CN', 'zh-TW', 'ja'];
@@ -1080,9 +1120,48 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     }
     return stepModel?.isOrchestrator ? stepModel : null;
   }
+  function resolveActiveStepModel(stepModel, footerModelText = '', subagentMeta = null) {
+    if (!subagentMeta?.isSubagent) {
+      return resolveActiveOrchestratorModel(stepModel, footerModelText);
+    }
+    if (stepModel?.isOrchestrator) {
+      return { ...stepModel, subagentMeta };
+    }
+    if (stepModel?.shortName) {
+      return { ...stepModel, phase: 'subagent', subagentMeta };
+    }
+    const fallbackName = subagentMeta.requestedModel || subagentMeta.typeName || 'Subagent';
+    return {
+      modelNum: 0,
+      modelId: '',
+      displayName: fallbackName,
+      shortName: fallbackName,
+      isOrchestrator: false,
+      phase: 'subagent',
+      effort: null,
+      workerModelNum: 0,
+      sessionUsesOrchestrator: false,
+      liveRunning: false,
+      readyPending: true,
+      stepThinkingTokens: null,
+      stepReplyTokens: null,
+      stepOutputTokens: null,
+      thinkingRatio: null,
+      thinkingDurationSec: null,
+      stepDurationSec: null,
+      modelBreakdown: [],
+      subagentMeta,
+    };
+  }
   function stepModelView(stepModel, t = dictionaries.en) {
     if (!stepModel || !stepModel.shortName) return null;
-    const phaseLabel = stepModel.phase === 'plan' ? t.phasePlan : stepModel.phase === 'execute' ? t.phaseExec : t.phaseDirect;
+    const phaseLabel = stepModel.phase === 'plan'
+      ? t.phasePlan
+      : stepModel.phase === 'execute'
+        ? t.phaseExec
+        : stepModel.phase === 'subagent'
+          ? (t.phaseSubagent || 'Subagent')
+          : t.phaseDirect;
     const effortLabel = stepModel.effort === 'auto' ? t.effortAuto : (stepModel.effort || '');
     const thinkVal = Number.isFinite(stepModel.stepThinkingTokens) && stepModel.stepThinkingTokens > 0
       ? formatTokens(stepModel.stepThinkingTokens)
@@ -1113,6 +1192,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       pillMain,
       pillEffort,
       breakdown: Array.isArray(stepModel.modelBreakdown) ? stepModel.modelBreakdown : [],
+      subagentMeta: stepModel.subagentMeta || null,
     };
   }
   function renderStepModelPopover(container, stepModel, t = dictionaries.en) {
@@ -1123,7 +1203,8 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       container.replaceChildren();
       return;
     }
-    const key = JSON.stringify([v.phase, v.displayName, v.effortLabel, v.thinkVal, v.thinkDur, v.thinkingRatio, v.replyVal, v.liveRunning, v.readyPending, v.breakdown.length, v.breakdown.map(b => `${b.phase}:${b.shortName}:${b.effort}:${b.requests}:${b.thinkingTokens}`).join(','), t.stepModel]);
+    const sm = v.subagentMeta;
+    const key = JSON.stringify([v.phase, v.displayName, v.effortLabel, v.thinkVal, v.thinkDur, v.thinkingRatio, v.replyVal, v.liveRunning, v.readyPending, v.breakdown.length, v.breakdown.map(b => `${b.phase}:${b.shortName}:${b.effort}:${b.requests}:${b.thinkingTokens}`).join(','), sm?.role || '', sm?.typeName || '', sm?.requestedModel || '', sm?.parentConversationId || '', t.stepModel]);
     if (container._modelPopKey === key) return;
     container._modelPopKey = key;
 
@@ -1133,6 +1214,12 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       : (v.readyPending ? t.readyNextTurn : v.liveRunning ? '…' : '—');
     const effortNote = v.effort === 'auto'
       ? `<div class="dk-model-note">${escapeHtml(t.effortAutoTip)}</div>`
+      : '';
+    const subagentRows = sm?.isSubagent
+      ? `<div class="dk-model-sep"></div>`
+        + (sm.role ? `<div class="dk-model-kv"><span>${escapeHtml(t.subagentRole || 'Role')}</span><span class="dk-model-val dk-model-trunc" title="${escapeHtml(sm.role)}">${escapeHtml(sm.role)}</span></div>` : '')
+        + (sm.typeName ? `<div class="dk-model-kv"><span>${escapeHtml(t.subagentType || 'Type')}</span><span class="dk-model-val">${escapeHtml(sm.typeName)}</span></div>` : '')
+        + (sm.requestedModel ? `<div class="dk-model-kv"><span>${escapeHtml(t.requestedModel || 'Requested')}</span><span class="dk-model-val">${escapeHtml(sm.requestedModel)} → ${escapeHtml(v.shortName)}${v.effortLabel ? ' · ' + escapeHtml(v.effortLabel) : ''}</span></div>` : '')
       : '';
     const breakdownRows = v.breakdown.length > 0
       ? `<div class="dk-model-sep"></div><div class="dk-model-sec">${escapeHtml(t.routingSummary)}</div>`
@@ -1145,6 +1232,9 @@ export function createPresentation(turnFactory = createTurnPresentation) {
               + `</div>`;
           }).join('')
       : '';
+    const parentAction = sm?.isSubagent && sm.parentConversationId
+      ? `<div class="dk-model-sep"></div><button type="button" class="dk-model-nav-btn" data-nav-conv="${escapeHtml(sm.parentConversationId)}"><span>← ${escapeHtml(t.backToParent || 'Back to parent')}</span></button>`
+      : '';
 
     container.innerHTML = `<div class="dk-panel-content">`
       + `<div class="dk-model-head"><span class="dk-model-phase" data-phase="${escapeHtml(v.phase)}">${escapeHtml(v.phaseLabel)}</span><span class="dk-model-name">${escapeHtml(v.displayName)}</span></div>`
@@ -1155,12 +1245,14 @@ export function createPresentation(turnFactory = createTurnPresentation) {
           ? `<div class="dk-model-bar"><span style="width:${ratioPct}%"></span></div>`
           : '')
       + effortNote
+      + subagentRows
       + breakdownRows
+      + parentAction
       + `</div>`;
   }
-  function renderSidebarStepModel(container, stepModel, t = dictionaries.en, footerModelText = '') {
+  function renderSidebarStepModel(container, stepModel, t = dictionaries.en, footerModelText = '', subagentMeta = null, onNavigate = null) {
     if (!container) return;
-    const activeModel = resolveActiveOrchestratorModel(stepModel, footerModelText);
+    const activeModel = resolveActiveStepModel(stepModel, footerModelText, subagentMeta);
     const v = stepModelView(activeModel, t);
     if (!v) {
       if (!container.hidden) container.hidden = true;
@@ -1171,7 +1263,8 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       return;
     }
     if (container.hidden) container.hidden = false;
-    const key = JSON.stringify([v.phase, v.displayName, v.effortLabel, v.thinkVal, v.thinkDur, v.thinkingRatio, v.liveRunning, v.readyPending, v.breakdown.map(b => `${b.phase}:${b.shortName}:${b.effort}:${b.requests}:${b.thinkingTokens}`).join(','), t.stepModel]);
+    const sm = v.subagentMeta;
+    const key = JSON.stringify([v.phase, v.displayName, v.effortLabel, v.thinkVal, v.thinkDur, v.thinkingRatio, v.liveRunning, v.readyPending, v.breakdown.map(b => `${b.phase}:${b.shortName}:${b.effort}:${b.requests}:${b.thinkingTokens}`).join(','), sm?.role || '', sm?.typeName || '', sm?.requestedModel || '', sm?.parentConversationId || '', typeof onNavigate === 'function', t.stepModel]);
     if (container._stepModelKey === key) return;
     container._stepModelKey = key;
 
@@ -1185,14 +1278,318 @@ export function createPresentation(turnFactory = createTurnPresentation) {
           return `<span class="model-route-chip" data-phase="${escapeHtml(b.phase)}" title="${escapeHtml(`${b.displayName}: ${b.requests} ${t.stepsUnit} · ${t.think} ${formatTokens(b.thinkingTokens)} · ${t.reply} ${formatTokens(b.replyTokens)}`)}">${escapeHtml(label)} <b>${b.requests}${escapeHtml(t.stepsUnit)}</b></span>`;
         }).join('')}</div>`
       : '';
+    let subMetaHtml = '';
+    if (sm?.isSubagent) {
+      const metaParts = [sm.role, sm.typeName && sm.typeName !== sm.role ? sm.typeName : '', sm.requestedModel ? `${sm.requestedModel}→${v.shortName}` : ''].filter(Boolean);
+      const backBtn = sm.parentConversationId && typeof onNavigate === 'function'
+        ? `<button type="button" class="model-parent-link" data-nav-conv="${escapeHtml(sm.parentConversationId)}">← ${escapeHtml(t.backToParent || 'Back to parent')}</button>`
+        : '';
+      if (metaParts.length > 0 || backBtn) {
+        subMetaHtml = `<div class="model-subagent-row"><span class="model-subagent-meta" title="${escapeHtml(metaParts.join(' · '))}">${escapeHtml(metaParts.join(' · '))}</span>${backBtn}</div>`;
+      }
+    }
 
-    const tip = `${t.stepModel}: ${v.displayName}${v.modelId ? ` (${v.modelId})` : ''}\n${t.effortLabel}: ${v.effortLabel || '—'}${v.effort === 'auto' ? ' — ' + t.effortAutoTip : ''}${thinkMeta ? `\n${t.stepThinking}: ${thinkMeta}` : ''}`;
-    setTooltip(container, tip);
+    const tipParts = [
+      `${t.stepModel}: ${v.displayName}${v.modelId ? ` (${v.modelId})` : ''}`,
+      `${t.effortLabel}: ${v.effortLabel || '—'}${v.effort === 'auto' ? ' — ' + t.effortAutoTip : ''}`,
+    ];
+    if (sm?.isSubagent) {
+      if (sm.role) tipParts.push(`${t.subagentRole || 'Role'}: ${sm.role}`);
+      if (sm.typeName) tipParts.push(`${t.subagentType || 'Type'}: ${sm.typeName}`);
+      if (sm.requestedModel) tipParts.push(`${t.requestedModel || 'Requested'}: ${sm.requestedModel}`);
+    }
+    if (thinkMeta) tipParts.push(`${t.stepThinking}: ${thinkMeta}`);
+    setTooltip(container, tipParts.join('\n'));
     container.innerHTML = `<div class="model-step-top">`
       + `<div class="model-step-left"><span class="model-phase-pill" data-phase="${escapeHtml(v.phase)}">${escapeHtml(v.phaseLabel)}</span><span class="model-step-name">${escapeHtml(v.shortName)}</span>${v.effortLabel ? `<span class="model-effort-pill" data-effort="${escapeHtml(v.effort)}">${escapeHtml(v.effortLabel)}</span>` : ''}</div>`
       + (thinkMeta ? `<span class="model-step-think">${escapeHtml(thinkMeta)}</span>` : '')
       + `</div>`
+      + subMetaHtml
       + breakdownHtml;
+    const navBtn = container.querySelector('[data-nav-conv]');
+    if (navBtn && typeof onNavigate === 'function') {
+      navBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        onNavigate(navBtn.getAttribute('data-nav-conv'));
+      });
+    }
+  }
+  function fmtSubDur(sec) {
+    if (!Number.isFinite(sec) || sec <= 0) return '—';
+    if (sec < 60) return (sec < 10 ? sec.toFixed(1) : Math.round(sec)) + 's';
+    const m = Math.floor(sec / 60);
+    const s = Math.round(sec % 60);
+    if (m < 60) return s > 0 ? `${m}m${s}s` : `${m}m`;
+    const h = Math.floor(m / 60);
+    const rm = m % 60;
+    return rm > 0 ? `${h}h${rm}m` : `${h}h`;
+  }
+  function renderSubagentsSection(container, subagents, labels = dictionaries.en, options = {}) {
+    if (!container) return;
+    const items = Array.isArray(subagents?.items) ? subagents.items : [];
+    const workflows = Array.isArray(subagents?.workflows) ? subagents.workflows : [];
+    if (!subagents || (items.length === 0 && workflows.length === 0)) {
+      if (!container.hidden) container.hidden = true;
+      if (container._subagentsKey !== '__empty__') {
+        container._subagentsKey = '__empty__';
+        container.replaceChildren();
+      }
+      return;
+    }
+    if (container.hidden) container.hidden = false;
+
+    const convPath = String(options.convPath || '');
+    const onNavigate = typeof options.onNavigate === 'function' ? options.onNavigate : null;
+    if (container._subagentsConvPath !== convPath) {
+      container._subagentsConvPath = convPath;
+      container._expandedSubagents = new Set();
+      container._expandedWorkflows = new Set();
+      container._subagentsKey = '';
+    }
+    const expandedAgents = container._expandedSubagents || (container._expandedSubagents = new Set());
+    const expandedWfs = container._expandedWorkflows || (container._expandedWorkflows = new Set());
+
+    const fingerprintNode = (n) => [
+      n.conversationId,
+      n.role,
+      n.typeName || '',
+      n.requestedModel || '',
+      n.status,
+      n.exists ? 1 : 0,
+      n.readable === false ? 0 : 1,
+      n.model?.shortName || '',
+      n.model?.displayName || '',
+      n.model?.modelId || '',
+      n.model?.effort || '',
+      n.contextTokens || 0,
+      n.maxContextTokens || 0,
+      n.cacheHitPct ?? '',
+      n.requestCount || 0,
+      n.totalReadTokens || 0,
+      n.totalThinkTokens || 0,
+      n.totalWriteTokens || 0,
+      n.totalTokens || 0,
+      // Omit volatile per-second duration/speed while running to prevent 1Hz innerHTML rebuilds swallowing clicks;
+      // running values are patched in-place on cache hits below.
+      (n.status === 'running' || n.status === 'queued') ? 0 : Math.round(n.durationSec || 0),
+      (n.status === 'running' || n.status === 'queued') ? '' : (Number.isFinite(n.avgTps) ? n.avgTps.toFixed(1) : ''),
+      n.requestError?.kind || '',
+      expandedAgents.has(n.conversationId) ? 1 : 0,
+      (n.children || []).map(fingerprintNode),
+    ];
+    const makeKey = () => JSON.stringify([
+      subagents.totalCount || 0,
+      subagents.runningCount || 0,
+      subagents.truncated ? 1 : 0,
+      labels.subagentsSection,
+      items.map(fingerprintNode),
+      workflows.map(w => [
+        w.id,
+        w.title,
+        w.status,
+        w.totalCount,
+        w.runningCount,
+        w.failedCount || 0,
+        w.completedCount || 0,
+        (w.modelsSummary || []).map(m => `${m.shortName}:${m.effort || ''}:${m.count}`).join(','),
+        w.totalTokens || 0,
+        expandedWfs.has(w.id) ? 1 : 0,
+        (w.agents || []).map(fingerprintNode),
+      ]),
+    ]);
+
+    const statusLabel = (st) => labels[`subagentStatus_${st}`] || dictionaries.en[`subagentStatus_${st}`] || st;
+    const nextKey = makeKey();
+    if (container._subagentsKey === nextKey) {
+      // Patch volatile running duration/speed text in-place without rebuilding DOM nodes or swallowing clicks.
+      const patchNodeLive = (n) => {
+        if (!n) return;
+        const hasMax = (n.maxContextTokens || 0) > 0;
+        const ctxPct = hasMax && n.contextTokens > 0 ? Math.round((n.contextTokens / n.maxContextTokens) * 100) : null;
+        if (ctxPct === null) {
+          const statEl = container.querySelector(`[data-sub-live-stat="${n.conversationId}"]`);
+          const nextStat = Number.isFinite(n.durationSec) && n.durationSec > 0 ? fmtSubDur(n.durationSec) : statusLabel(n.status);
+          if (statEl && statEl.textContent !== nextStat) statEl.textContent = nextStat;
+        }
+        const metaEl = container.querySelector(`[data-sub-live-meta="${n.conversationId}"]`);
+        if (metaEl) {
+          const nextMeta = `${n.typeName} · ${statusLabel(n.status)}${Number.isFinite(n.durationSec) ? ' · ' + fmtSubDur(n.durationSec) : ''}`;
+          if (metaEl.textContent !== nextMeta) metaEl.textContent = nextMeta;
+        }
+        const speedEl = container.querySelector(`[data-sub-live-speed="${n.conversationId}"]`);
+        if (speedEl) {
+          const speedStr = Number.isFinite(n.avgTps) && n.avgTps > 0 ? `${n.avgTps.toFixed(1)} tok/s` : '';
+          const nextSpeed = [speedStr, `${n.requestCount || 0} ${labels.reqsUnit}`].filter(Boolean).join(' · ');
+          if (speedEl.textContent !== nextSpeed) speedEl.textContent = nextSpeed;
+        }
+        for (const c of n.children || []) patchNodeLive(c);
+      };
+      for (const item of items) patchNodeLive(item);
+      for (const wf of workflows) {
+        for (const a of wf.agents || []) patchNodeLive(a);
+      }
+      return;
+    }
+    container._subagentsKey = nextKey;
+
+    const prevScroll = container.querySelector('.sub-list')?.scrollTop || 0;
+
+    const renderAgentItem = (agent, depth = 0) => {
+      const id = agent.conversationId;
+      const isOpen = expandedAgents.has(id);
+      const modelShort = agent.model?.shortName || '';
+      const effortText = agent.model?.effort === 'auto' ? labels.effortAuto : (agent.model?.effort || '');
+      const modelChipText = modelShort
+        ? `${modelShort}${effortText ? ' · ' + effortText : ''}`
+        : (agent.requestedModel || '—');
+      const modelPhase = agent.model?.isOrchestrator ? agent.model.phase : 'subagent';
+      const hasMax = (agent.maxContextTokens || 0) > 0;
+      const ctxPct = hasMax && agent.contextTokens > 0
+        ? Math.round((agent.contextTokens / agent.maxContextTokens) * 100)
+        : null;
+      const rightStat = ctxPct !== null
+        ? `${ctxPct}%`
+        : (Number.isFinite(agent.durationSec) && agent.durationSec > 0 ? fmtSubDur(agent.durationSec) : statusLabel(agent.status));
+      const rowTip = [
+        `${agent.role} (${agent.typeName})`,
+        `${labels.stepModel}: ${agent.model?.displayName || modelChipText}${agent.requestedModel ? ` (${labels.requestedModel}: ${agent.requestedModel})` : ''}`,
+        `${statusLabel(agent.status)}${Number.isFinite(agent.durationSec) ? ' · ' + fmtSubDur(agent.durationSec) : ''}`,
+      ].join('\n');
+
+      const detailLines = [];
+      if (!agent.exists) {
+        detailLines.push(`<div class="sub-detail-note">${escapeHtml(labels.subagentMissingDb || 'Session log not available locally.')}</div>`);
+      } else if (agent.readable === false) {
+        detailLines.push(`<div class="sub-detail-note">${escapeHtml(statusLabel(agent.status))}</div>`);
+      } else {
+        const modelFull = agent.model?.displayName || modelChipText;
+        const reqPrefix = agent.requestedModel ? `${agent.requestedModel} → ` : '';
+        detailLines.push(
+          `<div class="sub-detail-kv"><span>${escapeHtml(labels.stepModel)}</span><span class="sub-detail-val" title="${escapeHtml(agent.model?.modelId || modelFull)}">${escapeHtml(reqPrefix + modelFull)}</span></div>`
+        );
+        if (agent.model?.modelId && agent.model.modelId !== modelFull) {
+          detailLines.push(`<div class="sub-detail-slug">${escapeHtml(agent.model.modelId)}</div>`);
+        }
+        detailLines.push(
+          `<div class="sub-detail-kv"><span>${escapeHtml(labels.subagentType)} · ${escapeHtml(labels.subagentElapsed)}</span><span class="sub-detail-val" data-sub-live-meta="${escapeHtml(id)}">${escapeHtml(agent.typeName)} · ${escapeHtml(statusLabel(agent.status))}${Number.isFinite(agent.durationSec) ? ' · ' + escapeHtml(fmtSubDur(agent.durationSec)) : ''}</span></div>`
+        );
+        const ctxStr = agent.contextTokens > 0
+          ? `${formatTokens(agent.contextTokens)}${hasMax ? ' / ' + formatTokens(agent.maxContextTokens) : ''}${ctxPct !== null ? ` (${ctxPct}%)` : ''}`
+          : '—';
+        const cacheStr = agent.cacheHitPct !== null ? `${labels.cache} ${agent.cacheHitPct}%` : '';
+        detailLines.push(
+          `<div class="sub-detail-kv"><span>${escapeHtml(labels.subagentCtx)}</span><span class="sub-detail-val">${escapeHtml([ctxStr, cacheStr].filter(Boolean).join(' · '))}</span></div>`
+        );
+        const speedStr = Number.isFinite(agent.avgTps) && agent.avgTps > 0 ? `${agent.avgTps.toFixed(1)} tok/s` : '';
+        const reqStr = `${agent.requestCount || 0} ${labels.reqsUnit}`;
+        detailLines.push(
+          `<div class="sub-detail-kv"><span>${escapeHtml(labels.avgSpeed)} · ${escapeHtml(labels.reqHistoryTab)}</span><span class="sub-detail-val" data-sub-live-speed="${escapeHtml(id)}">${escapeHtml([speedStr, reqStr].filter(Boolean).join(' · '))}</span></div>`
+        );
+        if (agent.totalTokens > 0) {
+          const tokSummary = `${labels.read} ${formatTokens(agent.totalReadTokens)} · ${labels.think} ${formatTokens(agent.totalThinkTokens)} · ${labels.write} ${formatTokens(agent.totalWriteTokens)}`;
+          detailLines.push(
+            `<div class="sub-detail-kv"><span>${escapeHtml(labels.subagentTokens)}</span><span class="sub-detail-val">${escapeHtml(tokSummary)}</span></div>`
+          );
+        }
+        if (agent.requestError && agent.requestError.kind && agent.requestError.kind !== 'none') {
+          const errLabel = labels[`error_${agent.requestError.kind}`] || agent.requestError.kind;
+          detailLines.push(`<div class="sub-detail-err">${escapeHtml(labels.requestFailure)}: ${escapeHtml(errLabel)}</div>`);
+        }
+      }
+
+      const nestedHtml = Array.isArray(agent.children) && agent.children.length > 0
+        ? `<div class="sub-nested"><div class="sub-nested-title">${escapeHtml(labels.subagentNested)} (${agent.children.length})</div>${agent.children.map(c => renderAgentItem(c, depth + 1)).join('')}</div>`
+        : '';
+
+      const navAction = onNavigate
+        ? `<div class="sub-detail-actions"><button type="button" class="sub-open-btn" data-nav-conv="${escapeHtml(id)}"><span>${escapeHtml(labels.openSubagent || 'Open session')}</span><span aria-hidden="true">↗</span></button></div>`
+        : '';
+
+      return `<div class="sub-item${depth > 0 ? ' sub-item-nested' : ''}">`
+        + `<button type="button" class="sub-row" data-sub-toggle="${escapeHtml(id)}" aria-expanded="${isOpen ? 'true' : 'false'}" title="${escapeHtml(rowTip)}">`
+        + `<span class="sub-dot" data-status="${escapeHtml(agent.status)}" aria-hidden="true"></span>`
+        + `<span class="sub-role">${escapeHtml(agent.role)}</span>`
+        + `<span class="sub-mtag" data-phase="${escapeHtml(modelPhase)}">${escapeHtml(modelChipText)}</span>`
+        + `<span class="sub-stat"><span data-sub-live-stat="${escapeHtml(id)}">${escapeHtml(rightStat)}</span><span class="sub-chev" aria-hidden="true">▾</span></span>`
+        + `</button>`
+        + `<div class="sub-detail" data-sub-detail="${escapeHtml(id)}"${isOpen ? '' : ' hidden'}>${detailLines.join('')}${nestedHtml}${navAction}</div>`
+        + `</div>`;
+    };
+
+    const renderWorkflowGroup = (wf) => {
+      const isOpen = expandedWfs.has(wf.id);
+      const countText = (labels.subagentAgentsCount || '{n} agents').replace('{n}', String(wf.totalCount));
+      const modelChips = (wf.modelsSummary || []).slice(0, 2).map(m => {
+        const eff = m.effort === 'auto' ? labels.effortAuto : (m.effort || '');
+        return `${m.shortName}${eff ? '·' + eff : ''}`;
+      }).join(', ');
+      const wfTip = [
+        `${labels.subagentWorkflow}: ${wf.title}`,
+        `${countText} · ${statusLabel(wf.status)}${Number.isFinite(wf.durationSec) ? ' · ' + fmtSubDur(wf.durationSec) : ''}`,
+        modelChips ? `${labels.stepModel}: ${modelChips}` : '',
+      ].filter(Boolean).join('\n');
+
+      return `<div class="sub-item sub-wf-group">`
+        + `<button type="button" class="sub-row sub-wf-row" data-wf-toggle="${escapeHtml(wf.id)}" aria-expanded="${isOpen ? 'true' : 'false'}" title="${escapeHtml(wfTip)}">`
+        + `<span class="sub-dot" data-status="${escapeHtml(wf.status)}" aria-hidden="true"></span>`
+        + `<span class="sub-role">${escapeHtml(wf.title)}</span>`
+        + `<span class="sub-mtag" data-phase="workflow">${escapeHtml(modelChips || countText)}</span>`
+        + `<span class="sub-stat">${escapeHtml(String(wf.totalCount))}<span class="sub-chev" aria-hidden="true">▾</span></span>`
+        + `</button>`
+        + `<div class="sub-wf-body" data-wf-body="${escapeHtml(wf.id)}"${isOpen ? '' : ' hidden'}>`
+        + (wf.agents || []).map(a => renderAgentItem(a, 1)).join('')
+        + `</div>`
+        + `</div>`;
+    };
+
+    const runningBadge = subagents.runningCount > 0
+      ? `<span class="sub-running-badge">${escapeHtml((labels.subagentsRunning || '{n} running').replace('{n}', String(subagents.runningCount)))}</span>`
+      : '';
+    const countLabel = `${subagents.totalCount || 0}${subagents.truncated ? '+' : ''}`;
+    const headCount = `<span class="sub-count-badge">${escapeHtml(countLabel)}</span>`;
+    const bodyHtml = [
+      ...items.map(item => renderAgentItem(item, 0)),
+      ...workflows.map(wf => renderWorkflowGroup(wf)),
+    ].join('');
+
+    container.innerHTML = `<div class="sub-head"><div class="sub-head-left"><span class="quota-group-title">${escapeHtml(labels.subagentsSection || 'Subagents')}</span>${headCount}</div>${runningBadge}</div>`
+      + `<div class="sub-list">${bodyHtml}</div>`;
+
+    const listEl = container.querySelector('.sub-list');
+    if (listEl && prevScroll > 0) listEl.scrollTop = prevScroll;
+
+    for (const btn of container.querySelectorAll('[data-sub-toggle]')) {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-sub-toggle');
+        const nextOpen = !expandedAgents.has(id);
+        if (nextOpen) expandedAgents.add(id);
+        else expandedAgents.delete(id);
+        btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+        const detail = container.querySelector(`[data-sub-detail="${id}"]`);
+        if (detail) detail.hidden = !nextOpen;
+        container._subagentsKey = makeKey();
+      });
+    }
+    for (const btn of container.querySelectorAll('[data-wf-toggle]')) {
+      btn.addEventListener('click', () => {
+        const wfId = btn.getAttribute('data-wf-toggle');
+        const nextOpen = !expandedWfs.has(wfId);
+        if (nextOpen) expandedWfs.add(wfId);
+        else expandedWfs.delete(wfId);
+        btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+        const body = container.querySelector(`[data-wf-body="${wfId}"]`);
+        if (body) body.hidden = !nextOpen;
+        container._subagentsKey = makeKey();
+      });
+    }
+    if (onNavigate) {
+      for (const btn of container.querySelectorAll('[data-nav-conv]')) {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          onNavigate(btn.getAttribute('data-nav-conv'));
+        });
+      }
+    }
   }
   const OPTICAL_TOOLTIP_CSS = `
     .agy-opt-tip {
@@ -1437,7 +1834,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     };
   }
 
-  return { version: 82, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
+  return { version: 83, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, resolveActiveStepModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, renderSubagentsSection, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 82) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 83) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;

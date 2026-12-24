@@ -6,6 +6,24 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.2.0](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.2.0) — 2026-12-24
+
+### 中文
+
+- **子代理模型档位显示与会话详情总览（`subagents.mjs` / `deck_injector.mjs` `data-deck-ver="135"` / `ui.mjs` v83 / `overview_ui.mjs` v11 / `server.mjs` `uiVersion: 117`）**：
+  - **子代理独立 Prism Lens（支持右侧分栏与 Full View 全屏）**：自动区分主会话输入框与右侧子代理分栏输入框（按激活标签、`Full View` 标题行及占位属性精准匹配对应子会话 UUID，避免草稿文本误判与非激活标签干扰），在子代理底栏独立展示**真实解析模型与思考档位**（含首条 `gen_metadata` 写入前的 `configuredModelNum` 兜底）及子代理自身的上下文与速度，并自动隐藏冗余额度胶囊；悬浮/点击模型胶囊可查看角色、类型、请求参数→真实模型对照（如 `flash → Hydrogen · High`）并一键返回父会话。
+  - **主会话「子代理」遥测区块（Overview → Telemetry 与插件 Sidebar）**：在派生过子代理的主会话中自动按需展示（普通无子代理主会话零侵入），覆盖 `invoke_subagent`（直出列表）、`run_workflow`（按工作流分组折叠汇总模型与数量）及最深 3 层嵌套子代理（含防环与上限截断 `+` 提示）；点击条目可原地展开模型/档位/Slug、状态/耗时、上下文与缓存命中、均速/请求数、累计读写思考 Token 及报错详情，支持跨窗口精准隔离的一键跳转（`POST /api/navigate`）。
+  - **性能、缓存与生命周期加固**：新增 128 槽真 LRU 子库摘要缓存与 2.5s/4s 时间窗记忆化防止 2Hz 轮询阻塞主线程；运行中子代理耗时与速度采用原地文本更新避免 1Hz `innerHTML` 重建吞点击；加固畸形 Protobuf / 缺失 `step_payload` / 排队输入 / 未确认 `kill` / 延迟子响应覆盖 / 无底栏路由切回与 Overview Tooltip 销毁清理；补齐四语言（`en` / `zh-CN` / `zh-TW` / `ja`）文案与 8 组回归单测。
+
+### English
+
+- **Subagent Model Visibility & Session Details (`subagents.mjs` / `deck_injector.mjs` `data-deck-ver="135"` / `ui.mjs` v83 / `overview_ui.mjs` v11 / `server.mjs` `uiVersion: 117`)**:
+  - **Independent Subagent Prism Lens (Side-by-Side Pane & Full View)**: Separates main and side-pane subagent composers cleanly (matching the active subagent tab and `Full View` header row while guarding against draft text false positives and inactive-tab UUIDs). Automatically renders the subagent's resolved model and thinking effort tier (including `configuredModelNum` fallback before the first `gen_metadata` row) alongside its own context/speed metrics, hides redundant quota pills inside subagent sessions, and shows role, type, requested→actual model mapping (e.g. `flash → Hydrogen · High`), and a **Back to parent** shortcut in the popover.
+  - **Parent-Session "Subagents" Telemetry Section (Overview → Telemetry & Plugin Sidebar)**: Appears automatically only on conversations with spawned subagents (zero clutter on standalone chats), covering direct `invoke_subagent` sessions, collapsible `run_workflow` batches with aggregated model summaries, and bounded recursive nesting (up to depth 3 with cycle protection and `+` truncation indicator). Expanding any item reveals full telemetry (resolved model & slug, status/duration, context/cache, average TPS, requests, cumulative read/think/write tokens, and errors) plus window-isolated one-click navigation (`POST /api/navigate`).
+  - **Performance, Caching & Lifecycle Hardening**: Adds a 128-entry true-LRU child summary cache with 2.5s/4s tree memoization to keep 2Hz polling off the main thread; patches volatile running duration/speed in-place to avoid 1Hz `innerHTML` click-swallowing; hardens malformed protobuf rows, optional `step_payload` columns, queued inputs, unconfirmed kill steps, stale delayed child acknowledgements, footerless route recovery, and Overview tooltip listener disposal; ships complete 4-locale (`en` / `zh-CN` / `zh-TW` / `ja`) strings and 8 regression test suites.
+
+---
+
 ## [v2.1.9](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.9) — 2026-12-23
 
 ### 中文
