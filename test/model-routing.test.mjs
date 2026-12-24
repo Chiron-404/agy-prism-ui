@@ -55,6 +55,16 @@ test('classifyModelInfo distinguishes Orchestrator plan vs execute phases and st
   assert.equal(claude.isOrchestrator, false);
   assert.equal(claude.shortName, 'Sonnet 5.5');
   assert.equal(claude.effort, 'High');
+
+  const hydroTiered = classifyModelInfo({ modelNum: 1530 });
+  assert.equal(hydroTiered.shortName, 'Hydrogen');
+  assert.equal(hydroTiered.effort, 'High');
+  const hydroExplicitSlug = classifyModelInfo({ modelNum: 1530, configSlug: 'gemini-4-hydrogen-xhigh' });
+  assert.equal(hydroExplicitSlug.shortName, 'Hydrogen');
+  assert.equal(hydroExplicitSlug.effort, 'XHigh');
+  const carbon = classifyModelInfo({ modelNum: 1427 });
+  assert.equal(carbon.shortName, 'Carbon');
+  assert.equal(carbon.effort, 'High');
 });
 
 test('summarizeStepModelState tracks live Orchestrator handoff from plan to execute and builds model breakdown', () => {
@@ -91,11 +101,11 @@ test('summarizeStepModelState tracks live Orchestrator handoff from plan to exec
   assert.equal(zhView.pillMain, 'Hydrogen');
   assert.equal(zhView.pillEffort, '自动');
 
-  // Standalone composer selection hides capsule immediately, even if previous DB step was Orchestrator.
+  // Standalone composer selection hides lens immediately, even if previous DB step was Orchestrator.
   assert.equal(ui.resolveActiveOrchestratorModel(liveExec, '全权限 Gemini 4 Neon XHigh'), null);
   assert.equal(ui.resolveActiveOrchestratorModel(liveExec, 'Claude Opus 5.5 High'), null);
 
-  // Switching composer to Orchestrator (Neon) shows ready-state capsule immediately before first turn.
+  // Switching composer to Orchestrator (Neon) shows ready-state lens immediately before first turn.
   const standaloneStep = { isOrchestrator: false, phase: 'direct', shortName: 'Neon', effort: 'XHigh', modelBreakdown: [] };
   const switched = ui.resolveActiveOrchestratorModel(standaloneStep, '全权限 Orchestrator (Neon)');
   assert.equal(switched.isOrchestrator, true);
@@ -251,4 +261,81 @@ test('handles queued execute steps before enter_plan_mode, direct-answer Orchest
   const pending = ui.resolveActiveOrchestratorModel(state, 'Orchestrator (Neon) XHigh');
   assert.equal(pending.readyPending, true);
   assert.equal(pending.modelBreakdown.length, 3);
+});
+
+test('strips Gemini prefix from versionless element display names (Helium, Neon, Hydrogen, Carbon) in Orchestrator and direct modes', () => {
+  const ui = createPresentation();
+
+  const heliumExec = classifyModelInfo({
+    modelNum: 1556,
+    modelId: 'gemini-4-helium',
+    modelName: 'Gemini Helium (High)',
+    workerModelNum: 1556,
+  });
+  assert.equal(heliumExec.isOrchestrator, true);
+  assert.equal(heliumExec.phase, 'execute');
+  assert.equal(heliumExec.shortName, 'Helium');
+  assert.equal(heliumExec.effort, 'High');
+  assert.equal(ui.stepModelView(heliumExec, ui.dictionaries['zh-CN']).pillMain, 'Helium');
+
+  const heliumKnownNumOnly = classifyModelInfo({ modelNum: 1556, phaseOverride: 'execute' });
+  assert.equal(heliumKnownNumOnly.shortName, 'Helium');
+  assert.equal(heliumKnownNumOnly.effort, 'High');
+
+  const heliumWorkerSlug = classifyModelInfo({ modelId: 'gemini-helium-worker-agy', phaseOverride: 'execute' });
+  assert.equal(heliumWorkerSlug.shortName, 'Helium');
+
+  const neonPlan = classifyModelInfo({
+    modelNum: 1532,
+    modelId: 'gemini-4-neon',
+    modelName: 'Gemini Neon (High)',
+    workerModelNum: 1556,
+  });
+  assert.equal(neonPlan.isOrchestrator, true);
+  assert.equal(neonPlan.phase, 'plan');
+  assert.equal(neonPlan.shortName, 'Neon');
+  assert.equal(neonPlan.effort, 'High');
+
+  const hydroNoVer = classifyModelInfo({ modelName: 'Gemini Hydrogen (High)' });
+  assert.equal(hydroNoVer.shortName, 'Hydrogen');
+  const carbonNoVer = classifyModelInfo({ modelName: 'Gemini Carbon (High)' });
+  assert.equal(carbonNoVer.shortName, 'Carbon');
+  const flash38 = classifyModelInfo({ modelName: 'Gemini 3.8 Flash' });
+  assert.equal(flash38.shortName, '3.8 Flash');
+  const bareGemini = classifyModelInfo({ modelName: 'Gemini (High)' });
+  assert.equal(bareGemini.shortName, 'Gemini');
+  const parenGeminiOrch = classifyModelInfo({ modelName: 'Orchestrator (Gemini Neon)', phaseOverride: 'plan' });
+  assert.equal(parenGeminiOrch.shortName, 'Neon');
+
+  // Active Orchestrator matching works with versionless "Orchestrator Gemini Neon High" footer text.
+  const activeState = summarizeStepModelState(
+    [
+      { turn: 0, lastStepIndex: 1, stepIndices: [1], contextTokens: 10000, outTokens: 200, thinkTokens: 500, modelNum: 1532, modelId: 'gemini-4-neon', modelName: 'Gemini Neon (High)', workerModelNum: 1556, generation: { ttft: 2, streaming: 2, output: 700, reply: 200, thinking: 500 } },
+      { turn: 1, lastStepIndex: 3, stepIndices: [3], contextTokens: 12000, outTokens: 150, thinkTokens: 388, modelNum: 1556, modelId: 'gemini-4-helium', modelName: 'Gemini Helium (High)', workerModelNum: 1556, generation: { ttft: 1, streaming: 2, output: 538, reply: 150, thinking: 388 } },
+    ],
+    [
+      { idx: 0, step_type: 14, status: 3, modelNum: 0, toolName: '' },
+      { idx: 1, step_type: 15, status: 3, modelNum: 1532, toolName: '' },
+      { idx: 2, step_type: 132, status: 3, modelNum: 1532, toolName: 'exit_plan_mode' },
+      { idx: 3, step_type: 15, status: 3, modelNum: 1556, toolName: '' },
+    ],
+    null,
+  );
+  assert.equal(activeState.shortName, 'Helium');
+  assert.equal(activeState.phase, 'execute');
+  assert.deepEqual(
+    activeState.modelBreakdown.map(b => `${b.phase}:${b.shortName}`),
+    ['plan:Neon', 'execute:Helium'],
+  );
+
+  const resolved = ui.resolveActiveOrchestratorModel(activeState, 'Orchestrator Gemini Neon High');
+  assert.equal(resolved.readyPending, undefined);
+  assert.equal(resolved.phase, 'execute');
+  assert.equal(resolved.shortName, 'Helium');
+  assert.equal(ui.stepModelView(resolved, ui.dictionaries['zh-CN']).pillMain, 'Helium');
+  assert.equal(ui.stepModelView(resolved, ui.dictionaries['zh-CN']).pillEffort, 'High 388');
+
+  const parsedParen = ui.parseComposerOrchestrator('Orchestrator (Gemini Neon) High');
+  assert.equal(parsedParen.plannerName, 'Neon');
+  assert.equal(parsedParen.effort, 'High');
 });

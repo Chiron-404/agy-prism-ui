@@ -10,7 +10,8 @@ function fileStamp(path) {
 }
 
 // Cache database-derived values only; settings, quotas and local clocks remain live.
-export function createSqliteSnapshotCache(readSnapshot) {
+export function createSqliteSnapshotCache(readSnapshot, { maxEntries = 8 } = {}) {
+  const limit = Number.isFinite(maxEntries) && maxEntries >= 1 ? Math.floor(maxEntries) : 8;
   const entries = new Map();
   return {
     read(path, includeTurnMetrics = true) {
@@ -22,14 +23,19 @@ export function createSqliteSnapshotCache(readSnapshot) {
       const key = db.key + '|' + (fileStamp(path + '-wal')?.key || 'no-wal');
       const cached = entries.get(path);
       const previous = cached?.includeTurnMetrics === includeTurnMetrics ? cached : null;
-      if (previous?.key === key) return previous.value;
+      if (previous?.key === key) {
+        // Refresh entry position for true LRU eviction order.
+        entries.delete(path);
+        entries.set(path, cached);
+        return previous.value;
+      }
       try {
         const value = readSnapshot(path, includeTurnMetrics);
         // Stamp BEFORE reading: a concurrent write must be retried next poll,
         // not accidentally cached as already consumed.
         entries.delete(path);
         entries.set(path, { key, includeTurnMetrics, value });
-        if (entries.size > 8) entries.delete(entries.keys().next().value);
+        if (entries.size > limit) entries.delete(entries.keys().next().value);
         return value;
       } catch {
         // An unready/temporarily busy DB may reuse only its own last good value for the same mode.

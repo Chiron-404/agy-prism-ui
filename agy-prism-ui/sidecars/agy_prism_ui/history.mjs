@@ -6,19 +6,33 @@ import { classifyModelInfo, buildStepPhaseMap } from './model_routing.mjs';
 const MAX_HISTORY_REQUESTS = 500;
 const MAX_HISTORY_TURNS = 200;
 
+export function requestBoundaryStep(req) {
+  if (!req) return -1;
+  if (Number.isInteger(req.lastStepIndex) && req.lastStepIndex >= 0) return req.lastStepIndex;
+  if (Array.isArray(req.stepIndices) && req.stepIndices.length > 0) {
+    return Math.max(-1, ...req.stepIndices.filter(Number.isInteger));
+  }
+  return -1;
+}
+
 export function summarizeConversationHistory(parsedRequests = [], allSteps = [], executors = [], cpRows = []) {
   const stepMap = new Map(allSteps.map(step => [step.idx, step]));
   const phaseByReqIndex = buildStepPhaseMap(parsedRequests, allSteps);
-  const cpIndices = cpRows.map(row => row.idx).filter(Number.isFinite).sort((a, b) => a - b);
-  const hasCheckpointBetween = (prevIdx, currIdx) =>
-    prevIdx >= 0 && currIdx > prevIdx && cpIndices.some(cp => cp > prevIdx && cp <= currIdx);
+  const cpIndices = cpRows
+    .filter(row => row && (row.status === undefined || row.status === 3))
+    .map(row => row.idx)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
 
   const requests = [];
   let prevContextTokens = 0;
   let prevStepIndex = -1;
   let peakContextTokens = 0;
   let compactionThresholdTokens = 0;
-  let compactionCount = 0;
+  const seenCps = new Set();
+  let nonCpDrops = 0;
+  let pendingSteplessDrops = 0;
+  let unattributedCp = false;
   let measuredOutput = 0;
   let measuredDuration = 0;
   let measuredStreamOutput = 0;
@@ -45,20 +59,37 @@ export function summarizeConversationHistory(parsedRequests = [], allSteps = [],
       compactionThresholdTokens = req.compactionThresholdTokens;
     }
 
-    const compacted =
-      prevContextTokens > 0 &&
-      hasContext &&
-      (req.contextTokens < prevContextTokens * 0.7 || hasCheckpointBetween(prevStepIndex, req.lastStepIndex));
+    const reqStep = requestBoundaryStep(req);
+    const crossedCps = reqStep >= 0
+      ? cpIndices.filter(cp => cp > prevStepIndex && cp <= reqStep)
+      : [];
+    if (crossedCps.length > 0) {
+      for (const cp of crossedCps) seenCps.add(cp);
+      if (pendingSteplessDrops > 0) {
+        const absorbed = Math.min(pendingSteplessDrops, crossedCps.length);
+        nonCpDrops -= absorbed;
+        pendingSteplessDrops -= absorbed;
+      }
+    }
 
-    if (compacted) compactionCount++;
+    let compacted = false;
     if (hasContext) {
+      const isDrop = prevContextTokens > 0 && req.contextTokens < prevContextTokens * 0.7;
+      compacted = (prevContextTokens > 0 && (crossedCps.length > 0 || unattributedCp)) || isDrop;
+      if (isDrop && crossedCps.length === 0 && !unattributedCp) {
+        nonCpDrops++;
+        if (reqStep < 0) pendingSteplessDrops++;
+      }
+      unattributedCp = false;
       if (req.contextTokens > peakContextTokens) peakContextTokens = req.contextTokens;
       prevContextTokens = req.contextTokens;
       totalPromptTokens += req.contextTokens || 0;
       totalCachedTokens += req.cachedIn || 0;
       totalUncachedTokens += req.uncachedIn || 0;
+    } else if (crossedCps.length > 0) {
+      unattributedCp = true;
     }
-    if (req.lastStepIndex >= 0) prevStepIndex = req.lastStepIndex;
+    if (reqStep >= 0 && reqStep > prevStepIndex) prevStepIndex = reqStep;
 
     if (gen.duration !== null && gen.duration > 0) {
       totalModelDurationSec += gen.duration;
@@ -124,6 +155,17 @@ export function summarizeConversationHistory(parsedRequests = [], allSteps = [],
       isOrchestrator: modelInfo?.isOrchestrator || false,
     });
   }
+
+  if (requests.length > 0) {
+    const trailingCps = cpIndices.filter(cp => cp > prevStepIndex);
+    for (const cp of trailingCps) seenCps.add(cp);
+    if (pendingSteplessDrops > 0 && trailingCps.length > 0) {
+      const absorbed = Math.min(pendingSteplessDrops, trailingCps.length);
+      nonCpDrops -= absorbed;
+      pendingSteplessDrops -= absorbed;
+    }
+  }
+  const compactionCount = seenCps.size + nonCpDrops;
 
   // Group into user turns (step_type === 14).
   const userSteps = allSteps.filter(step => step.step_type === 14);

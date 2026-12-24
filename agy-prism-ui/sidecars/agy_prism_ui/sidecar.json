@@ -3,7 +3,7 @@
   "args": [
     "server.mjs"
   ],
-  "description": "Optical UI, real-time telemetry capsule, and Insights activity dashboard for Antigravity Desktop.",
+  "description": "Optical UI, Prism Lens real-time telemetry, and Insights activity dashboard for Antigravity Desktop.",
   "display_name": "Agy Prism UI",
   "has_web_ui": true,
   "restart_policy": "always",

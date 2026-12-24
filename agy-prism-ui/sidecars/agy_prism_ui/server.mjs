@@ -11,8 +11,9 @@ import { classifyRequestError } from './errors.mjs';
 import { createSqliteSnapshotCache } from './sqlite_cache.mjs';
 import { startSelfReloadWatcher } from './reload.mjs';
 import { summarizeTurnMetrics } from './turn_metrics.mjs';
-import { summarizeConversationHistory } from './history.mjs';
+import { summarizeConversationHistory, requestBoundaryStep } from './history.mjs';
 import { summarizeStepModelState } from './model_routing.mjs';
+import { parseSubagentMeta, extractSpawnedSubagents, readSubagentSummary, collectSubagentTree, isValidUuid } from './subagents.mjs';
 import { installAsyncHostRoutes, installEpipeGuard } from './host_bridge.mjs';
 import { createHeatmapAggregator } from './heatmap.mjs';
 import { getHeatmapRendererScript } from './heatmap_ui.mjs';
@@ -170,11 +171,11 @@ function resolveModelContextTokens(modelId = '', modelName = '', compactionThres
 function parseGenRow(idx, data, includeTurnMetrics = true) {
   if (!data || !Buffer.isBuffer(data)) data = Buffer.from(data || []);
   const top = parsePbMap(data);
-  if (!top.has(1)) return null;
+  if (!top.has(1) || !Buffer.isBuffer(top.get(1)[0])) return null;
   const stepIndices = [];
   for (const value of top.get(2) || []) {
     if (typeof value === 'number') stepIndices.push(value);
-    else for (let offset = 0; offset < value.length;) {
+    else if (Buffer.isBuffer(value)) for (let offset = 0; offset < value.length;) {
       const [idx, next] = readVarint(value, offset);
       if (idx === null || next <= offset) break;
       stepIndices.push(idx);
@@ -182,7 +183,7 @@ function parseGenRow(idx, data, includeTurnMetrics = true) {
     }
   }
   const m1 = parsePbMap(top.get(1)[0]);
-  const usageBuf = m1.has(4) ? m1.get(4)[0] : Buffer.alloc(0);
+  const usageBuf = m1.has(4) && Buffer.isBuffer(m1.get(4)[0]) ? m1.get(4)[0] : Buffer.alloc(0);
   const usage = parsePbMap(usageBuf);
 
   const uncachedIn = usage.has(2) ? usage.get(2)[0] : 0;
@@ -206,11 +207,14 @@ function parseGenRow(idx, data, includeTurnMetrics = true) {
   // Proto usage.3 is TOTAL output; usage.9 and .10 are thinking and reply.
   // Missing usage/preflight rows must not become a fake zero-token result.
   const hasOutput = m1.has(4) && (usage.has(3) || (ttft !== null && streaming !== null));
+  const retries = m1.get(17) || [];
+  const rawRetry = m1.get(14)?.[0] || 0;
+  const safeRetry = Number.isFinite(rawRetry) && rawRetry > 0 ? Math.min(rawRetry, 32) : 0;
+  const hasAttempt = retries.length > 0 || hasOutput || ttft !== null || streaming !== null || top.has(5) || safeRetry > 0;
+  const attemptCount = hasAttempt ? Math.max(retries.length, safeRetry + 1) : 0;
   let attempts = [];
   let pendingAttempt = false;
   if (includeTurnMetrics) {
-    const retries = m1.get(17) || [];
-    const hasAttempt = retries.length > 0 || hasOutput || ttft !== null || streaming !== null || top.has(5) || (m1.get(14)?.[0] || 0) > 0;
     attempts = retries.map((value, index) => {
       const info = parsePbMap(value);
       const counters = parsePbMap(info.get(2)?.[0] || Buffer.alloc(0));
@@ -219,8 +223,6 @@ function parseGenRow(idx, data, includeTurnMetrics = true) {
       return { usage: recordedTokenUsage(finalSuccess && !reported ? usage : counters, finalSuccess) };
     });
     if (hasAttempt && attempts.length === 0) attempts.push({ usage: recordedTokenUsage(usage, hasOutput) });
-    const rawRetry = m1.get(14)?.[0] || 0;
-    const safeRetry = Number.isFinite(rawRetry) && rawRetry > 0 ? Math.min(rawRetry, 32) : 0;
     const expectedAttempts = hasAttempt ? Math.max(attempts.length, safeRetry + 1) : 0;
     while (attempts.length < expectedAttempts) attempts.unshift({ usage: recordedTokenUsage(new Map()) });
     pendingAttempt = !hasAttempt && stepIndices.length > 0;
@@ -287,6 +289,7 @@ function parseGenRow(idx, data, includeTurnMetrics = true) {
     lastStepIndex,
     stepIndices,
     requestError,
+    attemptCount,
     attempts,
     pendingAttempt,
     generation: {
@@ -317,12 +320,21 @@ function resolveLatestConvId() {
 
 async function makeEmptyContextResult() {
   return {
-    uiVersion: 114,
+    uiVersion: 117,
+    conversationId: '',
     turnSpeed: null,
     turnMetrics: null,
     history: null,
     stepModel: null,
+    subagentMeta: null,
+    subagents: null,
+    latestModelId: '',
+    latestModelName: '',
+    cacheEstimate: null,
     requestError: classifyRequestError(),
+    requestErrorStepIndex: null,
+    totalRequestCount: 0,
+    hasActiveStep: false,
     generation: summarizeGeneration(),
     prefs: settingsStore.read(),
     cachedIn: 0,
@@ -338,11 +350,12 @@ async function makeEmptyContextResult() {
   };
 }
 
-async function inspectConversation(convId, exact = false) {
+async function inspectConversation(convId, exact = false, options = {}) {
   const safeConvId = typeof convId === 'string' && /^[0-9a-zA-Z_-]+$/.test(convId) ? convId : '';
+  const trackActive = options?.trackActive !== false;
   let targetId = '';
   if (exact) {
-    lastDeckConvId = safeConvId;
+    if (trackActive) lastDeckConvId = safeConvId;
     if (!safeConvId || !existsSync(join(CONV_DIR, `${safeConvId}.db`))) {
       return await makeEmptyContextResult();
     }
@@ -366,23 +379,74 @@ async function inspectConversation(convId, exact = false) {
   const prefs = settingsStore.read();
   const snapshot = conversationCache.read(join(CONV_DIR, `${targetId}.db`), prefs.showTurnMetrics);
   if (!snapshot) return await makeEmptyContextResult();
+  const { _spawnedSubagentRefs, ...publicSnapshot } = snapshot;
+  const subagents = readMemoizedSubagentTree(targetId, _spawnedSubagentRefs);
   return {
-    uiVersion: 114,
-    ...snapshot,
+    uiVersion: 117,
+    conversationId: targetId,
+    ...publicSnapshot,
+    subagents,
+    cacheEstimate: heatmapAggregator.getCacheEstimate(snapshot.latestModelId, snapshot.latestModelName),
     prefs,
     ...await fetchQuota({
       convId: targetId,
-      active: Boolean(snapshot?.turnSpeed?.hasActiveStep || snapshot?.turnMetrics?.running),
+      active: Boolean(snapshot?.turnSpeed?.hasActiveStep || snapshot?.hasActiveStep || snapshot?.turnMetrics?.state === 'running'),
       stepEpochMs: Number(snapshot?.lastStepEpochMs) || 0,
-      requestCount: Number(snapshot?.turnMetrics?.requests) || 0,
+      requestCount: Number(snapshot?.totalRequestCount ?? snapshot?.turnMetrics?.knownRequestCount ?? snapshot?.turnMetrics?.requestCount ?? 0) || 0,
       errorKey: snapshot?.requestError?.kind && snapshot.requestError.kind !== 'none'
-        ? `${snapshot.requestError.kind}:${snapshot.requestError.stepIndex ?? ''}`
+        ? `${snapshot.requestError.kind}:${snapshot.requestErrorStepIndex ?? ''}`
         : '',
     }),
   };
 }
 
 const conversationCache = createSqliteSnapshotCache(readConversationSnapshot);
+const subagentSummaryCache = createSqliteSnapshotCache(
+  (childDbPath) => readSubagentSummary(childDbPath, {
+    parseGenRow,
+    resolveModelContextTokens,
+    classifyRequestError,
+  }),
+  { maxEntries: 128 },
+);
+const subagentTreeMemo = new Map();
+
+function spawnedRefsSignature(refs) {
+  if (!refs) return '';
+  const directSig = (refs.direct || [])
+    .map(r => `${r.conversationId}:${r.role || ''}:${r.typeName || ''}:${r.requestedModel || ''}:${r.killedByParent ? 1 : 0}:${r.createdAtMs || 0}:${r.completedAtMs || 0}`)
+    .join(',');
+  const wfSig = (refs.workflows || [])
+    .map(w => `${w.stepIdx}:${w.title || ''}:${w.stepStatus || 0}:${w.createdAtMs || 0}:${w.completedAtMs || 0}:${(w.agents || []).map(a => `${a.conversationId}:${a.role || ''}:${a.typeName || ''}`).join(';')}`)
+    .join(',');
+  return `${directSig}|${wfSig}`;
+}
+
+function readMemoizedSubagentTree(targetId, spawnedRefs) {
+  const sig = spawnedRefsSignature(spawnedRefs);
+  if (sig === '|') {
+    subagentTreeMemo.delete(targetId);
+    return null;
+  }
+  const now = Date.now();
+  const cached = subagentTreeMemo.get(targetId);
+  if (cached && cached.sig === sig && now < cached.expiresAt) {
+    return cached.value;
+  }
+  const value = collectSubagentTree({
+    parentConvId: targetId,
+    spawnedRefs,
+    convDir: CONV_DIR,
+    readSummary: (childPath) => subagentSummaryCache.read(childPath, false),
+  });
+  // Throttle active-subagent tree scans to avoid blocking the sidecar loop at 2Hz
+  // across overlapping CDP ticks and Sidebar refreshes.
+  const ttlMs = (value?.runningCount || 0) > 0 ? 2500 : 4000;
+  subagentTreeMemo.delete(targetId);
+  subagentTreeMemo.set(targetId, { sig, value, expiresAt: now + ttlMs });
+  if (subagentTreeMemo.size > 16) subagentTreeMemo.delete(subagentTreeMemo.keys().next().value);
+  return value;
+}
 
 function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
   const db = new DatabaseSync(dbPath, { readOnly: true });
@@ -395,14 +459,31 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
   let metricsUserStepIndex = null;
   let executors = [];
   let latestThinkingDurationSec = null;
+  let latestCompletedCpPayload = null;
+  let subagentMeta = null;
+  let spawnedSubagentRefs = { direct: [], workflows: [] };
+  const selfConvId = basename(dbPath, '.db');
   try {
+    try {
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='trajectory_metadata_blob'").get()) {
+        const blobRow = db.prepare("SELECT data FROM trajectory_metadata_blob WHERE id = 'main'").get();
+        if (blobRow?.data) subagentMeta = parseSubagentMeta(Buffer.from(blobRow.data), selfConvId);
+      }
+    } catch {}
     rawRows = db.prepare('SELECT idx, data FROM gen_metadata ORDER BY idx ASC').all();
-    cpRows = db.prepare('SELECT idx FROM steps WHERE step_type = 23 ORDER BY idx DESC').all();
+    cpRows = db.prepare('SELECT idx, status FROM steps WHERE step_type = 23 ORDER BY idx DESC').all();
+    const latestCompletedCpRow = cpRows.find((cp) => cp.status === 3);
+    if (latestCompletedCpRow) {
+      try {
+        latestCompletedCpPayload = db.prepare('SELECT step_payload FROM steps WHERE idx = ?').get(latestCompletedCpRow.idx)?.step_payload ?? null;
+      } catch {}
+    }
     // A queued user input is not a new running turn until AGY consumes it.
     userStepIndex = db.prepare('SELECT idx FROM steps WHERE step_type = 14 AND status != 11 ORDER BY idx DESC LIMIT 1').get()?.idx ?? null;
     metricsUserStepIndex = db.prepare('SELECT idx FROM steps WHERE step_type = 14 ORDER BY idx DESC LIMIT 1').get()?.idx ?? null;
     const firstTurnStep = userStepIndex ?? metricsUserStepIndex;
     const epoch = value => { const parts = parsePbMap(value || Buffer.alloc(0)); return parts.has(1) ? parts.get(1)[0] * 1000 + (parts.get(2)?.[0] || 0) / 1e6 : null; };
+    const spawnStepIndices = [];
     allSteps = db.prepare('SELECT idx, step_type, status, metadata FROM steps ORDER BY idx').all().map(step => {
       const fields = parsePbMap(Buffer.from(step.metadata || []));
       const stamp = fields.get(7)?.[0] || fields.get(8)?.[0];
@@ -410,7 +491,15 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
       const transitions = (parsePbMap(fields.get(26)?.[0] || Buffer.alloc(0)).get(1) || []).map(value => parsePbMap(value));
       const terminal = transitions.filter(item => [3, 6, 7, 12].includes(item.get(1)?.[0])).map(item => epoch(item.get(2)?.[0])).filter(value => value !== null);
       const toolCall = fields.has(4) && Buffer.isBuffer(fields.get(4)[0]) ? parsePbMap(fields.get(4)[0]) : null;
+      const toolName = Buffer.isBuffer(toolCall?.get(2)?.[0]) ? toolCall.get(2)[0].toString('utf8') : '';
+      const toolArgsJson = Buffer.isBuffer(toolCall?.get(3)?.[0]) ? toolCall.get(3)[0].toString('utf8') : '';
       const usageMeta = fields.has(9) && Buffer.isBuffer(fields.get(9)[0]) ? parsePbMap(fields.get(9)[0]) : null;
+      if (
+        step.step_type === 132 &&
+        (toolName === 'invoke_subagent' || toolName === 'run_workflow' || toolName === 'manage_subagents')
+      ) {
+        spawnStepIndices.push(step.idx);
+      }
       return {
         idx: step.idx,
         step_type: step.step_type,
@@ -421,11 +510,25 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
         terminalAtMs: terminal.length ? Math.max(...terminal) : null,
         executionId: fields.get(12)?.[0]?.toString('utf8') || '',
         modelNum: fields.get(11)?.[0] || 0,
-        toolName: toolCall?.get(2)?.[0]?.toString('utf8') || '',
+        toolName,
+        toolArgsJson,
         thinkingTokens: usageMeta?.has(9) ? usageMeta.get(9)[0] : null,
         replyTokens: usageMeta?.has(10) ? usageMeta.get(10)[0] : null,
       };
     });
+    if (spawnStepIndices.length > 0) {
+      try {
+        const byIdx = new Map(allSteps.map(s => [s.idx, s]));
+        const payloadStmt = db.prepare('SELECT step_payload FROM steps WHERE idx = ?');
+        const spawnRows = [];
+        for (const idx of spawnStepIndices) {
+          const s = byIdx.get(idx);
+          const payload = payloadStmt.get(idx)?.step_payload ?? null;
+          if (s) spawnRows.push({ ...s, stepPayload: payload ? Buffer.from(payload) : null });
+        }
+        spawnedSubagentRefs = extractSpawnedSubagents(spawnRows, selfConvId);
+      } catch {}
+    }
     if (firstTurnStep !== null) {
       turnSteps = allSteps.filter(step => step.idx >= firstTurnStep);
     }
@@ -476,14 +579,21 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
   let latestUsedClaude = false;
   let latestGeneration = null;
   let latestRequestError = classifyRequestError();
+  let latestErrorReqStep = -1;
   const parsedRequests = [];
 
   for (const row of rawRows) {
-    const parsed = parseGenRow(row.idx, row.data, true);
+    let parsed = null;
+    try {
+      parsed = parseGenRow(row.idx, row.data, true);
+    } catch {
+      continue;
+    }
     if (!parsed) continue;
     parsedRequests.push(parsed);
     latestGeneration = parsed.generation;
     latestRequestError = parsed.requestError;
+    latestErrorReqStep = requestBoundaryStep(parsed);
     if (parsed.compactionThresholdTokens > 0) {
       compactionThresholdTokens = parsed.compactionThresholdTokens;
     }
@@ -505,7 +615,8 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
   let epochStart = 0;
   if (turns.length > 0) {
     for (const cp of cpRows) {
-      const postIdx = turns.findIndex((t) => t.lastStepIndex >= cp.idx);
+      if (cp.status !== undefined && cp.status !== 3) continue;
+      const postIdx = turns.findIndex((t) => requestBoundaryStep(t) >= cp.idx);
       if (postIdx >= 0) {
         epochStart = postIdx;
         break;
@@ -544,25 +655,96 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
   const genScale = genSum > availGen && genSum > 0 ? availGen / genSum : 1;
   const totalOutputTokens = Math.round(rawOut * genScale);
   const totalThinkingTokens = Math.round(rawThink * genScale);
-  const history = summarizeConversationHistory(parsedRequests, allSteps, executors, cpRows);
-  const stepModel = summarizeStepModelState(parsedRequests, allSteps, latestThinkingDurationSec);
+  const cpSummaries = cpRows.map((cp) => ({ idx: cp.idx, status: cp.status }));
+  const history = summarizeConversationHistory(parsedRequests, allSteps, executors, cpSummaries);
+  const stepModel = summarizeStepModelState(parsedRequests, allSteps, latestThinkingDurationSec, {
+    fallbackModelNum: subagentMeta?.configuredModelNum || 0,
+  });
+
+  let activeCachedIn = latest.cachedIn;
+  let activeUncachedIn = latest.uncachedIn;
+  let activeContextTokens = latest.contextTokens;
+  let activeTurn0Tokens = turn0Tokens;
+  let activeOutputTokens = totalOutputTokens;
+  let activeThinkingTokens = totalThinkingTokens;
+  let activeLastStepEpochMs = lastStepEpochMs;
+  let activeRequestError = latestRequestError;
+
+  const latestGenStep = turns.length > 0 ? requestBoundaryStep(latest) : -1;
+  const latestCompletedCp = cpRows.find((cp) => cp.status === 3);
+  if (turns.length > 0 && latestGenStep >= 0 && latestCompletedCp && latestCompletedCp.idx > latestGenStep) {
+    const cpStep = allSteps.find((s) => s.idx === latestCompletedCp.idx);
+    let summaryTokens = cpStep?.replyTokens > 0 ? cpStep.replyTokens : 0;
+    if (summaryTokens <= 0 && latestCompletedCpPayload) {
+      const pl = parsePbMap(Buffer.from(latestCompletedCpPayload));
+      const p30 = pl.has(30) && Buffer.isBuffer(pl.get(30)[0]) ? parsePbMap(pl.get(30)[0]) : null;
+      const summaryBytes = p30?.has(5) && Buffer.isBuffer(p30.get(5)[0]) ? p30.get(5)[0].length : 0;
+      if (summaryBytes > 0) summaryTokens = Math.round(summaryBytes / 4);
+    }
+    if (summaryTokens > 0) {
+      const minTurnCtx = turns.reduce(
+        (m, t) => (t.contextTokens > 0 && (m === 0 || t.contextTokens < m) ? t.contextTokens : m),
+        0,
+      );
+      const basePrompt = Math.min(minTurnCtx, 32_000);
+      const postCompactCtx = Math.min(latest.contextTokens, Math.max(0, basePrompt + summaryTokens));
+      activeContextTokens = postCompactCtx;
+      activeCachedIn = 0;
+      activeUncachedIn = postCompactCtx;
+      activeTurn0Tokens = postCompactCtx;
+      activeOutputTokens = 0;
+      activeThinkingTokens = 0;
+      activeLastStepEpochMs =
+        cpStep?.recordedCompletedAtMs || cpStep?.completedAtMs || cpStep?.createdAtMs || lastStepEpochMs;
+      if (
+        activeRequestError?.kind === 'context_overflow' &&
+        latestErrorReqStep >= 0 &&
+        latestErrorReqStep < latestCompletedCp.idx
+      ) {
+        activeRequestError = classifyRequestError('');
+      }
+    }
+  }
+
+  const totalRequestCount = parsedRequests.reduce(
+    (sum, req) => sum + (Number.isFinite(req.attemptCount) ? req.attemptCount : (Array.isArray(req.attempts) ? req.attempts.length : 0)),
+    0,
+  );
+  const lastTerminalExecutorStep = executors.reduce(
+    (maxIdx, item) => (![0, 7, 12].includes(item.reason) && item.lastStepIndex > maxIdx ? item.lastStepIndex : maxIdx),
+    -1,
+  );
+  const activeScopeStart = Math.max(userStepIndex ?? metricsUserStepIndex ?? -1, lastTerminalExecutorStep);
+  const hasActiveStep = allSteps.some(
+    step => step.idx > activeScopeStart && step.step_type !== 14 && [1, 2, 8, 9, 11].includes(step.status),
+  );
+  const requestErrorStepIndex = activeRequestError?.kind && activeRequestError.kind !== 'none' && latestErrorReqStep >= 0
+    ? latestErrorReqStep
+    : null;
 
   return {
     turnSpeed: summarizeTurnSpeed(parsedRequests, turnSteps, userStepIndex),
     turnMetrics: includeTurnMetrics ? summarizeTurnMetrics(parsedRequests, turnSteps.map(step => ({ ...step, completedAtMs: step.recordedCompletedAtMs })), metricsUserStepIndex, executors) : null,
+    totalRequestCount,
+    hasActiveStep,
     history,
     stepModel,
-    requestError: latestRequestError,
+    subagentMeta,
+    _spawnedSubagentRefs: spawnedSubagentRefs,
+    latestModelId: latest.modelId || '',
+    latestModelName: latest.modelName || '',
+    requestError: activeRequestError,
+    requestErrorStepIndex,
     generation: summarizeGeneration(latestGeneration),
-    cachedIn: latest.cachedIn,
-    uncachedIn: latest.uncachedIn,
-    contextTokens: latest.contextTokens,
+    cachedIn: activeCachedIn,
+    uncachedIn: activeUncachedIn,
+    contextTokens: activeContextTokens,
     maxContextTokens,
     compactionThresholdTokens,
-    lastStepEpochMs,
-    turn0Tokens,
-    totalOutputTokens,
-    totalThinkingTokens,
+    lastStepEpochMs: activeLastStepEpochMs,
+    turn0Tokens: activeTurn0Tokens,
+    totalOutputTokens: activeOutputTokens,
+    totalThinkingTokens: activeThinkingTokens,
   };
 }
 
@@ -679,6 +861,7 @@ const UI_HTML = `<!DOCTYPE html>
       -webkit-font-smoothing: antialiased;
     }
     body[data-opt-surface="crystal"] {
+      color-scheme: light;
       --background: #F5F8FC;
       --card: #FFFFFF;
       --border: rgba(25, 45, 85, 0.085);
@@ -688,6 +871,7 @@ const UI_HTML = `<!DOCTYPE html>
       --opt-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 2px rgba(15, 23, 42, 0.045), 0 10px 26px -10px rgba(15, 35, 75, 0.10);
     }
     body[data-opt-surface="alabaster"] {
+      color-scheme: light;
       --background: #F7F4EE;
       --card: #FDFBF7;
       --border: rgba(54, 42, 26, 0.09);
@@ -697,6 +881,7 @@ const UI_HTML = `<!DOCTYPE html>
       --opt-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 1px 2px rgba(42, 32, 20, 0.05), 0 10px 26px -10px rgba(68, 52, 32, 0.11);
     }
     body[data-opt-surface="obsidian"] {
+      color-scheme: dark;
       --background: #0E1016;
       --card: #141721;
       --border: rgba(200, 220, 255, 0.095);
@@ -706,6 +891,7 @@ const UI_HTML = `<!DOCTYPE html>
       --opt-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.42), 0 14px 32px -12px rgba(0, 0, 0, 0.56);
     }
     body[data-opt-surface="warm"] {
+      color-scheme: dark;
       --background: #161513;
       --card: #1D1B18;
       --border: rgba(235, 215, 190, 0.095);
@@ -714,6 +900,7 @@ const UI_HTML = `<!DOCTYPE html>
       --muted-foreground: #9A9185;
       --opt-card-shadow: inset 0 1px 0 rgba(255, 245, 230, 0.075), 0 1px 2px rgba(0, 0, 0, 0.42), 0 14px 32px -12px rgba(0, 0, 0, 0.56);
     }
+    ${presentation.OPTICAL_TOOLTIP_CSS || ''}
     .panel {
       width: 100%;
       max-width: 1120px;
@@ -801,6 +988,8 @@ const UI_HTML = `<!DOCTYPE html>
       color: var(--foreground, #ebebeb);
       color: color-mix(in srgb, var(--foreground, #ebebeb) 88%, transparent);
     }
+    body[data-context-tone="warning"] #used-pct { color: light-dark(#d97706, #d4940a) !important; }
+    body[data-context-tone="error"] #used-pct { color: light-dark(#dc2626, #e06c75) !important; }
     .used-fraction {
       margin-left: auto;
       white-space: nowrap;
@@ -947,7 +1136,7 @@ const UI_HTML = `<!DOCTYPE html>
       min-width: 0;
     }
     .quota-mid {
-      text-align: right;
+      text-align: left;
       color: var(--muted-foreground, #8e8e93);
       white-space: nowrap;
     }
@@ -1002,7 +1191,7 @@ const UI_HTML = `<!DOCTYPE html>
     .setting-check input[type="checkbox"]:focus-visible { outline: 2px solid #388bfd; outline-offset: 1px; }
     .setting-check > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .setting-help-dot { flex-shrink: 0; width: 15px; height: 15px; padding: 0; border-radius: 50%; border: 1px solid var(--border, rgba(142,142,147,.4)); background: transparent; color: var(--muted-foreground, #8e8e93); font: inherit; font-size: 10.5px; line-height: 13px; text-align: center; cursor: help; }
-    .metric-help { position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 10; box-sizing: border-box; width: 100%; max-width: 360px; padding: 10px 12px; border: 1px solid var(--border, #444); border-radius: 6px; background: var(--card, #222225); color: var(--foreground, #ebebeb); line-height: 1.5; overflow-wrap: anywhere; box-shadow: 0 3px 12px #0003; visibility: hidden; pointer-events: none; }
+    .metric-help { position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 10; box-sizing: border-box; width: 100%; max-width: 360px; padding: 10px 12px; border: 1px solid var(--glass-border, var(--border, #444)); border-radius: 10px; background: var(--glass, var(--card, #222225)); -webkit-backdrop-filter: blur(16px) saturate(1.25); backdrop-filter: blur(16px) saturate(1.25); color: var(--foreground, #ebebeb); line-height: 1.5; overflow-wrap: anywhere; box-shadow: inset 0 1px 0 var(--agy-opt-spec, rgba(255, 255, 255, .08)), 0 0 18px -6px var(--agy-opt-rim-halo, rgba(66, 133, 244, .16)), var(--agy-opt-menu-elev, 0 10px 26px -8px rgba(15, 23, 42, .24)); visibility: hidden; pointer-events: none; }
     .metric-setting:not([data-help-dismissed]) .setting-head:hover ~ .metric-help,
     .metric-setting:not([data-help-dismissed]):focus-within .metric-help { visibility: visible; }
     .setting-preview { padding: 2px 0 1px; background: transparent; border: 0; font-size: 11.5px; line-height: 1.25; color: var(--muted-foreground, #8e8e93); font-variant-numeric: tabular-nums; overflow: hidden; }
@@ -1093,7 +1282,7 @@ const UI_HTML = `<!DOCTYPE html>
     .pv-cw-val { color: var(--muted-foreground, #8e8e93); font-weight: 400; transition: color .18s ease; }
     [data-setting-card="showContextWarnings"][data-checked="true"] .pv-cw-2 .pv-cw-val { color: #d4940a; font-weight: 600; }
     [data-setting-card="showContextWarnings"][data-checked="true"] .pv-cw-3 .pv-cw-val { color: #e06c75; font-weight: 600; }
-    /* Request failure capsule: unchecked hides 3rd error pill, checked shows it */
+    /* Request failure lens: unchecked hides 3rd error pill, checked shows it */
     .pv-err-strip { display: flex; align-items: center; gap: 6px; }
     .pv-err-strip .pv-pill { flex: 0 0 auto; }
     .pv-pill-err { color: #e06c75; background: rgba(224,108,117,.14); font-weight: 600; max-width: 120px; opacity: 1; overflow: hidden; transition: max-width .22s ease, opacity .18s ease, padding .22s ease; }
@@ -1146,6 +1335,29 @@ const UI_HTML = `<!DOCTYPE html>
     .quota-group:not(:has(.quota-mid:not(:empty))) .quota-line1 { grid-template-columns: 54px minmax(0, 1fr); }
     body[data-language^="zh"] .quota-group:not(:has(.quota-mid:not(:empty))) .quota-line1 { grid-template-columns: 42px minmax(0, 1fr); }
     .quota-group:not(:has(.quota-mid:not(:empty))) .quota-mid { display: none; }
+    @container stats (max-width: 419.98px) {
+      .stats-quota {
+        display: grid;
+        grid-template-columns: minmax(42px, auto) minmax(58px, 1fr) auto;
+        column-gap: 8px;
+      }
+      body[data-quota-indicator="bar"] .stats-quota {
+        grid-template-columns: minmax(42px, auto) minmax(0, 1fr) auto;
+      }
+      .stats-quota > .quota-group,
+      .stats-quota > .quota-group > .quota-bucket,
+      .stats-quota > .quota-group > .quota-bucket > .quota-line1 {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: subgrid;
+      }
+      .stats-quota > .quota-group > .quota-group-title {
+        grid-column: 1 / -1;
+      }
+      .stats-quota > .quota-group + .quota-group {
+        margin-top: 9px;
+      }
+    }
     @container stats (min-width: 420px) {
       .stats-layout {
         gap: calc(var(--agy-section-gap, 6px) + 6px);
@@ -1262,6 +1474,48 @@ const UI_HTML = `<!DOCTYPE html>
     .model-phase-pill { flex-shrink: 0; font-size: 11px; font-weight: 500; padding: 1px 6px; border-radius: 99px; background: color-mix(in srgb, var(--foreground, currentColor) 10%, transparent); color: var(--muted-foreground, #8e8e93); }
     .model-phase-pill[data-phase="plan"] { background: rgba(99, 102, 241, 0.18); color: light-dark(#4f46e5, #818cf8); }
     .model-phase-pill[data-phase="execute"] { background: rgba(16, 185, 129, 0.18); color: light-dark(#059669, #34d399); }
+    .model-phase-pill[data-phase="subagent"] { background: color-mix(in srgb, var(--foreground, currentColor) 9%, transparent); color: color-mix(in srgb, var(--foreground, currentColor) 84%, transparent); }
+    .model-subagent-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; font-size: 11.5px; color: var(--muted-foreground, #8e8e93); }
+    .model-subagent-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .model-parent-link { flex-shrink: 0; border: 0; padding: 1px 6px; border-radius: 5px; background: transparent; color: var(--muted-foreground, #8e8e93); font: inherit; font-size: 11.5px; cursor: pointer; transition: background-color 120ms ease, color 120ms ease; }
+    .model-parent-link:hover { background: color-mix(in srgb, var(--foreground, currentColor) 7%, transparent); color: var(--foreground, #ebebeb); }
+    .stats-subagents { width: 100%; min-width: 0; overflow: hidden; margin-top: calc(var(--agy-section-gap, 6px) + 6px); padding-top: calc(var(--agy-section-gap, 6px) + 4px); border-top: 1px solid var(--border, rgba(142, 142, 147, 0.24)); font-variant-numeric: tabular-nums; }
+    .stats-subagents[hidden] { display: none; }
+    .sub-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: var(--agy-section-gap, 6px); }
+    .sub-head-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .sub-count-badge { font-size: 11px; font-weight: 500; padding: 0 6px; line-height: 17px; border-radius: 99px; background: color-mix(in srgb, var(--foreground, currentColor) 8%, transparent); color: var(--muted-foreground, #8e8e93); }
+    .sub-running-badge { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: rgba(56, 139, 253, 0.14); color: light-dark(#2563eb, #60a5fa); white-space: nowrap; }
+    .sub-list { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; scrollbar-width: thin; min-width: 0; }
+    .sub-item { display: flex; flex-direction: column; border-radius: 8px; background: color-mix(in srgb, var(--foreground, currentColor) 3%, transparent); min-width: 0; }
+    .sub-item-nested { background: color-mix(in srgb, var(--foreground, currentColor) 2%, transparent); }
+    .sub-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px; width: 100%; border: 0; margin: 0; padding: 5px 8px; border-radius: 8px; background: transparent; color: var(--muted-foreground, #8e8e93); font: inherit; font-size: 12px; text-align: left; cursor: pointer; min-width: 0; transition: background-color 120ms ease; }
+    .sub-row:hover { background: color-mix(in srgb, var(--foreground, currentColor) 4.5%, transparent); }
+    .sub-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: var(--muted-foreground, #8e8e93); }
+    .sub-dot[data-status="running"] { background: light-dark(#2563eb, #60a5fa); animation: dk-speed-breathe 1.3s ease-in-out infinite; }
+    .sub-dot[data-status="completed"] { background: light-dark(#16a34a, #4ea84e); }
+    .sub-dot[data-status="failed"] { background: light-dark(#dc2626, #e06c75); }
+    .sub-dot[data-status="interrupted"] { background: light-dark(#d97706, #d4940a); }
+    .sub-role { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground, currentColor); font-weight: 450; }
+    .sub-mtag { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 500; background: color-mix(in srgb, var(--foreground, currentColor) 7%, transparent); color: color-mix(in srgb, var(--foreground, currentColor) 84%, transparent); }
+    .sub-mtag[data-phase="plan"] { background: rgba(99, 102, 241, 0.16); color: light-dark(#4f46e5, #818cf8); }
+    .sub-mtag[data-phase="execute"] { background: rgba(16, 185, 129, 0.16); color: light-dark(#059669, #34d399); }
+    .sub-stat { white-space: nowrap; font-size: 11px; color: var(--muted-foreground, #8e8e93); text-align: right; }
+    .sub-chev { display: inline-block; margin-left: 4px; opacity: 0.55; font-size: 10px; transition: transform 140ms ease; }
+    .sub-row[aria-expanded="true"] .sub-chev { transform: rotate(180deg); }
+    .sub-detail { padding: 5px 8px 7px 20px; border-top: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 55%, transparent); display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted-foreground, #8e8e93); }
+    .sub-detail[hidden], .sub-wf-body[hidden] { display: none; }
+    .sub-detail-kv { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+    .sub-detail-kv > span:first-child { flex-shrink: 0; }
+    .sub-detail-val { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: color-mix(in srgb, var(--foreground, currentColor) 88%, transparent); font-weight: 450; }
+    .sub-detail-slug { font-size: 10.5px; opacity: 0.72; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+    .sub-detail-note { opacity: 0.85; }
+    .sub-detail-err { color: light-dark(#dc2626, #e06c75); font-weight: 500; }
+    .sub-detail-actions { display: flex; justify-content: flex-end; padding-top: 3px; }
+    .sub-open-btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.28)) 85%, transparent); border-radius: 6px; padding: 2.5px 8px; background: var(--card, transparent); color: color-mix(in srgb, var(--foreground, currentColor) 88%, transparent); font: inherit; font-size: 11px; font-weight: 500; cursor: pointer; transition: background-color 120ms ease; }
+    .sub-open-btn:hover { background: color-mix(in srgb, var(--foreground, currentColor) 7%, transparent); }
+    .sub-wf-body { padding: 4px 5px 6px 12px; border-top: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 55%, transparent); display: flex; flex-direction: column; gap: 4px; }
+    .sub-nested { margin-top: 3px; padding-top: 4px; border-top: 1px dashed color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 70%, transparent); display: flex; flex-direction: column; gap: 3px; }
+    .sub-nested-title { font-size: 10.5px; font-weight: 500; opacity: 0.78; }
     .model-step-name { font-size: 13px; font-weight: 500; color: var(--foreground, #ebebeb); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .model-effort-pill { flex-shrink: 0; font-size: 11px; font-weight: 500; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--foreground, currentColor) 8%, transparent); color: var(--muted-foreground, #8e8e93); }
     .model-effort-pill[data-effort="XHigh"] { background: rgba(168, 85, 247, 0.16); color: light-dark(#7e22ce, #c084fc); }
@@ -1276,6 +1530,7 @@ const UI_HTML = `<!DOCTYPE html>
     .model-route-chip[data-phase="execute"] { background: rgba(16, 185, 129, 0.12); color: light-dark(#059669, #6ee7b7); }
     .model-route-chip b { font-weight: 500; color: inherit; }
     @container stats (min-width: 420px) {
+      .stats-subagents,
       .stats-history {
         border-top: 0;
         padding: calc(var(--agy-pad-y, 8px) + 4px) calc(var(--agy-pad-x, 10px) + 4px);
@@ -1304,7 +1559,7 @@ const UI_HTML = `<!DOCTYPE html>
     </div>
   </div>
   <aside class="cdp-notice" id="cdp-notice" role="status" hidden>
-    <div class="cdp-notice-title" data-cdp-i18n="cdpTitle">底栏胶囊未启用</div>
+    <div class="cdp-notice-title" data-cdp-i18n="cdpTitle">底栏透镜未启用</div>
     <p data-cdp-i18n="cdpBody"></p>
     <details>
       <summary data-cdp-i18n="cdpHow">设置方法</summary>
@@ -1369,6 +1624,7 @@ const UI_HTML = `<!DOCTYPE html>
       <div class="divider"></div>
       <div id="quota-root" class="stats-quota"></div>
     </div>
+    <section id="subagents-root" class="stats-subagents" hidden></section>
     <section id="history-root" class="stats-history" hidden></section>
   </div>
 
@@ -1553,6 +1809,7 @@ const UI_HTML = `<!DOCTYPE html>
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') for (const setting of document.querySelectorAll('.metric-setting')) setting.dataset.helpDismissed = 'true';
     });
+    presentation.bindOpticalTooltips?.(document);
     function syncOpticalSurface(nextPrefs) {
       const isDark = document.body.classList.contains('vscode-dark') || Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
       const picked = isDark ? nextPrefs?.opticalDarkTheme : nextPrefs?.opticalLightTheme;
@@ -1807,7 +2064,7 @@ const UI_HTML = `<!DOCTYPE html>
         const res = await fetch('/api/context' + qStr, { method: 'GET', headers });
         const d = await res.json();
         if (d.error) return;
-        if (d.uiVersion && d.uiVersion !== 114) {
+        if (d.uiVersion && d.uiVersion !== 117) {
           window.location.reload();
           return;
         }
@@ -1819,8 +2076,31 @@ const UI_HTML = `<!DOCTYPE html>
       }
     }
 
+    async function navigateConversation(convId) {
+      if (!convId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(convId)) return false;
+      try {
+        const urlParams = new URLSearchParams(window.location.search);
+        const token = urlParams.get('token') || '';
+        const qStr = token ? '?token=' + encodeURIComponent(token) : '';
+        const headers = { 'Content-Type': 'application/json', ...(token ? { 'X-Sidecar-Token': token } : {}) };
+        const res = await fetch('/api/navigate' + qStr, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            conversationId: convId,
+            sourceConversationId: lastData?.conversationId || window.sidecar?.conversationId || urlParams.get('conversationId') || '',
+          }),
+        });
+        const body = await res.json().catch(() => null);
+        return Boolean(res.ok && body?.ok);
+      } catch (e) {
+        console.error(e);
+        return false;
+      }
+    }
+
     function renderData(d) {
-        presentation.renderSidebarStepModel(document.getElementById('model-step-bar'), d.stepModel, labels, d.composerModelText);
+        presentation.renderSidebarStepModel(document.getElementById('model-step-bar'), d.stepModel, labels, d.composerModelText, d.subagentMeta, navigateConversation);
         presentation.renderContextTooltips(document.querySelector('.panel'), d, labels);
         presentation.renderAlerts(document.body, d, prefs, labels);
         presentation.renderGeneration(document.querySelector('.panel'), d.generation, labels, prefs);
@@ -1869,7 +2149,10 @@ const UI_HTML = `<!DOCTYPE html>
         const cache = presentation.cacheView(d, prefs);
         const valCacheHitEl = document.getElementById('val-cache-hit');
         const valCacheHitKEl = document.getElementById('val-cache-hit-k');
-        dotCachedEl.innerHTML = cache.iconSvg;
+        if (dotCachedEl._agyLastSvg !== cache.iconSvg) {
+          dotCachedEl._agyLastSvg = cache.iconSvg;
+          dotCachedEl.innerHTML = cache.iconSvg;
+        }
         valCacheHitEl.style.color = cache.valColor;
         valCacheHitEl.style.textDecoration = cache.valDeco;
         valCacheHitEl.style.opacity = cache.valOp;
@@ -1890,7 +2173,11 @@ const UI_HTML = `<!DOCTYPE html>
         document.getElementById('val-out-pct').textContent = outPct;
 
         renderQuota(d.quotaGroups);
-        presentation.renderSidebarHistory(document.getElementById('history-root'), d.history, maxCtx, labels, Date.now());
+        presentation.renderSubagentsSection?.(document.getElementById('subagents-root'), d.subagents, labels, {
+          convPath: d.conversationId || '',
+          onNavigate: navigateConversation,
+        });
+        presentation.renderSidebarHistory(document.getElementById('history-root'), d.history, maxCtx, labels, Date.now(), d.conversationId || '');
         renderCdpNotice();
     }
 
@@ -2003,9 +2290,17 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
     deckCdp: deckInjector?.status?.() ?? 'unknown',
     composerModelText: deckInjector?.selectedModelText?.() || '',
   }), 'GET');
-  app.api('/api/heatmap', (data) => heatmapAggregator.getSnapshot({ force: data?.force === '1' || data?.force === true }), 'GET');
+  app.api('/api/heatmap', async (data) => await heatmapAggregator.getSnapshotAsync({ force: data?.force === '1' || data?.force === true }), 'GET');
   app.api('/api/settings', () => settingsStore.read(), 'GET');
   app.api('/api/settings', (data) => settingsStore.update(data), 'POST');
+  app.api('/api/navigate', async (data) => {
+    const cid = typeof data?.conversationId === 'string' ? data.conversationId.trim() : '';
+    if (!isValidUuid(cid)) return { ok: false, error: 'invalid conversationId' };
+    const rawSource = typeof data?.sourceConversationId === 'string' ? data.sourceConversationId.trim() : '';
+    const sourceCid = isValidUuid(rawSource) ? rawSource : '';
+    const ok = await deckInjector?.navigateToConversation?.(cid, sourceCid);
+    return { ok: Boolean(ok) };
+  }, 'POST');
   app.api('/api/update/status', (data) => updater.getStatus(data?.channel), 'GET');
   app.api('/api/update/check', async (data) => await updater.checkForUpdates({ channel: data?.channel, manual: true }), 'POST');
   app.api('/api/update/apply', async (data) => await updater.applyUpdate({ channel: data?.channel }), 'POST');
@@ -2014,7 +2309,7 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
 }
 if (hasSidecarRuntime) {
   const injector = deckInjector = startDeckInjector(inspectConversation, {
-    getHeatmap: (force) => heatmapAggregator.getSnapshot({ force }),
+    getHeatmap: (force) => heatmapAggregator.getSnapshotAsync({ force }),
     getPrefs: () => settingsStore.read(),
     updateSettings: (patch) => settingsStore.update(patch),
     getUpdateStatus: () => updater.getStatus(),

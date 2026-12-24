@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 function readVarint(buf, offset) {
   let val = 0n;
@@ -53,68 +54,194 @@ function parsePbMap(buf) {
   return fields;
 }
 
+function readLengthDelimitedStrings(buf, targetFn) {
+  const out = [];
+  let i = 0;
+  while (i < buf.length) {
+    try {
+      const [tag, nextI] = readVarint(buf, i);
+      if (nextI <= i) break;
+      i = nextI;
+      const fn = tag >>> 3;
+      const wt = tag & 7;
+      if (fn === 0) break;
+      if (wt === 0) {
+        const [, nI] = readVarint(buf, i);
+        if (nI <= i) break;
+        i = nI;
+      } else if (wt === 2) {
+        const [len, nI] = readVarint(buf, i);
+        i = nI;
+        if (len < 0 || i + len > buf.length) break;
+        if (fn === targetFn) out.push(buf.subarray(i, i + len).toString('utf8').trim());
+        i += len;
+      } else if (wt === 5) {
+        if (i + 4 > buf.length) break;
+        i += 4;
+      } else if (wt === 1) {
+        if (i + 8 > buf.length) break;
+        i += 8;
+      } else {
+        break;
+      }
+    } catch {
+      break;
+    }
+  }
+  return out;
+}
+
 export const PRICING_RULES = Object.freeze({
-  'gemini-4-neon': {
-    inputPerM: 2.5,
-    cacheReadPerM: 0.25,
+  'gemini-4-neon': Object.freeze({
+    inputPerM: 3.0,
+    cacheReadPerM: 0.15,
     outputPerM: 15.0,
-    above200k: { inputPerM: 5.0, cacheReadPerM: 0.5, outputPerM: 22.5 },
-  },
-  'gemini-4-argon': {
-    inputPerM: 2.0,
-    cacheReadPerM: 0.1,
-    outputPerM: 10.0,
-  },
-  'gemini-4-carbon': {
-    inputPerM: 2.5,
-    cacheReadPerM: 0.25,
-    outputPerM: 15.0,
-    above200k: { inputPerM: 5.0, cacheReadPerM: 0.5, outputPerM: 22.5 },
-  },
-  'gemini-4-hydrogen': {
-    inputPerM: 0.75,
+  }),
+  'gemini-4-argon': Object.freeze({
+    inputPerM: 4.0,
+    cacheReadPerM: 0.2,
+    outputPerM: 20.0,
+    history: Object.freeze([
+      // Introductory promotional pricing through 2026-11-30 UTC
+      Object.freeze({ untilMs: Date.UTC(2026, 11, 1), inputPerM: 2.0, cacheReadPerM: 0.1, outputPerM: 10.0 }),
+    ]),
+  }),
+  'gemini-4-carbon': Object.freeze({
+    inputPerM: 4.0,
+    cacheReadPerM: 0.2,
+    outputPerM: 20.0,
+    history: Object.freeze([
+      // Introductory promotional pricing through 2026-11-30 UTC
+      Object.freeze({ untilMs: Date.UTC(2026, 11, 1), inputPerM: 2.0, cacheReadPerM: 0.1, outputPerM: 10.0 }),
+    ]),
+  }),
+  'gemini-4-helium': Object.freeze({
+    inputPerM: 1.5,
     cacheReadPerM: 0.075,
-    outputPerM: 3.75,
-  },
-  'claude-opus': {
+    outputPerM: 7.5,
+  }),
+  'gemini-4-hydrogen': Object.freeze({
+    inputPerM: 1.5,
+    cacheReadPerM: 0.075,
+    outputPerM: 7.5,
+  }),
+  'gemini-3.8-flash': Object.freeze({
+    inputPerM: 1.5,
+    cacheReadPerM: 0.15,
+    outputPerM: 7.5,
+    history: Object.freeze([
+      // Introductory pricing through 2026-12-31 UTC
+      Object.freeze({ untilMs: Date.UTC(2027, 0, 1), inputPerM: 0.75, cacheReadPerM: 0.075, outputPerM: 3.75 }),
+    ]),
+  }),
+  'gemini-3.5-flash-lite': Object.freeze({
+    inputPerM: 0.3,
+    cacheReadPerM: 0.03,
+    outputPerM: 2.5,
+  }),
+  'claude-opus': Object.freeze({
+    inputPerM: 4.0,
+    cacheReadPerM: 0.2,
+    outputPerM: 20.0,
+    history: Object.freeze([
+      // Opus 4 / 4.1 era prior to Opus 4.5 (2025-11)
+      Object.freeze({ untilMs: Date.UTC(2025, 10, 1), inputPerM: 15.0, cacheReadPerM: 1.5, outputPerM: 75.0 }),
+      // Opus 4.5–5.0 era prior to Opus 5.5 (2026-09-22)
+      Object.freeze({ untilMs: Date.UTC(2026, 8, 22), inputPerM: 5.0, cacheReadPerM: 0.5, outputPerM: 25.0 }),
+    ]),
+  }),
+  'claude-opus-4.5': Object.freeze({
+    inputPerM: 5.0,
+    cacheReadPerM: 0.5,
+    outputPerM: 25.0,
+  }),
+  'claude-opus-4': Object.freeze({
     inputPerM: 15.0,
     cacheReadPerM: 1.5,
     outputPerM: 75.0,
-  },
-  'claude-sonnet': {
+  }),
+  'claude-sonnet': Object.freeze({
+    inputPerM: 2.0,
+    cacheReadPerM: 0.1,
+    outputPerM: 10.0,
+    history: Object.freeze([
+      // Sonnet 4.x era prior to Sonnet 5 (2026-06)
+      Object.freeze({ untilMs: Date.UTC(2026, 5, 1), inputPerM: 3.0, cacheReadPerM: 0.3, outputPerM: 15.0 }),
+    ]),
+  }),
+  'claude-sonnet-4': Object.freeze({
     inputPerM: 3.0,
     cacheReadPerM: 0.3,
     outputPerM: 15.0,
-  },
-  'gpt': {
+  }),
+  'gpt': Object.freeze({
     inputPerM: 1.5,
     cacheReadPerM: 0.15,
     outputPerM: 6.0,
-  },
+  }),
 });
 
-function matchPricingRule(modelId = '', modelName = '') {
-  const tag = `${modelId} ${modelName}`.toLowerCase();
-  if (tag.includes('neon')) return PRICING_RULES['gemini-4-neon'];
-  if (tag.includes('argon')) return PRICING_RULES['gemini-4-argon'];
-  if (tag.includes('hydrogen') || tag.includes('flash')) return PRICING_RULES['gemini-4-hydrogen'];
-  if (tag.includes('carbon')) return PRICING_RULES['gemini-4-carbon'];
-  if (tag.includes('opus')) return PRICING_RULES['claude-opus'];
-  if (tag.includes('sonnet')) return PRICING_RULES['claude-sonnet'];
-  if (tag.includes('gpt') || tag.includes('codex')) return PRICING_RULES['gpt'];
-  if (tag.includes('orchestrator')) return PRICING_RULES['gemini-4-carbon'];
+function matchSpecificPricingTag(raw = '') {
+  const norm = String(raw || '').trim().toLowerCase().replace(/[_.\s]+/g, '-');
+  if (!norm) return null;
+  if (norm.includes('neon')) return PRICING_RULES['gemini-4-neon'];
+  if (norm.includes('argon') || norm.includes('g1-pro')) return PRICING_RULES['gemini-4-argon'];
+  if (norm.includes('helium')) return PRICING_RULES['gemini-4-helium'];
+  if (norm.includes('flash-lite')) return PRICING_RULES['gemini-3.5-flash-lite'];
+  if (/(?:^|-)3-8(?:-|$)/.test(norm) && norm.includes('flash')) return PRICING_RULES['gemini-3.8-flash'];
+  if (norm.includes('hydrogen') || norm.includes('flash')) return PRICING_RULES['gemini-4-hydrogen'];
+  if (norm.includes('carbon')) return PRICING_RULES['gemini-4-carbon'];
+  if (norm.includes('opus')) {
+    if (/opus-?4-[5-9](?:-|$)/.test(norm) || /opus-?5(?!(?:-[5-9])(?:-|$))(?:-|$)/.test(norm)) {
+      return PRICING_RULES['claude-opus-4.5'];
+    }
+    if (/opus-?4(?:-|$)/.test(norm)) {
+      return PRICING_RULES['claude-opus-4'];
+    }
+    return PRICING_RULES['claude-opus'];
+  }
+  if (norm.includes('sonnet')) {
+    if (/sonnet-?4(?:-|$)/.test(norm)) return PRICING_RULES['claude-sonnet-4'];
+    return PRICING_RULES['claude-sonnet'];
+  }
+  if (norm.includes('gpt') || norm.includes('codex')) return PRICING_RULES['gpt'];
   return null;
 }
 
-export function estimateRequestCostUsd(modelId = '', modelName = '', { uncachedIn = 0, cachedIn = 0, totalOut = 0 } = {}) {
-  const rule = matchPricingRule(modelId, modelName);
-  if (!rule) return 0;
-  const promptTotal = Math.max(0, Number(uncachedIn) || 0) + Math.max(0, Number(cachedIn) || 0);
-  const rates = rule.above200k && promptTotal > 200_000 ? rule.above200k : rule;
+function matchPricingRule(modelId = '', modelName = '') {
+  const byId = matchSpecificPricingTag(modelId);
+  if (byId) return byId;
+  const byName = matchSpecificPricingTag(modelName);
+  if (byName) return byName;
+  const combined = `${modelId} ${modelName}`;
+  const byCombined = matchSpecificPricingTag(combined);
+  if (byCombined) return byCombined;
+  if (combined.toLowerCase().includes('orchestrator')) return PRICING_RULES['gemini-4-neon'];
+  return null;
+}
+
+function resolvePricingRates(rule, tsMs) {
+  if (!rule) return null;
+  if (Array.isArray(rule.history) && Number.isFinite(tsMs) && tsMs > 0) {
+    for (const entry of rule.history) {
+      if (tsMs < entry.untilMs) return entry;
+    }
+  }
+  return rule;
+}
+
+function cleanTokenCount(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+export function estimateRequestCostUsd(modelId = '', modelName = '', { uncachedIn = 0, cachedIn = 0, totalOut = 0, tsMs = 0 } = {}) {
+  const rates = resolvePricingRates(matchPricingRule(modelId, modelName), tsMs);
+  if (!rates) return 0;
   return (
-    (Math.max(0, Number(uncachedIn) || 0) / 1e6) * rates.inputPerM
-    + (Math.max(0, Number(cachedIn) || 0) / 1e6) * rates.cacheReadPerM
-    + (Math.max(0, Number(totalOut) || 0) / 1e6) * rates.outputPerM
+    (cleanTokenCount(uncachedIn) / 1e6) * rates.inputPerM
+    + (cleanTokenCount(cachedIn) / 1e6) * rates.cacheReadPerM
+    + (cleanTokenCount(totalOut) / 1e6) * rates.outputPerM
   );
 }
 
@@ -254,14 +381,286 @@ export function computeDynamicHeatmapScale(positiveValues = []) {
   };
 }
 
-function fileStamp(path) {
+function readVarintBounded(buf, offset, end) {
+  let val = 0n;
+  let shift = 0n;
+  let i = offset;
+  while (i < end) {
+    const b = buf[i++];
+    val |= BigInt(b & 0x7f) << shift;
+    if ((b & 0x80) === 0) return [Number(val), i];
+    shift += 7n;
+    if (shift >= 64n) return null;
+  }
+  return null;
+}
+
+function readStepTimestampSec(buf) {
+  if (!buf || !buf.length) return 0;
+  const totalEnd = buf.length;
+  let i = 0;
+  while (i < totalEnd) {
+    const tagRes = readVarintBounded(buf, i, totalEnd);
+    if (!tagRes) break;
+    const [tag, nextI] = tagRes;
+    if (nextI <= i) break;
+    i = nextI;
+    const fn = tag >>> 3;
+    const wt = tag & 7;
+    if (fn === 0) break;
+    if (wt === 0) {
+      const valRes = readVarintBounded(buf, i, totalEnd);
+      if (!valRes || valRes[1] <= i) break;
+      i = valRes[1];
+    } else if (wt === 2) {
+      const lenRes = readVarintBounded(buf, i, totalEnd);
+      if (!lenRes) break;
+      const [len, nI] = lenRes;
+      i = nI;
+      if (len < 0 || i + len > totalEnd) break;
+      if (fn === 1) {
+        const end = i + len;
+        let j = i;
+        while (j < end) {
+          const subTagRes = readVarintBounded(buf, j, end);
+          if (!subTagRes) break;
+          const [subTag, nextJ] = subTagRes;
+          if (nextJ <= j) break;
+          j = nextJ;
+          const subFn = subTag >>> 3;
+          const subWt = subTag & 7;
+          if (subFn === 0) break;
+          if (subWt === 0) {
+            const subValRes = readVarintBounded(buf, j, end);
+            if (!subValRes) break;
+            const [val, nJ] = subValRes;
+            if (subFn === 1) return val;
+            if (nJ <= j) break;
+            j = nJ;
+          } else if (subWt === 2) {
+            const subLenRes = readVarintBounded(buf, j, end);
+            if (!subLenRes) break;
+            const [subLen, nJ] = subLenRes;
+            j = nJ;
+            if (subLen < 0 || j + subLen > end) break;
+            j += subLen;
+          } else if (subWt === 5) {
+            if (j + 4 > end) break;
+            j += 4;
+          } else if (subWt === 1) {
+            if (j + 8 > end) break;
+            j += 8;
+          } else {
+            break;
+          }
+        }
+        return 0;
+      }
+      i += len;
+    } else if (wt === 5) {
+      if (i + 4 > totalEnd) break;
+      i += 4;
+    } else if (wt === 1) {
+      if (i + 8 > totalEnd) break;
+      i += 8;
+    } else {
+      break;
+    }
+  }
+  return 0;
+}
+
+function fileStamp(path, walKnown = null) {
   try {
     const s = statSync(path);
-    const w = existsSync(path + '-wal') ? statSync(path + '-wal') : null;
+    let w = null;
+    if (walKnown !== false) {
+      try { w = statSync(path + '-wal'); } catch {}
+    }
     return `${s.mtimeMs}:${s.size}:${w ? `${w.mtimeMs}:${w.size}` : ''}`;
   } catch {
     return '';
   }
+}
+
+export const CACHE_DECAY_BUCKETS = Object.freeze([
+  { key: '0-1m', lo: 0, hi: 60 },
+  { key: '1-2m', lo: 60, hi: 120 },
+  { key: '2-3m', lo: 120, hi: 180 },
+  { key: '3-5m', lo: 180, hi: 300 },
+  { key: '5-10m', lo: 300, hi: 600 },
+  { key: '10-20m', lo: 600, hi: 1200 },
+  { key: '20-30m', lo: 1200, hi: 1800 },
+  { key: '30-60m', lo: 1800, hi: 3600 },
+  { key: '>60m', lo: 3600, hi: Infinity },
+]);
+
+const CACHE_BUCKET_BOUNDS = Object.freeze(CACHE_DECAY_BUCKETS.map(b => b.lo));
+const CACHE_BUCKET_CENTERS = Object.freeze([30, 90, 150, 240, 450, 900, 1500, 2700, 4500]);
+
+export function normalizeCacheModelKey(modelId = '', modelName = '') {
+  const rawId = String(modelId || '').trim();
+  const rawName = String(modelName || '').trim();
+  const combined = `${rawId} ${rawName}`.toLowerCase();
+  const family = /claude|opus|sonnet|haiku/.test(combined)
+    ? 'claude'
+    : /gemini|hydrogen|neon|argon|helium|lithium|orchestrator/.test(combined)
+      ? 'gemini'
+      : /gpt|openai|\bo1\b|\bo3\b|\bo4\b/.test(combined)
+        ? 'gpt'
+        : 'other';
+  const key = (rawId || rawName || family).toLowerCase();
+  const fallbackLabel = family === 'claude' ? 'Claude' : family === 'gemini' ? 'Gemini' : family === 'gpt' ? 'GPT' : 'Model';
+  return { key, label: rawName || rawId || fallbackLabel, family };
+}
+
+export function getCachePriorCurve(family = 'other') {
+  if (family === 'claude') {
+    return { probs: [0.98, 0.94, 0.88, 0.45, 0.05, 0.02, 0.01, 0.01, 0.0], alpha: 6, hardCapSec: 360 };
+  }
+  if (family === 'gemini') {
+    return { probs: [0.97, 0.88, 0.84, 0.75, 0.58, 0.42, 0.36, 0.30, 0.02], alpha: 5, hardCapSec: 3600 };
+  }
+  if (family === 'gpt') {
+    return { probs: [0.97, 0.90, 0.84, 0.72, 0.45, 0.20, 0.10, 0.05, 0.01], alpha: 6, hardCapSec: 3600 };
+  }
+  return { probs: [0.96, 0.85, 0.78, 0.55, 0.30, 0.15, 0.10, 0.05, 0.01], alpha: 6, hardCapSec: 3600 };
+}
+
+function pavaNonIncreasing(values, weights) {
+  const blocks = [];
+  for (let i = 0; i < values.length; i++) {
+    const w = Math.max(1e-6, Number(weights[i]) || 1);
+    const v = Number(values[i]) || 0;
+    blocks.push({ sumWV: w * v, sumW: w, count: 1 });
+    while (blocks.length >= 2) {
+      const curr = blocks[blocks.length - 1];
+      const prev = blocks[blocks.length - 2];
+      if ((prev.sumWV / prev.sumW) >= (curr.sumWV / curr.sumW)) break;
+      blocks.pop();
+      prev.sumWV += curr.sumWV;
+      prev.sumW += curr.sumW;
+      prev.count += curr.count;
+    }
+  }
+  const out = [];
+  for (const b of blocks) {
+    const avg = Math.max(0, Math.min(1, b.sumWV / b.sumW));
+    for (let k = 0; k < b.count; k++) out.push(Number(avg.toFixed(4)));
+  }
+  return out;
+}
+
+function findThresholdSec(probs, targetProb, fallbackSec) {
+  if (!Array.isArray(probs) || probs.length === 0) return fallbackSec;
+  if (probs[0] < targetProb) return CACHE_BUCKET_CENTERS[0];
+  for (let i = 0; i < probs.length - 1; i++) {
+    const p1 = probs[i];
+    const p2 = probs[i + 1];
+    if (p1 >= targetProb && p2 <= targetProb) {
+      const span = p1 - p2;
+      const frac = span > 1e-6 ? (p1 - targetProb) / span : 0;
+      return Math.round(CACHE_BUCKET_CENTERS[i] + frac * (CACHE_BUCKET_CENTERS[i + 1] - CACHE_BUCKET_CENTERS[i]));
+    }
+  }
+  return fallbackSec;
+}
+
+function finalizeCacheModel(modelKey, label, family, counts, source) {
+  const prior = getCachePriorCurve(family);
+  const smoothed = [];
+  const weights = [];
+  let totalSamples = 0;
+  let crossMinSamples = 0;
+  let warmPastCap = false;
+  for (let i = 0; i < CACHE_DECAY_BUCKETS.length; i++) {
+    const [n, warm] = counts[i] || [0, 0];
+    totalSamples += n;
+    if (i >= 1) crossMinSamples += n;
+    if (CACHE_DECAY_BUCKETS[i].lo >= prior.hardCapSec && warm > 0) warmPastCap = true;
+    const w = n + prior.alpha;
+    smoothed.push((warm + prior.alpha * prior.probs[i]) / w);
+    weights.push(w);
+  }
+  const probs = pavaNonIncreasing(smoothed, weights);
+  const warnSec = Math.max(120, Math.min(3300, findThresholdSec(probs, 0.70, 180)));
+  let coldSec = findThresholdSec(probs, 0.35, prior.hardCapSec);
+  if (!warmPastCap) coldSec = Math.min(coldSec, prior.hardCapSec);
+  coldSec = Math.max(warnSec + 60, coldSec);
+  return {
+    modelKey,
+    modelLabel: label,
+    family,
+    probs,
+    bucketBounds: [...CACHE_BUCKET_BOUNDS],
+    warnSec,
+    coldSec,
+    crossMinSamples,
+    totalSamples,
+    source,
+  };
+}
+
+export function buildCacheDecayModels(records = [], nowMs = Date.now()) {
+  const cutoff30d = toLocalDayKey(nowMs - 30 * 86_400_000);
+  const grouped = new Map();
+
+  for (const r of records) {
+    if (!r?.cacheStats || typeof r.cacheStats !== 'object') continue;
+    for (const [modelKey, info] of Object.entries(r.cacheStats)) {
+      if (!info || typeof info !== 'object') continue;
+      let entry = grouped.get(modelKey);
+      if (!entry) {
+        entry = {
+          family: info.family || 'other',
+          label: info.label || modelKey,
+          counts30d: Array.from({ length: CACHE_DECAY_BUCKETS.length }, () => [0, 0]),
+          countsAll: Array.from({ length: CACHE_DECAY_BUCKETS.length }, () => [0, 0]),
+        };
+        grouped.set(modelKey, entry);
+      } else if (info.label && info.label.length > entry.label.length) {
+        entry.label = info.label;
+      }
+      for (const [dayKey, buckets] of Object.entries(info.days || {})) {
+        const in30d = dayKey >= cutoff30d;
+        for (let i = 0; i < CACHE_DECAY_BUCKETS.length; i++) {
+          const [n, w] = buckets[i] || [0, 0];
+          if (!n) continue;
+          entry.countsAll[i][0] += n;
+          entry.countsAll[i][1] += w;
+          if (in30d) {
+            entry.counts30d[i][0] += n;
+            entry.counts30d[i][1] += w;
+          }
+        }
+      }
+    }
+  }
+
+  const out = Object.create(null);
+  for (const [modelKey, entry] of grouped.entries()) {
+    const cross30d = entry.counts30d.slice(1).reduce((s, x) => s + x[0], 0);
+    const crossAll = entry.countsAll.slice(1).reduce((s, x) => s + x[0], 0);
+    const useCounts = cross30d >= 10 ? entry.counts30d : entry.countsAll;
+    const crossCount = cross30d >= 10 ? cross30d : crossAll;
+    out[modelKey] = finalizeCacheModel(
+      modelKey,
+      entry.label,
+      entry.family,
+      useCounts,
+      crossCount >= 10 ? 'learned' : 'prior',
+    );
+  }
+  return out;
+}
+
+export function resolveCacheEstimate(cacheModels = null, modelId = '', modelName = '') {
+  const { key, label, family } = normalizeCacheModelKey(modelId, modelName);
+  if (cacheModels && cacheModels[key]) {
+    return cacheModels[key];
+  }
+  const emptyCounts = Array.from({ length: CACHE_DECAY_BUCKETS.length }, () => [0, 0]);
+  return finalizeCacheModel(key, label, family, emptyCounts, 'prior');
 }
 
 export function readConversationHeatmapRecord(dbPath, source = 'app', subagentIds = new Set()) {
@@ -280,25 +679,50 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
     let isSubagent = subagentIds.has(id);
     if (!isSubagent) {
       try {
-        const pr = db.prepare('SELECT 1 FROM parent_references LIMIT 1').get();
-        if (pr) isSubagent = true;
+        const cols = db.prepare('PRAGMA table_info(parent_references)').all();
+        const hasData = cols.some(c => c.name === 'data');
+        if (hasData) {
+          const rows = db.prepare('SELECT data FROM parent_references').all();
+          for (const pr of rows) {
+            try {
+              const raw = pr?.data;
+              if (!Buffer.isBuffer(raw) && !(raw instanceof Uint8Array)) continue;
+              const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+              for (const parentCascadeId of readLengthDelimitedStrings(buf, 6)) {
+                if (/^[0-9a-z_-]{6,}$/i.test(parentCascadeId) && parentCascadeId !== id) {
+                  isSubagent = true;
+                  break;
+                }
+              }
+              if (isSubagent) break;
+            } catch {}
+          }
+        } else if (cols.length > 0) {
+          const pr = db.prepare('SELECT 1 FROM parent_references LIMIT 1').get();
+          if (pr) isSubagent = true;
+        }
       } catch {}
     }
 
     const stepTs = new Map();
+    let firstConvStepTsMs = 0;
     try {
-      for (const s of db.prepare('SELECT idx, metadata FROM steps').all()) {
+      for (const s of db.prepare('SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL').iterate()) {
         if (!s.metadata) continue;
-        const sm = parsePbMap(Buffer.from(s.metadata));
-        if (sm.has(1)) {
-          const ts = parsePbMap(sm.get(1)[0]).get(1)?.[0];
-          if (ts) stepTs.set(s.idx, ts * 1000);
+        const ts = readStepTimestampSec(s.metadata);
+        if (ts) {
+          const ms = ts * 1000;
+          stepTs.set(s.idx, ms);
+          if (!firstConvStepTsMs || ms < firstConvStepTsMs) firstConvStepTsMs = ms;
         }
       }
     } catch {}
 
     const days = Object.create(null);
+    const cacheStats = Object.create(null);
     let hasUsage = false;
+    let prevReq = null;
+    let lastKnownStepTsMs = 0;
 
     for (const row of gens) {
       const top = parsePbMap(Buffer.from(row.data || []));
@@ -316,22 +740,30 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
       hasUsage = true;
       const modelId = m1.has(19) && Buffer.isBuffer(m1.get(19)[0]) ? m1.get(19)[0].toString('utf8').trim() : '';
       const modelName = m1.has(21) && Buffer.isBuffer(m1.get(21)[0]) ? m1.get(21)[0].toString('utf8').trim() : '';
-      const costUsd = estimateRequestCostUsd(modelId, modelName, { uncachedIn, cachedIn, totalOut });
 
-      let tsMs = 0;
+      const stepTss = [];
       for (const v of top.get(2) || []) {
         if (typeof v === 'number') {
-          if (stepTs.has(v)) { tsMs = stepTs.get(v); break; }
+          if (stepTs.has(v)) stepTss.push(stepTs.get(v));
         } else if (Buffer.isBuffer(v)) {
           for (let offset = 0; offset < v.length;) {
             const [stepIdx, next] = readVarint(v, offset);
             offset = next;
-            if (stepTs.has(stepIdx)) { tsMs = stepTs.get(stepIdx); break; }
+            if (stepTs.has(stepIdx)) stepTss.push(stepTs.get(stepIdx));
           }
-          if (tsMs) break;
         }
       }
-      if (!tsMs) tsMs = fallbackMs;
+      let firstTs = 0;
+      let lastTs = 0;
+      for (const t of stepTss) {
+        if (!firstTs || t < firstTs) firstTs = t;
+        if (t > lastTs) lastTs = t;
+      }
+      if (lastTs > 0) lastKnownStepTsMs = lastTs;
+      const tsMs = firstTs > 0 ? firstTs : fallbackMs;
+      // Never derive pricing era from mutable file mtimeMs; use DB step timestamps or 0 (standard rate).
+      const pricingTsMs = firstTs > 0 ? firstTs : (lastKnownStepTsMs || firstConvStepTsMs || 0);
+      const costUsd = estimateRequestCostUsd(modelId, modelName, { uncachedIn, cachedIn, totalOut, tsMs: pricingTsMs });
 
       const dayKey = toLocalDayKey(tsMs);
       const bucket = days[dayKey] || (days[dayKey] = { in: 0, cache: 0, out: 0, think: 0, total: 0, costUsd: 0, reqs: 0 });
@@ -342,10 +774,38 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
       bucket.total += uncachedIn + cachedIn + totalOut;
       bucket.costUsd += costUsd;
       bucket.reqs += 1;
+
+      const ctx = uncachedIn + cachedIn;
+      if (ctx >= 4000 && firstTs > 0) {
+        const modelInfo = normalizeCacheModelKey(modelId, modelName);
+        if (prevReq && prevReq.key === modelInfo.key && ctx >= prevReq.ctx * 0.85) {
+          const gapSec = (firstTs - prevReq.lastTs) / 1000;
+          if (gapSec >= 0) {
+            let bi = CACHE_DECAY_BUCKETS.length - 1;
+            for (let k = 0; k < CACHE_DECAY_BUCKETS.length; k++) {
+              if (gapSec >= CACHE_DECAY_BUCKETS[k].lo && gapSec < CACHE_DECAY_BUCKETS[k].hi) {
+                bi = k;
+                break;
+              }
+            }
+            const warm = (cachedIn / prevReq.ctx) >= 0.5 ? 1 : 0;
+            const entry = cacheStats[modelInfo.key] || (cacheStats[modelInfo.key] = {
+              family: modelInfo.family,
+              label: modelInfo.label,
+              days: Object.create(null),
+            });
+            if (modelInfo.label.length > entry.label.length) entry.label = modelInfo.label;
+            const dayArr = entry.days[dayKey] || (entry.days[dayKey] = Array.from({ length: CACHE_DECAY_BUCKETS.length }, () => [0, 0]));
+            dayArr[bi][0] += 1;
+            dayArr[bi][1] += warm;
+          }
+        }
+        prevReq = { ctx, key: modelInfo.key, label: modelInfo.label, family: modelInfo.family, lastTs };
+      }
     }
 
     if (!hasUsage) return null;
-    return { id, source, isSubagent, days };
+    return { id, source, isSubagent, days, cacheStats };
   } catch {
     return undefined;
   } finally {
@@ -648,6 +1108,23 @@ export function buildHeatmapData(records = [], nowMs = Date.now()) {
   };
 }
 
+const HEATMAP_DISK_CACHE_VERSION = 2;
+
+function yieldEventLoop() {
+  return new Promise((resolve) => {
+    if (typeof setImmediate === 'function') setImmediate(resolve);
+    else setTimeout(resolve, 0);
+  });
+}
+
+function resolveLocalTimeZoneKey() {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz) return tz;
+  } catch {}
+  return `offset:${new Date().getTimezoneOffset()}`;
+}
+
 export function createHeatmapAggregator(options = {}) {
   const rootGemini = join(homedir(), '.gemini');
   const sources = options.sources || [
@@ -656,13 +1133,188 @@ export function createHeatmapAggregator(options = {}) {
     { key: 'cli', dir: join(rootGemini, 'antigravity-cli', 'conversations') },
   ];
   const summariesPath = options.summariesPath ?? join(rootGemini, 'antigravity', 'conversation_summaries.db');
+  const cachePath = options.cachePath !== undefined
+    ? (options.cachePath || '')
+    : (options.sources ? '' : join(rootGemini, 'config', 'agy-prism-ui', 'heatmap-cache-v1.json'));
   const ttlMs = options.ttlMs ?? 15_000;
+  const defaultSliceBudgetMs = Math.max(2, Number(options.sliceBudgetMs) || 12);
+  const persistMinIntervalMs = Math.max(0, options.persistMinIntervalMs ?? 30_000);
+  const cacheTimeZone = resolveLocalTimeZoneKey();
 
   const fileCache = new Map();
+  let diskCacheLoaded = false;
+  let diskDirty = false;
+  let cacheRevision = 0;
+  let persistedRevision = 0;
+  let lastPersistAt = 0;
+  let persistTimer = null;
+  let persistChain = Promise.resolve();
   let summaryStamp = '';
   let cachedSubagentIds = new Set();
   let lastSnapshot = null;
+  let lastCacheModels = null;
   let lastBuildAt = 0;
+  let warmupTimer = null;
+  let inFlightScan = null;
+  let pendingForceScan = null;
+  let pendingForceNowMs = 0;
+  let scanGeneration = 0;
+  let scanRevision = 0;
+  let finalizedRevision = 0;
+
+  function isPlainObject(v) {
+    return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function isValidCachedRecord(rec) {
+    if (rec === null) return true;
+    if (!isPlainObject(rec)) return false;
+    if (typeof rec.id !== 'string' || typeof rec.source !== 'string') return false;
+    if (!isPlainObject(rec.days)) return false;
+    for (const dayVal of Object.values(rec.days)) {
+      if (!isPlainObject(dayVal)) return false;
+    }
+    if (rec.cacheStats !== undefined) {
+      if (!isPlainObject(rec.cacheStats)) return false;
+      for (const info of Object.values(rec.cacheStats)) {
+        if (!isPlainObject(info)) return false;
+        if (info.days !== undefined) {
+          if (!isPlainObject(info.days)) return false;
+          for (const buckets of Object.values(info.days)) {
+            if (!Array.isArray(buckets) || buckets.length !== CACHE_DECAY_BUCKETS.length) return false;
+            for (const pair of buckets) {
+              if (!Array.isArray(pair) || pair.length < 2 || !Number.isFinite(Number(pair[0])) || !Number.isFinite(Number(pair[1]))) {
+                return false;
+              }
+            }
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  function loadDiskCache() {
+    if (diskCacheLoaded) return;
+    diskCacheLoaded = true;
+    if (!cachePath || !existsSync(cachePath)) return;
+    try {
+      const raw = JSON.parse(readFileSync(cachePath, 'utf8'));
+      if (!isPlainObject(raw) || raw.version !== HEATMAP_DISK_CACHE_VERSION || !isPlainObject(raw.entries)) {
+        return;
+      }
+      if (raw.tz && raw.tz !== cacheTimeZone) {
+        return;
+      }
+      for (const [full, entry] of Object.entries(raw.entries)) {
+        if (!isPlainObject(entry) || typeof entry.stamp !== 'string' || !entry.stamp) continue;
+        if (!isValidCachedRecord(entry.record)) continue;
+        fileCache.set(full, {
+          stamp: entry.stamp,
+          summaryBased: Boolean(entry.summaryBased),
+          record: entry.record,
+        });
+      }
+    } catch {}
+  }
+
+  function serializeDiskCacheEntries() {
+    const entries = Object.create(null);
+    for (const [full, entry] of fileCache.entries()) {
+      entries[full] = {
+        stamp: entry.stamp,
+        summaryBased: Boolean(entry.summaryBased),
+        record: entry.record,
+      };
+    }
+    return JSON.stringify({ version: HEATMAP_DISK_CACHE_VERSION, tz: cacheTimeZone, entries });
+  }
+
+  function clearPersistTimer() {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+  }
+
+  function scheduleTrailingPersist(gen, delayMs) {
+    if (!cachePath || !diskDirty || persistTimer) return;
+    persistTimer = setTimeout(() => {
+      persistTimer = null;
+      if (gen !== scanGeneration || !diskDirty) return;
+      persistDiskCacheAsync(gen, Date.now(), true).catch(() => {});
+    }, Math.max(10, delayMs));
+    persistTimer.unref?.();
+  }
+
+  function shouldPersistNow(nowMs, forceFlush = false) {
+    if (!cachePath || !diskDirty) return false;
+    if (forceFlush || lastPersistAt === 0) return true;
+    return (nowMs - lastPersistAt) >= persistMinIntervalMs;
+  }
+
+  function persistDiskCacheSync(gen, targetRev, nowMs = Date.now()) {
+    if (!cachePath || !diskDirty) return;
+    if (!shouldPersistNow(nowMs)) {
+      scheduleTrailingPersist(gen, persistMinIntervalMs - (nowMs - lastPersistAt));
+      return;
+    }
+    clearPersistTimer();
+    const tmp = `${cachePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    try {
+      mkdirSync(dirname(cachePath), { recursive: true });
+      writeFileSync(tmp, serializeDiskCacheEntries(), 'utf8');
+      if (gen !== scanGeneration || targetRev < persistedRevision) {
+        try { unlinkSync(tmp); } catch {}
+        return;
+      }
+      renameSync(tmp, cachePath);
+      lastPersistAt = nowMs;
+      persistedRevision = Math.max(persistedRevision, targetRev);
+      if (persistedRevision >= cacheRevision) diskDirty = false;
+    } catch {
+      try { unlinkSync(tmp); } catch {}
+    }
+  }
+
+  function persistDiskCacheAsync(gen, nowMs = Date.now(), forceFlush = false) {
+    if (!cachePath || !diskDirty) return Promise.resolve();
+    if (!shouldPersistNow(nowMs, forceFlush)) {
+      scheduleTrailingPersist(gen, persistMinIntervalMs - (nowMs - lastPersistAt));
+      return Promise.resolve();
+    }
+    clearPersistTimer();
+    const targetRev = cacheRevision;
+    const payload = serializeDiskCacheEntries();
+    const next = persistChain.then(async () => {
+      if (gen !== scanGeneration || targetRev < persistedRevision) return;
+      const tmp = `${cachePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+      try {
+        await mkdir(dirname(cachePath), { recursive: true });
+        await writeFile(tmp, payload, 'utf8');
+        if (gen !== scanGeneration || targetRev < persistedRevision) {
+          await unlink(tmp).catch(() => {});
+          return;
+        }
+        await rename(tmp, cachePath);
+        if (gen !== scanGeneration) {
+          await unlink(cachePath).catch(() => {});
+          return;
+        }
+        lastPersistAt = nowMs;
+        persistedRevision = Math.max(persistedRevision, targetRev);
+        if (persistedRevision >= cacheRevision) {
+          diskDirty = false;
+        } else {
+          scheduleTrailingPersist(gen, persistMinIntervalMs);
+        }
+      } catch {
+        await unlink(tmp).catch(() => {});
+      }
+    });
+    persistChain = next.catch(() => {});
+    return next;
+  }
 
   function loadSubagentIds() {
     if (!summariesPath || !existsSync(summariesPath)) return cachedSubagentIds;
@@ -673,12 +1325,17 @@ export function createHeatmapAggregator(options = {}) {
     try {
       db = new DatabaseSync(summariesPath, { readOnly: true, timeout: 1000 });
       try {
-        for (const r of db.prepare("SELECT conversation_id FROM conversation_summaries WHERE parent_conversation_id != '' OR nesting_depth > 0").all()) {
+        for (const r of db.prepare("SELECT conversation_id FROM conversation_summaries WHERE (parent_conversation_id != '' AND parent_conversation_id != conversation_id) OR nesting_depth > 0").all()) {
           if (r.conversation_id) ids.add(r.conversation_id);
         }
       } catch {}
       try {
-        for (const r of db.prepare('SELECT conversation_id FROM conversation_parents').all()) {
+        const cols = db.prepare('PRAGMA table_info(conversation_parents)').all();
+        const hasParentCol = cols.some(c => c.name === 'parent_id');
+        const rows = hasParentCol
+          ? db.prepare("SELECT conversation_id FROM conversation_parents WHERE parent_id != '' AND parent_id != conversation_id").all()
+          : db.prepare('SELECT conversation_id FROM conversation_parents').all();
+        for (const r of rows) {
           if (r.conversation_id) ids.add(r.conversation_id);
         }
       } catch {}
@@ -689,14 +1346,8 @@ export function createHeatmapAggregator(options = {}) {
     return cachedSubagentIds;
   }
 
-  function getSnapshot({ force = false, nowMs = Date.now() } = {}) {
-    if (!force && lastSnapshot && nowMs - lastBuildAt < ttlMs) {
-      return lastSnapshot;
-    }
-    const subagentIds = loadSubagentIds();
-    const seenPaths = new Set();
-    const records = [];
-
+  function collectDbWorkList() {
+    const items = [];
     for (const { key, dir } of sources) {
       if (!dir || !existsSync(dir)) continue;
       let files;
@@ -705,44 +1356,210 @@ export function createHeatmapAggregator(options = {}) {
       } catch {
         continue;
       }
+      const fileSet = new Set(files);
       for (const name of files) {
         if (!name.endsWith('.db')) continue;
-        const full = join(dir, name);
-        seenPaths.add(full);
-        const stamp = fileStamp(full);
-        if (!stamp) continue;
-        const cached = fileCache.get(full);
-        if (cached && cached.stamp === stamp) {
-          if (cached.record) records.push(cached.record);
-          continue;
-        }
-        const record = readConversationHeatmapRecord(full, key, subagentIds);
-        if (record === undefined) {
-          if (cached?.record) records.push(cached.record);
-          continue;
-        }
-        fileCache.set(full, { stamp, record });
-        if (record) records.push(record);
+        items.push({ key, full: join(dir, name), hasWal: fileSet.has(name + '-wal') });
       }
     }
+    return items;
+  }
 
-    for (const cachedPath of fileCache.keys()) {
-      if (!seenPaths.has(cachedPath)) fileCache.delete(cachedPath);
+  function resolveCachedOrParse(item, subagentIds, state, didYield = false) {
+    const { key, full, hasWal } = item;
+    state.seenPaths.add(full);
+    const stamp = fileStamp(full, didYield ? null : hasWal);
+    if (!stamp) return;
+    const cached = fileCache.get(full);
+    if (cached && cached.stamp === stamp) {
+      const rec = cached.record;
+      if (!rec) return;
+      const inSummaries = subagentIds.has(rec.id);
+      if (inSummaries && !rec.isSubagent) {
+        const updated = { ...rec, isSubagent: true };
+        fileCache.set(full, { stamp, summaryBased: true, record: updated });
+        state.dirty = true;
+        state.records.push(updated);
+        return;
+      }
+      if (!inSummaries && cached.summaryBased) {
+        // Subagent status previously came from summaries DB and is no longer there; re-read DB once.
+      } else {
+        state.records.push(rec);
+        return;
+      }
     }
+    const record = readConversationHeatmapRecord(full, key, subagentIds);
+    if (record === undefined) {
+      if (cached?.record) state.records.push(cached.record);
+      return;
+    }
+    const summaryBased = Boolean(record && record.isSubagent && subagentIds.has(record.id));
+    fileCache.set(full, { stamp, summaryBased, record });
+    state.dirty = true;
+    if (record) state.records.push(record);
+  }
 
-    lastSnapshot = buildHeatmapData(records, nowMs);
+  function finalizeScan(state, nowMs, gen, rev, { asyncPersist = false } = {}) {
+    if (gen !== scanGeneration || rev < finalizedRevision) {
+      return { snapshot: lastSnapshot, persistPromise: Promise.resolve() };
+    }
+    for (const cachedPath of fileCache.keys()) {
+      if (!state.seenPaths.has(cachedPath)) {
+        fileCache.delete(cachedPath);
+        state.dirty = true;
+      }
+    }
+    if (state.dirty) {
+      cacheRevision++;
+      diskDirty = true;
+    }
+    finalizedRevision = rev;
+    try {
+      lastSnapshot = buildHeatmapData(state.records, nowMs);
+    } catch {
+      lastSnapshot = buildHeatmapData([], nowMs);
+    }
+    try {
+      lastCacheModels = buildCacheDecayModels(state.records, nowMs);
+    } catch {
+      lastCacheModels = Object.create(null);
+    }
     lastBuildAt = nowMs;
-    return lastSnapshot;
+    let persistPromise = Promise.resolve();
+    if (diskDirty) {
+      if (asyncPersist) persistPromise = persistDiskCacheAsync(gen, nowMs);
+      else persistDiskCacheSync(gen, cacheRevision, nowMs);
+    }
+    return { snapshot: lastSnapshot, persistPromise };
+  }
+
+  function getSnapshot({ force = false, nowMs = Date.now() } = {}) {
+    loadDiskCache();
+    if (!force && lastSnapshot && nowMs - lastBuildAt < ttlMs) {
+      return lastSnapshot;
+    }
+    const gen = scanGeneration;
+    const rev = ++scanRevision;
+    const subagentIds = loadSubagentIds();
+    const items = collectDbWorkList();
+    const state = { seenPaths: new Set(), records: [], dirty: false };
+    for (const item of items) {
+      resolveCachedOrParse(item, subagentIds, state, false);
+    }
+    return finalizeScan(state, nowMs, gen, rev, { asyncPersist: false }).snapshot;
+  }
+
+  function getSnapshotAsync({ force = false, nowMs = Date.now(), sliceBudgetMs = defaultSliceBudgetMs } = {}) {
+    loadDiskCache();
+    if (!force && lastSnapshot && nowMs - lastBuildAt < ttlMs) {
+      return Promise.resolve(lastSnapshot);
+    }
+    if (inFlightScan) {
+      if (!force) return inFlightScan;
+      pendingForceNowMs = nowMs;
+      if (!pendingForceScan) {
+        const queued = inFlightScan.then(() => {
+          if (pendingForceScan === queued) pendingForceScan = null;
+          return getSnapshotAsync({ force: true, nowMs: pendingForceNowMs || Date.now(), sliceBudgetMs });
+        });
+        pendingForceScan = queued;
+        const clearQueued = () => {
+          if (pendingForceScan === queued) pendingForceScan = null;
+        };
+        queued.then(clearQueued, clearQueued);
+      }
+      return pendingForceScan;
+    }
+    const gen = scanGeneration;
+    const rev = ++scanRevision;
+    const budget = Math.max(2, Number(sliceBudgetMs) || defaultSliceBudgetMs);
+    const run = (async () => {
+      const subagentIds = loadSubagentIds();
+      const items = collectDbWorkList();
+      const state = { seenPaths: new Set(), records: [], dirty: false };
+      let sliceStart = performance.now();
+      let didYield = false;
+      for (let idx = 0; idx < items.length; idx++) {
+        if (gen !== scanGeneration) {
+          return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
+        }
+        resolveCachedOrParse(items[idx], subagentIds, state, didYield);
+        if (idx + 1 < items.length && performance.now() - sliceStart >= budget) {
+          await yieldEventLoop();
+          didYield = true;
+          sliceStart = performance.now();
+        }
+      }
+      if (gen !== scanGeneration) {
+        return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
+      }
+      const { snapshot, persistPromise } = finalizeScan(state, nowMs, gen, rev, { asyncPersist: true });
+      await persistPromise;
+      return snapshot;
+    })();
+    inFlightScan = run;
+    const clearInFlight = () => {
+      if (inFlightScan === run) inFlightScan = null;
+    };
+    run.then(clearInFlight, clearInFlight);
+    return run;
+  }
+
+  function scheduleWarmup() {
+    if (warmupTimer || inFlightScan) return;
+    warmupTimer = setTimeout(() => {
+      warmupTimer = null;
+      Promise.resolve(getSnapshotAsync()).catch(() => {});
+    }, 1500);
+    warmupTimer.unref?.();
+  }
+
+  function getCacheEstimate(modelId = '', modelName = '', { nowMs = Date.now(), triggerWarmup = true } = {}) {
+    if (!lastCacheModels) {
+      if (triggerWarmup) scheduleWarmup();
+    } else if (nowMs - lastBuildAt > 300_000 && triggerWarmup) {
+      scheduleWarmup();
+    }
+    return resolveCacheEstimate(lastCacheModels, modelId, modelName);
   }
 
   return {
     getSnapshot,
+    getSnapshotAsync,
+    getCacheEstimate,
     clearCache: () => {
+      scanGeneration++;
+      scanRevision++;
+      finalizedRevision = scanRevision;
+      inFlightScan = null;
+      pendingForceScan = null;
+      if (warmupTimer) {
+        clearTimeout(warmupTimer);
+        warmupTimer = null;
+      }
+      clearPersistTimer();
       fileCache.clear();
+      diskCacheLoaded = true;
+      diskDirty = false;
+      cacheRevision++;
+      persistedRevision = cacheRevision;
+      lastPersistAt = 0;
       summaryStamp = '';
       cachedSubagentIds = new Set();
       lastSnapshot = null;
+      lastCacheModels = null;
       lastBuildAt = 0;
+      if (cachePath) {
+        try { unlinkSync(cachePath); } catch {}
+        const clearGen = scanGeneration;
+        const clearRev = persistedRevision;
+        persistChain = persistChain.then(async () => {
+          if (clearGen === scanGeneration && persistedRevision === clearRev) {
+            await unlink(cachePath).catch(() => {});
+          }
+        }).catch(() => {});
+      }
     },
   };
 }

@@ -157,6 +157,41 @@ export function createOverviewRenderer() {
   background: rgba(16, 185, 129, 0.18);
   color: light-dark(#059669, #34d399);
 }
+.model-phase-pill[data-phase="subagent"] {
+  background: color-mix(in srgb, var(--foreground, currentColor) 9%, transparent);
+  color: color-mix(in srgb, var(--foreground, currentColor) 84%, transparent);
+}
+.model-subagent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  font-size: 10.5px;
+  color: var(--muted-foreground, #8e8e93);
+}
+.model-subagent-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-parent-link {
+  flex-shrink: 0;
+  border: 0;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-foreground, #8e8e93);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.model-parent-link:hover {
+  background: color-mix(in srgb, var(--foreground, currentColor) 7%, transparent);
+  color: var(--foreground, #0d1321);
+}
 .model-step-name {
   font-size: 12px;
   font-weight: 500;
@@ -243,6 +278,12 @@ export function createOverviewRenderer() {
   font-weight: 500;
   color: color-mix(in srgb, var(--foreground, #0d1321) 88%, transparent);
 }
+.ov-wrap[data-context-tone="warning"] #ov-used-pct,
+.ov-wrap[data-context-tone="warning"] .ov-badge { color: light-dark(#d97706, #d4940a); }
+.ov-wrap[data-context-tone="warning"] .ov-badge { opacity: 0.92; }
+.ov-wrap[data-context-tone="error"] #ov-used-pct,
+.ov-wrap[data-context-tone="error"] .ov-badge { color: light-dark(#dc2626, #e06c75); }
+.ov-wrap[data-context-tone="error"] .ov-badge { opacity: 0.96; }
 .used-fraction {
   margin-left: auto;
   white-space: nowrap;
@@ -635,6 +676,221 @@ export function createOverviewRenderer() {
 }
 .hist-mtag[data-phase="plan"] { background: rgba(99, 102, 241, 0.16); color: light-dark(#4f46e5, #818cf8); }
 .hist-mtag[data-phase="execute"] { background: rgba(16, 185, 129, 0.16); color: light-dark(#059669, #34d399); }
+.ov-subagents {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.ov-subagents[hidden] { display: none; }
+.sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: var(--agy-section-gap);
+}
+.sub-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.sub-count-badge {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 0 5px;
+  line-height: 16px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--foreground, currentColor) 8%, transparent);
+  color: var(--muted-foreground, #8e8e93);
+}
+.sub-running-badge {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(56, 139, 253, 0.14);
+  color: light-dark(#2563eb, #60a5fa);
+  white-space: nowrap;
+}
+.sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  min-width: 0;
+}
+.sub-item {
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--foreground, currentColor) 3.5%, transparent);
+  min-width: 0;
+}
+.sub-item-nested {
+  background: color-mix(in srgb, var(--foreground, currentColor) 2.5%, transparent);
+}
+.sub-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  border: 0;
+  margin: 0;
+  padding: 5px 6px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground, #8e8e93);
+  font: inherit;
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 120ms ease;
+}
+.sub-row:hover {
+  background: color-mix(in srgb, var(--foreground, currentColor) 4.5%, transparent);
+}
+.sub-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--muted-foreground, #8e8e93);
+}
+.sub-dot[data-status="running"] {
+  background: light-dark(#2563eb, #60a5fa);
+  animation: sub-breathe 1.3s ease-in-out infinite;
+}
+.sub-dot[data-status="completed"] { background: light-dark(#16a34a, #4ea84e); }
+.sub-dot[data-status="failed"] { background: light-dark(#dc2626, #e06c75); }
+.sub-dot[data-status="interrupted"] { background: light-dark(#d97706, #d4940a); }
+@keyframes sub-breathe { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.78); } }
+@media (prefers-reduced-motion: reduce) { .sub-dot[data-status="running"] { animation: none; } }
+.sub-role {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground, #0d1321);
+  font-weight: 450;
+}
+.sub-mtag {
+  max-width: 104px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  background: color-mix(in srgb, var(--foreground, currentColor) 7%, transparent);
+  color: color-mix(in srgb, var(--foreground, currentColor) 84%, transparent);
+}
+.sub-mtag[data-phase="plan"] { background: rgba(99, 102, 241, 0.16); color: light-dark(#4f46e5, #818cf8); }
+.sub-mtag[data-phase="execute"] { background: rgba(16, 185, 129, 0.16); color: light-dark(#059669, #34d399); }
+.sub-stat {
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--muted-foreground, #8e8e93);
+  text-align: right;
+}
+.sub-chev {
+  display: inline-block;
+  margin-left: 3px;
+  opacity: 0.55;
+  font-size: 9.5px;
+  transition: transform 140ms ease;
+}
+.sub-row[aria-expanded="true"] .sub-chev { transform: rotate(180deg); }
+.sub-detail {
+  padding: 5px 7px 6px 17px;
+  border-top: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 55%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--muted-foreground, #8e8e93);
+}
+.sub-detail[hidden], .sub-wf-body[hidden] { display: none; }
+.sub-detail-kv {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.sub-detail-kv > span:first-child { flex-shrink: 0; }
+.sub-detail-val {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: color-mix(in srgb, var(--foreground, currentColor) 88%, transparent);
+  font-weight: 450;
+}
+.sub-detail-slug {
+  font-size: 9.5px;
+  opacity: 0.72;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+.sub-detail-note { opacity: 0.85; }
+.sub-detail-err {
+  color: light-dark(#dc2626, #e06c75);
+  font-weight: 500;
+}
+.sub-detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 3px;
+}
+.sub-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.28)) 85%, transparent);
+  border-radius: 6px;
+  padding: 2px 7px;
+  background: var(--card, transparent);
+  color: color-mix(in srgb, var(--foreground, currentColor) 88%, transparent);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.sub-open-btn:hover {
+  background: color-mix(in srgb, var(--foreground, currentColor) 7%, transparent);
+}
+.sub-wf-body {
+  padding: 4px 4px 5px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 55%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sub-nested {
+  margin-top: 3px;
+  padding-top: 4px;
+  border-top: 1px dashed color-mix(in srgb, var(--border, rgba(142, 142, 147, 0.24)) 70%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sub-nested-title {
+  font-size: 9.5px;
+  font-weight: 500;
+  opacity: 0.78;
+}
 `;
 
   function fmtK(n) {
@@ -660,9 +916,11 @@ export function createOverviewRenderer() {
       shadow = host.attachShadow({ mode: 'open' });
     }
     let wrap = shadow.getElementById('ov-telemetry-wrap');
-    if (!wrap || wrap.dataset.ovVer !== '7') {
-      shadow.innerHTML = `<style>${CSS}</style>`
-        + `<div class="ov-wrap" id="ov-telemetry-wrap" data-ov-ver="7">`
+    if (!wrap || wrap.dataset.ovVer !== '11') {
+      host._tipDispose?.();
+      host._tipDispose = null;
+      shadow.innerHTML = `<style>${CSS}\n${presentation.OPTICAL_TOOLTIP_CSS || ''}</style>`
+        + `<div class="ov-wrap" id="ov-telemetry-wrap" data-ov-ver="11">`
         + `<button type="button" class="ov-head" id="ov-toggle-btn" aria-expanded="false">`
         + `<span class="ov-title" id="ov-title">Telemetry</span>`
         + `<span class="ov-badge" id="ov-badge"></span>`
@@ -697,6 +955,7 @@ export function createOverviewRenderer() {
         + `<div class="generation-block" data-generation-block>${presentation.generationMarkup()}</div>`
         + `${presentation.turnMetricsMarkup()}`
         + `</section>`
+        + `<section class="ov-card ov-subagents" id="ov-subagents-root" hidden></section>`
         + `<section class="ov-card stats-history" id="ov-history-root" hidden></section>`
         + `</div>`
         + `</div>`;
@@ -708,6 +967,7 @@ export function createOverviewRenderer() {
           shadow.getElementById('ov-row-cached').title = presentation.cacheTooltip(host._latestData, host._labels, Date.now(), host._prefs);
         }
       });
+      host._tipDispose = presentation.bindOpticalTooltips?.(shadow) || null;
     }
     return { shadow, wrap };
   }
@@ -717,10 +977,13 @@ export function createOverviewRenderer() {
     const presentation = options.presentation || globalThis.__agyPrismPresentation;
     if (!presentation) return false;
 
+    const setText = (el, val) => { if (el && el.textContent !== val) el.textContent = val; };
+    const setStyle = (el, prop, val) => { if (el && el.style[prop] !== val) el.style[prop] = val; };
     const expanded = Boolean(options.expanded);
+    const expStr = expanded ? 'true' : 'false';
     const prefs = options.prefs || data?.prefs || {};
     host._onToggle = options.onToggle;
-    host.dataset.expanded = expanded ? 'true' : 'false';
+    if (host.dataset.expanded !== expStr) host.dataset.expanded = expStr;
 
     const { shadow, wrap } = ensureStructure(host, presentation);
     const labels = presentation.apply(wrap, prefs);
@@ -734,9 +997,9 @@ export function createOverviewRenderer() {
     const titleEl = shadow.getElementById('ov-title');
     const badgeEl = shadow.getElementById('ov-badge');
 
-    btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    body.hidden = !expanded;
-    titleEl.textContent = 'Telemetry';
+    if (btn.getAttribute('aria-expanded') !== expStr) btn.setAttribute('aria-expanded', expStr);
+    if (body.hidden !== !expanded) body.hidden = !expanded;
+    if (titleEl.textContent !== 'Telemetry') titleEl.textContent = 'Telemetry';
 
     const maxCtx = d.maxContextTokens || 0;
     const ctx = d.contextTokens || 0;
@@ -747,12 +1010,17 @@ export function createOverviewRenderer() {
     const speedText = prefs.showSpeed !== false && Number.isFinite(speedTps) && speedTps > 0
       ? `${speedTps.toFixed(1)} tok/s`
       : '';
-    badgeEl.textContent = [pctDisplay, speedText].filter(Boolean).join(' · ');
+    setText(badgeEl, [pctDisplay, speedText].filter(Boolean).join(' · '));
+
+    const contextAlert = presentation.alertView(d, prefs, labels);
+    if (wrap.dataset.contextTone !== contextAlert.contextTone) {
+      wrap.dataset.contextTone = contextAlert.contextTone;
+    }
 
     if (!expanded) return true;
 
     const footerModelText = options.footerModelText || d.composerModelText || '';
-    presentation.renderSidebarStepModel(shadow.getElementById('ov-model-step-bar'), d.stepModel, labels, footerModelText);
+    presentation.renderSidebarStepModel(shadow.getElementById('ov-model-step-bar'), d.stepModel, labels, footerModelText, d.subagentMeta, options.onNavigate);
     presentation.renderContextTooltips(wrap, d, labels);
     presentation.renderAlerts(wrap, d, prefs, labels);
     presentation.renderGeneration(wrap, d.generation, labels, prefs);
@@ -767,19 +1035,19 @@ export function createOverviewRenderer() {
     const scale = compSum > 0 ? usedPctExact / compSum : 0;
     const pctStr = (val) => (hasMax ? Math.round((val / maxCtx) * 100) + '%' : (ctx === 0 ? '0%' : '--%'));
 
-    shadow.getElementById('ov-used-pct').textContent = pctDisplay;
-    shadow.getElementById('ov-used-fraction').textContent = fmtK(ctx) + ' / ' + (hasMax ? fmtK(maxCtx) : '--');
-    shadow.getElementById('ov-seg-turn0').style.width = (turn0 * scale).toFixed(2) + '%';
-    shadow.getElementById('ov-seg-read').style.width = (read * scale).toFixed(2) + '%';
-    shadow.getElementById('ov-seg-think').style.width = (think * scale).toFixed(2) + '%';
-    shadow.getElementById('ov-seg-out').style.width = (out * scale).toFixed(2) + '%';
+    setText(shadow.getElementById('ov-used-pct'), pctDisplay);
+    setText(shadow.getElementById('ov-used-fraction'), fmtK(ctx) + ' / ' + (hasMax ? fmtK(maxCtx) : '--'));
+    setStyle(shadow.getElementById('ov-seg-turn0'), 'width', (turn0 * scale).toFixed(2) + '%');
+    setStyle(shadow.getElementById('ov-seg-read'), 'width', (read * scale).toFixed(2) + '%');
+    setStyle(shadow.getElementById('ov-seg-think'), 'width', (think * scale).toFixed(2) + '%');
+    setStyle(shadow.getElementById('ov-seg-out'), 'width', (out * scale).toFixed(2) + '%');
     const compactMarkEl = shadow.getElementById('ov-compact-mark');
     if (compactMarkEl) {
       const compactAt = Number(d.compactionThresholdTokens) || 0;
       if (hasMax && compactAt > 0 && compactAt < maxCtx) {
-        compactMarkEl.style.left = ((compactAt / maxCtx) * 100).toFixed(2) + '%';
-        compactMarkEl.hidden = false;
-      } else {
+        setStyle(compactMarkEl, 'left', ((compactAt / maxCtx) * 100).toFixed(2) + '%');
+        if (compactMarkEl.hidden) compactMarkEl.hidden = false;
+      } else if (!compactMarkEl.hidden) {
         compactMarkEl.hidden = true;
       }
     }
@@ -787,34 +1055,45 @@ export function createOverviewRenderer() {
     const cache = presentation.cacheView(d, prefs);
     const valCacheHitEl = shadow.getElementById('ov-val-cache-hit');
     const valCacheHitKEl = shadow.getElementById('ov-val-cache-hit-k');
-    shadow.getElementById('ov-dot-cached').innerHTML = cache.iconSvg;
-    valCacheHitEl.style.color = cache.valColor;
-    valCacheHitEl.style.textDecoration = cache.valDeco;
-    valCacheHitEl.style.opacity = cache.valOp;
-    valCacheHitEl.textContent = cache.text;
-    if (valCacheHitKEl) {
-      valCacheHitKEl.style.color = cache.valColor || 'var(--muted-foreground, #8e8e93)';
-      valCacheHitKEl.textContent = cache.countdown;
+    const dotCachedEl = shadow.getElementById('ov-dot-cached');
+    if (dotCachedEl && dotCachedEl._agyLastSvg !== cache.iconSvg) {
+      dotCachedEl._agyLastSvg = cache.iconSvg;
+      dotCachedEl.innerHTML = cache.iconSvg;
     }
-    shadow.getElementById('ov-row-cached').title = presentation.cacheTooltip(d, labels, Date.now(), prefs);
+    setStyle(valCacheHitEl, 'color', cache.valColor);
+    setStyle(valCacheHitEl, 'textDecoration', cache.valDeco);
+    setStyle(valCacheHitEl, 'opacity', cache.valOp);
+    setText(valCacheHitEl, cache.text);
+    if (valCacheHitKEl) {
+      setStyle(valCacheHitKEl, 'color', cache.valColor || 'var(--muted-foreground, #8e8e93)');
+      setText(valCacheHitKEl, cache.countdown);
+    }
+    const rowCached = shadow.getElementById('ov-row-cached');
+    const cacheTipText = presentation.cacheTooltip(d, labels, Date.now(), prefs);
+    if (presentation.setTooltip) presentation.setTooltip(rowCached, cacheTipText);
+    else if (rowCached && rowCached.title !== cacheTipText) rowCached.title = cacheTipText;
 
-    shadow.getElementById('ov-val-turn0-k').textContent = fmtColK(turn0);
-    shadow.getElementById('ov-val-read-k').textContent = fmtColK(read);
-    shadow.getElementById('ov-val-think-k').textContent = fmtColK(think);
-    shadow.getElementById('ov-val-out-k').textContent = fmtColK(out);
-    shadow.getElementById('ov-val-turn0-pct').textContent = pctStr(turn0);
-    shadow.getElementById('ov-val-read-pct').textContent = pctStr(read);
-    shadow.getElementById('ov-val-think-pct').textContent = pctStr(think);
-    shadow.getElementById('ov-val-out-pct').textContent = pctStr(out);
+    setText(shadow.getElementById('ov-val-turn0-k'), fmtColK(turn0));
+    setText(shadow.getElementById('ov-val-read-k'), fmtColK(read));
+    setText(shadow.getElementById('ov-val-think-k'), fmtColK(think));
+    setText(shadow.getElementById('ov-val-out-k'), fmtColK(out));
+    setText(shadow.getElementById('ov-val-turn0-pct'), pctStr(turn0));
+    setText(shadow.getElementById('ov-val-read-pct'), pctStr(read));
+    setText(shadow.getElementById('ov-val-think-pct'), pctStr(think));
+    setText(shadow.getElementById('ov-val-out-pct'), pctStr(out));
 
+    presentation.renderSubagentsSection?.(shadow.getElementById('ov-subagents-root'), d.subagents, labels, {
+      convPath: options.convPath || '',
+      onNavigate: options.onNavigate,
+    });
     presentation.renderSidebarHistory(shadow.getElementById('ov-history-root'), d.history, maxCtx, labels, Date.now(), options.convPath || '');
     return true;
   }
 
   return {
-    version: 7,
+    version: 11,
     renderOverviewTelemetry,
   };
 }
 
-export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== 7) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})();`;
+export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== 11) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})();`;

@@ -6,7 +6,185 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
-## [v2.1.2-pre](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.2-pre) — 2026-12-04
+## [v2.2.0](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.2.0) — 2026-12-24
+
+### 中文
+
+- **子代理模型档位显示与会话详情总览（`subagents.mjs` / `deck_injector.mjs` `data-deck-ver="135"` / `ui.mjs` v83 / `overview_ui.mjs` v11 / `server.mjs` `uiVersion: 117`）**：
+  - **子代理独立 Prism Lens（支持右侧分栏与 Full View 全屏）**：自动区分主会话输入框与右侧子代理分栏输入框（按激活标签、`Full View` 标题行及占位属性精准匹配对应子会话 UUID，避免草稿文本误判与非激活标签干扰），在子代理底栏独立展示**真实解析模型与思考档位**（含首条 `gen_metadata` 写入前的 `configuredModelNum` 兜底）及子代理自身的上下文与速度，并自动隐藏冗余额度胶囊；悬浮/点击模型胶囊可查看角色、类型、请求参数→真实模型对照（如 `flash → Hydrogen · High`）并一键返回父会话。
+  - **主会话「子代理」遥测区块（Overview → Telemetry 与插件 Sidebar）**：在派生过子代理的主会话中自动按需展示（普通无子代理主会话零侵入），覆盖 `invoke_subagent`（直出列表）、`run_workflow`（按工作流分组折叠汇总模型与数量）及最深 3 层嵌套子代理（含防环与上限截断 `+` 提示）；点击条目可原地展开模型/档位/Slug、状态/耗时、上下文与缓存命中、均速/请求数、累计读写思考 Token 及报错详情，支持跨窗口精准隔离的一键跳转（`POST /api/navigate`）。
+  - **性能、缓存与生命周期加固**：新增 128 槽真 LRU 子库摘要缓存与 2.5s/4s 时间窗记忆化防止 2Hz 轮询阻塞主线程；运行中子代理耗时与速度采用原地文本更新避免 1Hz `innerHTML` 重建吞点击；加固畸形 Protobuf / 缺失 `step_payload` / 排队输入 / 未确认 `kill` / 延迟子响应覆盖 / 无底栏路由切回与 Overview Tooltip 销毁清理；补齐四语言（`en` / `zh-CN` / `zh-TW` / `ja`）文案与 8 组回归单测。
+
+### English
+
+- **Subagent Model Visibility & Session Details (`subagents.mjs` / `deck_injector.mjs` `data-deck-ver="135"` / `ui.mjs` v83 / `overview_ui.mjs` v11 / `server.mjs` `uiVersion: 117`)**:
+  - **Independent Subagent Prism Lens (Side-by-Side Pane & Full View)**: Separates main and side-pane subagent composers cleanly (matching the active subagent tab and `Full View` header row while guarding against draft text false positives and inactive-tab UUIDs). Automatically renders the subagent's resolved model and thinking effort tier (including `configuredModelNum` fallback before the first `gen_metadata` row) alongside its own context/speed metrics, hides redundant quota pills inside subagent sessions, and shows role, type, requested→actual model mapping (e.g. `flash → Hydrogen · High`), and a **Back to parent** shortcut in the popover.
+  - **Parent-Session "Subagents" Telemetry Section (Overview → Telemetry & Plugin Sidebar)**: Appears automatically only on conversations with spawned subagents (zero clutter on standalone chats), covering direct `invoke_subagent` sessions, collapsible `run_workflow` batches with aggregated model summaries, and bounded recursive nesting (up to depth 3 with cycle protection and `+` truncation indicator). Expanding any item reveals full telemetry (resolved model & slug, status/duration, context/cache, average TPS, requests, cumulative read/think/write tokens, and errors) plus window-isolated one-click navigation (`POST /api/navigate`).
+  - **Performance, Caching & Lifecycle Hardening**: Adds a 128-entry true-LRU child summary cache with 2.5s/4s tree memoization to keep 2Hz polling off the main thread; patches volatile running duration/speed in-place to avoid 1Hz `innerHTML` click-swallowing; hardens malformed protobuf rows, optional `step_payload` columns, queued inputs, unconfirmed kill steps, stale delayed child acknowledgements, footerless route recovery, and Overview tooltip listener disposal; ships complete 4-locale (`en` / `zh-CN` / `zh-TW` / `ja`) strings and 8 regression test suites.
+
+---
+
+## [v2.1.9](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.9) — 2026-12-23
+
+### 中文
+
+- **按请求时间与模型版本生效的 Insights 历史 API 计费校准（`heatmap.mjs`）**：
+  - 补全 **Gemini Helium**（`$1.50 / $0.075 / $7.50`）与 **Gemini 3.8 Flash**（2026-12-31 前优惠价 `$0.75 / $0.075 / $3.75`，2027-01-01 起 `$1.50 / $0.15 / $7.50`）、**Gemini 3.5 Flash Lite**（`$0.30 / $0.03 / $2.50`）独立计价规则，并校准 **Gemini 4 Neon**（`$3.00 / $0.15 / $15.00`）、**Hydrogen**（`$1.50 / $0.075 / $7.50`）、**Carbon / Argon**（2026-11-30 前优惠价 `$2.00 / $0.10 / $10.00`，2026-12-01 起 `$4.00 / $0.20 / $20.00`，含 `g1-pro` 别名）全 1M 上下文平价及 **Claude Opus / Sonnet** 4.x / 5.0 / 5.5–5.6 分版本与时代费率，便于按当时单价更准确估算周配额消耗。
+  - 优化模型匹配与时间锚点健壮性：统一规范分隔符修复下划线版本匹配、优先使用 `modelId` 避免显示名冲突、过滤非有限 Token（`Infinity`/`NaN`）；单次请求按最早步骤时间戳计价、后续无时间戳请求沿用上一请求最晚步骤时间，且绝不使用可变文件 `mtimeMs` 判定计费时代。
+  - 将 Heatmap 持久化磁盘缓存版本升级为 `v2`（`HEATMAP_DISK_CACHE_VERSION = 2`），升级后自动作废旧 `v1` 缓存并按历史单价重算；同时修复 `clearCache()` 后立即同步 `getSnapshot()` 时延迟异步删文件的竞态。
+
+### English
+
+- **Time-Effective & Version-Aware API Pricing Calibration for Insights (`heatmap.mjs`)**:
+  - Adds dedicated pricing for **Gemini Helium** (`$1.50 / $0.075 / $7.50`), **Gemini 3.8 Flash** (`$0.75 / $0.075 / $3.75` intro through 2026-12-31 UTC; `$1.50 / $0.15 / $7.50` from 2027-01-01 UTC), and **Gemini 3.5 Flash Lite** (`$0.30 / $0.03 / $2.50`), and calibrates **Gemini 4 Neon** (`$3.00 / $0.15 / $15.00`), **Hydrogen** (`$1.50 / $0.075 / $7.50`), **Carbon / Argon** (`$2.00 / $0.10 / $10.00` intro through 2026-11-30 UTC; `$4.00 / $0.20 / $20.00` from 2026-12-01 UTC, including the `g1-pro` alias) as flat 1M-context rates alongside version- and era-aware **Claude Opus / Sonnet** (4.x / 5.0 / 5.5–5.6) tiers for accurate weekly quota estimation.
+  - Hardens model matching and timestamp anchoring: normalizes underscore/dot/space separators, prioritizes `modelId` over conflicting `modelName`, guards against non-finite token counts (`Infinity`/`NaN`), anchors each request's pricing era on `min(stepTss)` while inheriting `max(stepTss)` for untimed follow-ups, and decouples pricing era from mutable file `mtimeMs`.
+  - Bumps the persistent Heatmap disk cache schema to `v2` (`HEATMAP_DISK_CACHE_VERSION = 2`) so stale `v1` cost totals recalculate automatically on upgrade, and fixes a delayed async `unlink` race when `clearCache()` is immediately followed by a synchronous `getSnapshot()`.
+
+---
+
+## [v2.1.8](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.8) — 2026-12-21
+
+### 中文
+
+- **简化 Orchestrator 与底栏透镜的新版 Gemini 元素代号（`model_routing.mjs` / `ui.mjs` v82）**：
+  - 将显示名前缀清理规则从 `^Gemini 4 ` 放宽为 `^Gemini (?:4 )?(?=[A-Za-z])`，使 Antigravity 新版去掉版本号的元素命名（如 `Gemini Helium (High)`、`Gemini Neon (High)`、`Gemini Hydrogen (High)`、`Gemini Carbon (High)`）在底栏透镜与模型分工中统一精简显示为 `Helium` / `Neon` / `Hydrogen` / `Carbon`（同时保留 `3.8 Flash` 与裸 `Gemini` 不受影响）。
+  - 新增 `KNOWN_MODEL_NUMS[1556]`（`gemini-4-helium`）与 `helium` slug 兜底，拆分 `explicitName` / `resolvedName` 修复仅含 `modelId` 时 slug 兜底失效的问题，并同步增强 `parseComposerOrchestrator` 对括号内 `Gemini ` 前缀与 `Helium` 的识别，确保 Orchestrator 规划/执行阶段精准匹配。
+
+### English
+
+- **Streamlined Versionless Gemini Element Codenames in Orchestrator & Prism Lens (`model_routing.mjs` / `ui.mjs` v82)**:
+  - Broadens prefix stripping from `^Gemini 4 ` to `^Gemini (?:4 )?(?=[A-Za-z])` so versionless Antigravity display names (`Gemini Helium (High)`, `Gemini Neon (High)`, `Gemini Hydrogen (High)`, `Gemini Carbon (High)`) render concisely as `Helium` / `Neon` / `Hydrogen` / `Carbon` in the Orchestrator pill and routing breakdown while keeping `3.8 Flash` and bare `Gemini` intact.
+  - Adds `KNOWN_MODEL_NUMS[1556]` (`gemini-4-helium`) and `helium` slug fallback, separates `explicitName` from `resolvedName` so `modelId`-only fallback works reliably, and strips `Gemini ` inside `parseComposerOrchestrator` parenthesized planner labels for accurate active-step matching.
+
+---
+
+## [v2.1.7](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.7) — 2026-12-19
+
+### 中文
+
+- **棱镜流光改为纯 GPU 合成旋转（`optical_theme.mjs` v25）**：
+  - 移除触发 60fps 主线程软件重绘的 `@property --agy-prism-angle` 与 `@keyframes agy-opt-prism-spin`，改为 `aria-hidden="true"` 独立合成层内的 `240×240` 静态 `conic-gradient` 纹理配合 GPU 合成 `transform: translate3d(-50%, -50%, 0) scale(6.5) rotate(...)` 旋转；空闲时释放 `will-change` 与动画，窗口隐藏自动休眠，读屏（`screenReaderMode`）开启下显著降低主线程与核显负担。
+  - 排队卡片外圈流光层仅在有效几何尺寸时挂载并在移除时立即清理，保持 `.hidden-if-empty:empty` 原生语义且消除零尺寸反复重建。
+- **全面节流观察器与指针追踪、修复短代码块无限回流（`optical_theme.mjs` v25 / `heatmap_ui.mjs` v39 / `deck_injector.mjs` `data-deck-ver="133"`）**：
+  - `optical_theme.mjs`、`heatmap_ui.mjs` 与 Prism Lens 浮层的 `pointermove` 全部合帧至 `requestAnimationFrame`（每帧最多一次布局读取，离开/失焦/销毁自动取消）。
+  - `codeObserver` 过滤自身注入节点、`rAF + 50ms` 节流并支持窗口隐藏暂停与恢复重同步；`scanStreamingInk` 改为仅扫描变更节点的增量模式（溢出 128 自动回退全量一次、释放断连引用、`inkWaves` 限流 ≤ 48）；`deck_injector.mjs` 的 `uiObserver` 过滤流式正文子树并增加 `100ms + rAF` 节流与可见恢复补偿。
+  - 短代码块（`<36` 行 `<pre>`）使用无数组分配的 `countLinesFast` 并记入 `WeakMap`，跳过语义非表头兄弟节点，候选表头改由共享 `ResizeObserver` 按需提升（自动校验相邻关系与回收），彻底消除定时轮询强制同步回流。
+- **Heatmap 持久化磁盘缓存与非阻塞分片扫描（`heatmap.mjs` / `server.mjs`）**：
+  - 新增带结构校验、时区失效校验、30s 尾部节流异步原子落盘及代际/修订号防竞态的磁盘记录缓存（`~/.gemini/config/agy-prism-ui/heatmap-cache-v1.json`），重启冷扫百倍级提速。
+  - 新增时间片让出式 `getSnapshotAsync()`（每 `12ms` 让出事件循环、合并并发 `force` 请求、让出后重检新增 `-wal`），`/api/heatmap`、Injector 与启动预热全链路改为非阻塞异步扫描；`steps` 时间戳解码升级为有界零 `Map` 分配的 `readStepTimestampSec()` + 流式 `.iterate()`。
+
+### English
+
+- **GPU-Composited Prism Halo Rotation (`optical_theme.mjs` v25)**:
+  - Replaces main-thread 60fps `@property --agy-prism-angle` conic-gradient repaints with `aria-hidden="true"` composited marquee layers rotating a static `240×240` `conic-gradient` texture via GPU `transform: translate3d(-50%, -50%, 0) scale(6.5) rotate(...)`, releasing `will-change` when idle and pausing when hidden for substantially lower renderer/GPU CPU usage—especially with `screenReaderMode` enabled.
+  - Gates queued-card prism layers on valid geometry and removes them immediately on card removal so `.hidden-if-empty:empty` stays intact with zero repeated rebuilds.
+- **Throttled Observers & Pointer Tracking + Short Code Block Reflow Fix (`optical_theme.mjs` v25 / `heatmap_ui.mjs` v39 / `deck_injector.mjs` `data-deck-ver="133"`)**:
+  - Coalesces `pointermove` listeners across `optical_theme.mjs`, `heatmap_ui.mjs`, and Prism Lens popovers into `requestAnimationFrame` (canceling cleanly on leave/blur/dispose).
+  - Throttles `codeObserver` (`rAF + 50ms`), skips self-injected mutations, switches `scanStreamingInk` to incremental mutated-node scanning (with overflow full-scan fallback, detached-root release, and 48-wave cap), and pauses/resyncs across hidden tabs; filters streaming prose mutations in `deck_injector.mjs`'s `uiObserver` with `100ms + rAF` throttling and `visibilitychange` recovery.
+  - Eliminates repeated forced synchronous reflows on short (`<36`-line) `<pre>` blocks via allocation-free `countLinesFast`, `WeakMap` caching, non-header tag skipping, and a shared adjacency-verified `ResizeObserver` for candidate headers.
+- **Persistent Disk Cache & Non-Blocking Chunked Heatmap Scanning (`heatmap.mjs` / `server.mjs`)**:
+  - Adds a schema- and timezone-validated persistent disk record cache (`~/.gemini/config/agy-prism-ui/heatmap-cache-v1.json`) with revision-safe trailing async atomic persistence, dramatically accelerating post-restart cold scans.
+  - Introduces time-sliced `getSnapshotAsync()` (`12ms` slices, coalesced concurrent `force` refreshes, post-yield WAL rechecks) across `/api/heatmap`, deck injection, and startup warmup, alongside a bounded zero-`Map` protobuf timestamp reader (`readStepTimestampSec`) and streaming `steps` iteration.
+
+---
+
+## [v2.1.6](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.6) — 2026-12-13
+
+### 中文
+
+- **优化额度轮询触发信号与多窗口调度（`server.mjs` / `quota_poller.mjs`）**：
+  - 修复传入 `fetchQuota` 的状态字段：`totalRequestCount` 按实际请求/重试尝试次数计数（不受 `showTurnMetrics` 开关影响），`hasActiveStep` 改为基于当前执行边界作用域统计以避免历史遗留步骤锁死 `2s` 活跃轮询，并暴露 `requestErrorStepIndex` 作为错误变更标识。
+  - 将紧急状态基线改为按 `convId` 隔离的 32 槽 LRU `Map`（含冷启动并发期记录）与单调递增序列比较，避免多窗口交替轮询互冲信号；将 `inlineWaitMs` 调整为所有并发/顺序窗口共享 `350ms` 截止时间（避免多窗口串口阻塞 `1s` Injector 周期），在慢 RPC 按发起时刻计算 TTL 的同时增加 `minGapMs: 500ms` 下限防止零间隔连发。
+- **隔离排队消息卡片（`Queued Messages`）的棱镜流光渲染（`optical_theme.mjs` v23）**：
+  - 修复错误/额度耗尽横幅与 `[data-testid="queued-messages-card"]` 同处于 `.hidden-if-empty` 容器时外圈流光错扩至上方错误横幅的问题：改在父容器建立 `position: relative; isolation: isolate` 包含块，将 `::after` 沉至 `z-index: -1`（不覆写兄弟元素定位），并按排队卡片相对父容器内边距框精确追踪 `--agy-q-top` / `--agy-q-left` / `--agy-q-width` / `--agy-q-height`（扣减 `clientTop` / `clientLeft` 边框厚度、补偿 `3.5px` 径向梯度中心，并配合 `ResizeObserver`、未就绪透明守卫及零尺寸自动清理与静默字符流零额外布局读取）。
+
+### English
+
+- **Responsive Quota Polling Signals & Multi-Window Scheduling (`server.mjs` / `quota_poller.mjs`)**:
+  - Fixes stale signals passed into `fetchQuota`: counts retry-aware recorded request attempts via `totalRequestCount` (independently of `showTurnMetrics`), scopes `hasActiveStep` to the active user/executor turn boundary so orphaned historical steps cannot lock idle sessions in `2s` polling, and exposes `requestErrorStepIndex` for error transition keys.
+  - Tracks urgent per-conversation baselines in a 32-entry LRU `Map` (including during cold-start loads) with monotonic sequence comparison, shares a single `350ms` `inlineWaitMs` deadline across sequential callers so multi-window ticks are never overrun, and enforces a `minGapMs: 500ms` completion floor alongside start-relative TTL calculation.
+- **Isolated Prism Halo for `Queued Messages` Card (`optical_theme.mjs` v23)**:
+  - Prevents error/quota banners sharing `.hidden-if-empty` with `[data-testid="queued-messages-card"]` from hijacking the outer prism bloom: establishes a guaranteed `position: relative; isolation: isolate` containing block on `.hidden-if-empty` and sinks `::after` to `z-index: -1` (preserving native sibling positioning), while syncing exact card bounds (`--agy-q-top/left/width/height`, subtracting `clientTop`/`clientLeft`, compensating the `3.5px` gradient center, gating unmeasured states, keeping stationary pointers aligned via `ResizeObserver`, and avoiding layout reads during unrelated text streaming).
+
+---
+
+## [v2.1.5](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.5) — 2026-12-12
+
+### 中文
+
+- **优化请求失败 Prism Lens 详情浮窗（`ui.mjs` v81 / `deck_injector.mjs` `data-deck-ver="132"`）**：移除报错圆角按钮上重复触发的 `.agy-opt-tip` 悬浮气泡，仅保留与其他 Prism Lens 一致的点击固定面板；将 `.dk-error-pop` 宽度放宽至 `min(340px, ...)`、缩小说明与原始报错细节字号（`12px` / `11px`）、开启面板文字选中复制，并在固定浮窗内拖选越界时防误关。
+- **Antigravity 2.40.0 兼容修复**：
+  - **Insights 子智能体计数去误判（`heatmap.mjs`）**：解析 `parent_references.data` 中的 `cascade_id`（字段 6），排除主会话在 `/compact` 后写入的自引用记录，保留无 `data` 列的旧库兜底。
+  - **收起侧边栏时同步 Insights 左侧留白（`heatmap_ui.mjs` v38 / `deck_injector.mjs`）**：监听 `.agy-sheet[data-sidebar-closed]` 并通过继承变量 `--agy-hm-gap-left` 同步 `8px` 左边距。
+  - **补充 2.40.0 模型编号与消除静默刷新冗余写入（`model_routing.mjs` / `turn_ui.mjs`）**：补全 `1530`（`gemini-4-hydrogen-tiered-high`）与 `1427`（`gemini-4-carbon`）兜底映射，并将 `renderTurnMetrics` 改为幂等更新（跳过未变化的 `data-agy-tip` 重写）。
+- **版本收口**：包含此前覆盖合入 `v2.1.4` 的 `Insights` 原生 `Plugins` 壳层与 `0.5px` 描边对齐、即时 `/compact` 刷新、全表面过载变色及静默零 DOM 变更修复，方便已安装早期 `v2.1.4` 的用户统一自动升级。
+
+### English
+
+- **Refined Request Failure Prism Lens Popover (`ui.mjs` v81 / `deck_injector.mjs` `data-deck-ver="132"`)**: Removes the duplicate `.agy-opt-tip` hover tooltip on the error pill so only the click-to-pin `.dk-error-pop` appears; widens the popover to `min(340px, ...)`, shrinks muted detail and raw diagnostic font sizes (`12px` / `11px`), enables text selection & copying inside the popover, and prevents overshoot drag-selection from dismissing a pinned popover.
+- **Antigravity 2.40.0 Compatibility Fixes**:
+  - **Accurate Subagent Detection in Insights (`heatmap.mjs`)**: Decodes `parent_references.data` cascade IDs (field 6) so self-referencing entries written after `/compact` on main conversations are no longer counted as subagents, while preserving legacy schema fallback.
+  - **Collapsed-Sidebar Left Gap Parity for Insights (`heatmap_ui.mjs` v38 / `deck_injector.mjs`)**: Mirrors `.agy-sheet[data-sidebar-closed]` onto `--agy-hm-gap-left` (`8px`) so the Insights inset card matches native spacing when the sidebar collapses.
+  - **New Model ID Fallbacks & Idempotent Turn Tooltip Updates (`model_routing.mjs` / `turn_ui.mjs`)**: Adds `1530` (`gemini-4-hydrogen-tiered-high`) and `1427` (`gemini-4-carbon`) fallback mappings and makes `renderTurnMetrics` skip redundant `title` writes when `data-agy-tip` already matches.
+- **v2.1.4 Post-Release Rollup**: Incorporates all fixes previously rolled into `v2.1.4` (native `Plugins`-matching Insights inset shell & `0.5px` border, immediate post-`/compact` refresh, full-surface overload colors, and zero idle DOM mutations) so early `v2.1.4` users upgrade cleanly.
+
+---
+
+## [v2.1.4](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.4) — 2026-12-08
+
+### 中文
+
+- **修复 Antigravity 2.38 侧边栏表面配色与 `New Conversation` 按钮样式**：`optical_theme.mjs`（v21）补全 `--shell`、`--shell-canvas` 与 `--onyx-*` 变量映射，使侧边栏与标题栏壳层正确随 Frost / Ivory / Noir / Graphite 主题切换，并为 `New Conversation` 提供克制的中性卡片浮起质感与主/次层级。
+- **统一侧边栏 `Insights` 导航视觉风格与对齐**：`deck_injector.mjs`（`data-deck-ver="130"`）将 `#agy-heatmap-nav-btn` 对齐至原生 `gap-2 px-2.5` 与 `text-foreground`，并将图标更换为与 `Plugins` / `Automations` 一致的 `16×16` 空心细线条图标。
+- **动态缓存过期提示（纯本地只读统计）**：`heatmap.mjs` 复用现有 SQLite 只读扫描按具体子模型（`modelId`）统计近 30 天未压缩请求间隔命中率，结合家族先验平滑与加权单调递减回归（PAVA）动态推算存活概率，经 `server.mjs` / `deck_injector.mjs` 传入 `ui.mjs` 驱动底栏透镜告警并在 Tooltip 展示预计存活率与本地样本数。
+- **修复 `Insights` 顶部 KPI 卡片展开浮窗对齐**：`heatmap_ui.mjs`（v37）调整 `.hm-kpi-pop` 为 `left: -1px`、`min-width: calc(100% + 2px)` 与匹配内边距，使展开详情浮窗与上方 KPI 卡片左右对齐。
+- **一次性统一全插件悬浮详情框风格**：在 `ui.mjs`（v79）中实现 `OPTICAL_TOOLTIP_CSS` 与 `bindOpticalTooltips`，全面接管 Prism Lens、`Overview → Telemetry`（`overview_ui.mjs` v10）、`Insights` 与侧栏统计/设置页（含 `.metric-help`）的所有悬浮详情，彻底消除系统原生尖角黑边 `title` 提示框。
+- **手动 `/compact` 后即时刷新上下文占用**：`history.mjs`（`requestBoundaryStep` + 单调去重压缩计数）与 `server.mjs` 在最新已完成压缩检查点（`step_type = 23`）晚于最后一次计费步骤时即时回落当前上下文估算，并仅清理压缩前的过载报错状态。
+- **全表面上下文过载变色修复**：为侧栏光学主题补全 `color-scheme` 与 `body[data-context-tone]` 样式、修复侧栏 `uiVersion`（`115`）检查，并在 `deck_injector.mjs` 与 `overview_ui.mjs`（含折叠态徽章）同步生效 `80%` 黄 / `95%` 红告警色。
+- **消除空闲态无效 DOM 写入（修复光标抖动）**：对 `optical_theme.mjs`（v21）、`ui.mjs`（v79）、`overview_ui.mjs`（v10）与 `deck_injector.mjs`（`data-deck-ver="130"`）的所有周期性样式/属性/布局写入加变更守卫与 `layoutSig` 缓存，使空闲态宿主文档 DOM 变更降至 `0`。
+- **全局术语与文档同步**：将更新日志、四语言 README、脚本与说明中插件自身界面统一规范为 **Prism Lens / 底栏透镜**，并将四语言 README 缓存过期说明同步为动态概率估算口径。
+- **对齐 Antigravity 原生 `Plugins` 壳层与标题栏避让（`heatmap_ui.mjs` v37 / `deck_injector.mjs`）**：窗口内嵌模式下新增与侧边栏连续的 `46px` `--shell-canvas` 可拖拽标题栏条（`.hm-shell-bar`）、`12px` 圆角内嵌卡片容器（`.hm-sheet`，`margin: 0 8px 8px var(--card-gap-left, 0px)`）、`0.5px` 细灰/浅白内描边（`.hm-sheet::after`）与 `no-drag` 滚动区 `.hm-wrap`，避免标题栏拖拽区（`y <= 48`）与原生窗口控制按钮遮挡 Insights 顶栏操作区。
+
+### English
+
+- **Antigravity 2.38 Sidebar Shell & `New Conversation` Card Fix**: `optical_theme.mjs` (v21) maps `--shell`, `--shell-canvas`, and `--onyx-*` tokens cleanly across Frost / Ivory / Noir / Graphite palettes and restores crisp elevated neutral card styling on `New Conversation`.
+- **Unified Sidebar `Insights` Nav Icon, Color & Alignment**: `deck_injector.mjs` (`data-deck-ver="130"`) aligns `#agy-heatmap-nav-btn` to native `gap-2 px-2.5` and `text-foreground` with a `16×16` hollow thin-stroke analytics icon matching `Plugins` and `Automations`.
+- **Dynamic Per-Model Cache Expiry Estimation (Local Read-Only)**: `heatmap.mjs` piggybacks on its read-only SQLite scan to aggregate 30-day same-model request interval survival per `modelId` using Beta prior smoothing and weighted PAVA monotonic decay, wiring localized survival estimates and sample counts through `server.mjs` and `deck_injector.mjs` into `ui.mjs`.
+- **Aligned Insights KPI Popover Width**: `heatmap_ui.mjs` (v37) aligns `.hm-kpi-pop` flush with `.hm-card` outer borders and horizontal padding.
+- **Unified Optical Glass Tooltips Across All Surfaces**: `ui.mjs` (v79) introduces `OPTICAL_TOOLTIP_CSS` and `bindOpticalTooltips`, replacing native OS sharp-bordered `title` boxes with frosted-glass rounded tooltips across Prism Lens, `Overview → Telemetry` (`overview_ui.mjs` v10), `Insights` (`heatmap_ui.mjs` v37), and Sidebar Stats (`server.mjs`, including `.metric-help`).
+- **Immediate Context Refresh After Manual `/compact`**: `history.mjs` (`requestBoundaryStep` + monotonic deduplicated compaction tracking) and `server.mjs` immediately recompute active context from the latest completed checkpoint (`step_type = 23`) when it postdates the last billed step, clearing only pre-compaction context-overflow errors.
+- **Full-Surface Context Overload Warning Colors**: Adds `color-scheme` and `body[data-context-tone]` sidebar rules, fixes sidebar `uiVersion` (`115`), and applies `80%` yellow / `95%` red warning colors consistently across Prism Lens (`deck_injector.mjs`) and `Overview → Telemetry` (`overview_ui.mjs`, including the collapsed badge).
+- **Zero Idle-State DOM Mutations (Eliminating Cursor Twitching)**: Adds change guards and `layoutSig` layout caching across `optical_theme.mjs` (v21), `ui.mjs` (v79), `overview_ui.mjs` (v10), and `deck_injector.mjs` (`data-deck-ver="130"`) so idle polling produces zero light-DOM mutations.
+- **Terminology & Docs Synchronization**: Standardizes all self-referential UI naming on **Prism Lens** and updates 4-language README cache expiry descriptions to reflect per-model dynamic survival estimation.
+- **Native `Plugins`-Matching Insights Inset Shell & `0.5px` Hairline Border (`heatmap_ui.mjs` v37 / `deck_injector.mjs`)**: Renders a continuous `46px` `--shell-canvas` draggable titlebar strip (`.hm-shell-bar`) above a `12px`-rounded `.hm-sheet` inset card (`margin: 0 8px 8px var(--card-gap-left, 0px)`) with a fixed `0.5px` inset hairline border (`.hm-sheet::after`) and a `no-drag` `.hm-wrap` scroll surface, matching Antigravity's native `Plugins` page pixel-for-pixel and keeping top-right actions clear of the frameless drag strip.
+
+---
+
+## [v2.1.3](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.3) — 2026-12-05
+
+### 中文
+
+- **Prism Lens 浮窗居中对齐**：`deck_injector.mjs`（`data-deck-ver="127"`）优化 `_layoutPopovers()` 定位计算，使底栏透镜触发的 Insights / Overview / Prism Lens 浮窗相对窗口宽度居中展示。
+- **配额网格对齐与 Insights 日历浮窗精简**：
+  - `server.mjs` 在窄栏统计视图（`@container stats (max-width: 419.98px)`）中通过 CSS `subgrid` 统一各分组配额行三列对齐，并将 `.quota-mid` 调整为左对齐。
+  - `heatmap_ui.mjs`（v33）精简 `buildDayPopInner()`：无活动日省略 4 格统计与堆叠条，零值时隐藏 Cache / Cost 格并让相邻奇数格占满整行宽度。
+- **光学主题后台休眠与宿主样式兼容**：`optical_theme.mjs`（v15）新增隐藏窗口 `visibilitychange` 触发 `0fps` 动画休眠（`data-agy-opt-hidden="1"`）、Antigravity `2.38.0` `.agy-overlay [role="switch"]` 开关样式豁免，以及宽 Markdown 表格容器自动横向滚动（`overflow-x: auto`）。
+- **宿主 DOM 选择器集中管理与兼容测试**：新增 `host_selectors.mjs` 统一维护 Antigravity 宿主 DOM 选择器，并在 `deck_injector.mjs` / `optical_theme.mjs` 与 `test/host-compat.test.mjs` 中补充 `2.37` / `2.38` 夹具校验。
+- **更新器限流窗口持久化**：`updater.mjs` 持久化 GitHub API `403` / `429` 限流冷却窗口（`apiRateLimitUntil`），冷却期内自动跳过冗余 API 请求并在恢复 `200`/`304` 后清除标记。
+
+### English
+
+- **Centered Prism Lens Popovers**: `deck_injector.mjs` (`data-deck-ver="127"`) updates `_layoutPopovers()` positioning so footer Lens popovers (Insights / Overview / Prism Lens) center cleanly within the window.
+- **Quota Subgrid Alignment & Insights Popover Cleanup**:
+  - `server.mjs` aligns quota rows across groups via CSS `subgrid` in narrow `@container stats (max-width: 419.98px)` sidebars and left-aligns `.quota-mid`.
+  - `heatmap_ui.mjs` (v33) simplifies `buildDayPopInner()`: omits the 4-cell stat grid and breakdown bar on zero-activity days, hides zero Cache / Cost cells, and lets an odd trailing cell span the full row.
+- **Optical Theme Idle Sleep & Host Style Compatibility**: `optical_theme.mjs` (v15) adds `visibilitychange`-driven `0fps` animation sleep (`data-agy-opt-hidden="1"`) when hidden, exempts Antigravity `2.38.0` `.agy-overlay [role="switch"]` controls from button pill overrides, and enables `overflow-x: auto` on wide Markdown tables.
+- **Centralized Host Selector Registry & Fixture Tests**: Adds `host_selectors.mjs` as the single registry for host DOM selectors across `deck_injector.mjs` and `optical_theme.mjs`, backed by Antigravity `2.37` / `2.38` DOM compatibility tests in `test/host-compat.test.mjs`.
+- **Persisted Updater Rate-Limit Cooldown**: `updater.mjs` persists `apiRateLimitUntil` across GitHub API `403`/`429` responses to skip redundant API checks until the reset window passes, clearing it upon `200`/`304`.
+
+---
+
+## [v2.1.2](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.2) — 2026-12-04
 
 ### 中文
 

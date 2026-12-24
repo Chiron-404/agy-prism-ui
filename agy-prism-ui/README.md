@@ -1,4 +1,4 @@
-# Agy Prism UI (`agy-prism-ui` · v2.1.2-pre)
+# Agy Prism UI (`agy-prism-ui` · v2.2.0)
 
 > **Provenance, Non-Originality & Credits (`IMMO-CHIRON` · `GNU GPL-3.0`)**
 >
@@ -14,10 +14,10 @@
 - **Optical UI**: Light (`Frost`, `Ivory`) and Dark (`Noir`, `Graphite`) optical palettes, frosted-glass surfaces, Gemini Prism pointer/typing/queued halo marquee, smooth stream fade-in, and sticky/foldable code blocks (`optical_theme.mjs`).
 - **4-Locale UI & Built-in Switcher**: Complete `zh-CN` / `zh-TW` / `en` / `ja` localization across all telemetry panels, Insights dashboard, and code-folding controls, with a live **`简中 / 繁中 / EN / 日本語`** language switcher inside Insights **Appearance** and a built-in **Stable / Preview / Dev** 3-channel hot updater.
 - **Insights**: Compact Home activity strip (`1×14` / `6×14` with blue default gradient), full 52-week dashboard (`Sun / Tue / Thu / Sat`), daily requests/thinking/cost popover, and per-conversation token & cost breakdown in sidebar hover previews.
-- **Overview Telemetry (`Overview → Telemetry`)**: Clicking the composer Context & Speed Lens toggles Antigravity's right-hand Overview panel and expands the compact `Telemetry` drawer (kept cleanly at native `320px` panel width), showing Step Model routing, context/cache breakdown, context & TPS trend charts, and click-to-expand **Turn History** and **Request History** drawers (`overview_ui.mjs`).
+- **Overview Telemetry (`Overview → Telemetry`)**: Clicking the composer Context & Speed Lens toggles Antigravity's right-hand Overview panel and expands the compact `Telemetry` drawer (kept cleanly at native `320px` panel width), showing Step Model routing, spawned **Subagents** (grouped `run_workflow` batches, resolved models, telemetry & one-click navigation), context/cache breakdown, context & TPS trend charts, and click-to-expand **Turn History** and **Request History** drawers (`overview_ui.mjs`).
 - **Prism Lens (Composer Footer & Popovers)**:
-  - **Step Model Lens**: Displays live active model, thinking effort tier (`Low` / `Medium` / `High` / `XHigh` / `auto`), step thinking tokens, and Orchestrator `Plan` / `Execute` / `Direct` routing breakdown.
-  - **Context & Speed Lens**: Live context usage %, generation speed (`tok/s`), breathing speed dot, cache expiry indicator (`3m` / `4m+`), compaction-line overload warning (`80%` / `95%+`), and click-to-open Overview Telemetry shortcut.
+  - **Step Model & Subagent Lens**: Displays live active model, thinking effort tier (`Low` / `Medium` / `High` / `XHigh` / `auto`), step thinking tokens, and Orchestrator `Plan` / `Execute` / `Direct` routing breakdown. Inside subagent conversations (both side-by-side subagent panes and Full View), automatically mounts an independent subagent Lens showing the resolved model, effort tier, role/type, requested→actual model mapping, and subagent context/speed while hiding redundant quota pills.
+  - **Context & Speed Lens**: Live context usage %, generation speed (`tok/s`), breathing speed dot, dynamic per-model cache expiry indicator (local read-only Beta + PAVA estimation, `3m` / `4m+` fallback), compaction-line overload warning (`80%` / `95%+`), and click-to-open Overview Telemetry shortcut.
   - **Quota Lens**: Matched model pool quotas (`5 Hours` and `Weekly`) with reset countdowns (automatically hidden on Cloud pay-as-you-go accounts).
   - **Request Failure Lens**: Appears when a request fails, classifying `Quota exhausted`, `Rate limited` (`429`), `Disconnected`, `Authentication error`, `Service busy`, or `Unknown reason` with raw diagnostics.
   - **4-level narrow-width fallback**: Degrades progressively on narrow composers while prioritizing speed visibility and zero overlap.
@@ -32,7 +32,7 @@
 - **Compaction-aware breakdown**: Computes active context usage from the latest billed turn (`uncached_input + cached_input`) and resets 4-category accumulation (`Turn0`, `Read`, `Think`, `Write`) at the latest compaction checkpoint (`step_type = 23` or token-drop fallback).
 - **Generation speed**: `total output ÷ (TTFT + streaming time)` for the latest completed model request (`output = reply + thinking`; excludes tool execution; missing or zero timings yield `—`).
 - **Turn metrics**: Aggregates elapsed wall-clock time (including queueing, waits, and tool execution), request count (recorded retries included; pure preflight/injected responses excluded), `Write`, and `Think` tokens starting from the latest sent user message.
-- **Cache expiry estimate**: The 3m warning / 4m cold status is estimated locally from elapsed time since the last recorded step; actual cache hits depend on the server.
+- **Cache expiry estimate**: Estimated locally per `modelId` from read-only 30-day SQLite history using model-family Beta prior smoothing and weighted PAVA monotone decay (<70% warning, <35% cold; falls back to 3m / 4m when unavailable); actual cache hits depend on the server.
 
 ## Install / Update / Uninstall
 
@@ -52,7 +52,7 @@ Run the scripts from the repository root:
 - **Primary Upstream Codebase — [Lumidarin/agy-capsule](https://github.com/Lumidarin/agy-capsule)** (`Copyright (c) 2026 Lumidarin`, MIT License): Core sidecar telemetry, SQLite/protobuf parser, CDP footer injector, settings store, self-reload watcher, and install scripts are derived from `agy-capsule` and redistributed under GNU GPL-3.0. Carries forward upstream credits to [z21100644's PR #1](https://github.com/Lumidarin/agy-capsule/pull/1) and [Krwaby123's PR #2](https://github.com/Lumidarin/agy-capsule/pull/2).
 - **Optical UI Inspiration — [RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism)** (`Copyright (C) 2026 RMvdesi`, GPL-3.0-only): Optical palettes, smoked-glass surfaces, Gemini Prism halo marquee, ink-fade motion, and foldable code blocks were clean-room implemented in `optical_theme.mjs`.
 - **Insights Heatmap Inspiration — [rayeesoft/context-lens](https://github.com/rayeesoft/context-lens)** (`Copyright (c) 2026 rayeesoft`, MIT License): 52-week token activity heatmap and usage/cost breakdown were clean-room implemented in `heatmap.mjs` / `heatmap_ui.mjs`.
-- **AI Assistance & Code Review**: Developed with **Google Antigravity (Gemini)** (core modifications, clean-room Optical UI / Insights / Overview Telemetry, tests) and audited with **OpenAI Codex / ChatGPT** (independent code review & robustness audit).
+- **AI Assistance & Code Review**: Developed with **Google Antigravity (Gemini)** (core modifications, clean-room Optical UI / Insights / Overview Telemetry, tests), audited with **OpenAI Codex / ChatGPT** (independent code review & robustness audit), and second-opinion reviewed with **MiniMax** (static review for CSS stacking, lifecycle cleanup, and edge-case logic).
 
 ## License
 

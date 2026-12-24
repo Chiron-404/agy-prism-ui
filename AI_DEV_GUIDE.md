@@ -15,6 +15,7 @@ agy-prism-ui/
     ├── sidecar.json                         # Sidecar entrypoint & restart_policy: "always"
     ├── server.mjs                           # HTTP pages/APIs, SQLite protobuf telemetry, LS quota
     ├── deck_injector.mjs                    # CDP WebSocket transport & renderer bundle injector
+    ├── host_selectors.mjs                   # Centralized Antigravity Desktop host DOM selector registry
     ├── optical_theme.mjs                    # Optical palettes, prism halo, stream fade, code tools
     ├── overview_ui.mjs                      # Right-hand Overview -> Telemetry drawer (Shadow DOM)
     ├── heatmap.mjs                          # Multi-source SQLite aggregator & dynamic color grading
@@ -48,6 +49,9 @@ agy-prism-ui/
    - `stable`: GitHub Release with `prerelease: false` & tag `vX.Y.Z` (published as `Latest`).
    - `preview`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-beta.N` / `-rc.N`.
    - `dev`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-dev` / `-dev.N` (built from the `develop` branch).
+5. **Component Naming & Legacy Compatibility**:
+   - Composer-footer telemetry controls are named **`Prism Lens`** (`zh-CN`: `底栏透镜` / `Prism Lens`; `zh-TW`: `底欄透鏡` / `Prism Lens`; `en`: `Prism Lens` / `Lens`; `ja`: `Prism Lens` / `レンズ`).
+   - Retain `Lumidarin/agy-capsule` in upstream provenance/license notices (`NOTICE`, `THIRD_PARTY_NOTICES.md`, README Credits) and keep legacy migration/cleanup keys (`agy-capsule`, `__agyCapsule*`, `agyCapsule.hmCacheV1`, `AGY_CAPSULE_PLUGINS_DIR`) intact in code for backward compatibility.
 
 ---
 

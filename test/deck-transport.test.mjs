@@ -52,7 +52,7 @@ test('CDP installs code once, skips unchanged payloads, updates on navigation, a
   }
 });
 
-test('capsule overflow priority keeps token speed visible ahead of context and weekly quota', () => {
+test('lens overflow priority keeps token speed visible ahead of context and weekly quota', () => {
   const { code } = buildRuntimeBundle(1);
   assert.ok(code.includes('dk-hide-ctx-metric'));
   assert.ok(code.includes("const ctxHideCls = !pillSpeed.hidden ? 'dk-hide-ctx-metric' : 'dk-hide-cval';"));
@@ -63,9 +63,14 @@ test('Insights nav button preserves hover feedback, mutually exclusive active st
   const { code } = buildRuntimeBundle(1);
   assert.ok(code.includes('HM_NAV_IDLE_CLS'));
   assert.ok(code.includes('HM_NAV_ACTIVE_CLS'));
+  assert.ok(code.includes('gap-2 px-2.5 rounded-lg py-1.5'));
+  assert.ok(code.includes('bg-transparent text-foreground hover:bg-sidebar-muted'));
+  assert.ok(code.includes('stroke-width="1.55"'));
+  assert.ok(code.includes("navBtn.dataset.iconVer !== HM_NAV_ICON_VER"));
+  assert.ok(code.includes('bindOpticalTooltips'));
+  assert.ok(code.includes('OPTICAL_TOOLTIP_CSS'));
   assert.ok(code.includes('shrink-0 w-full'));
   assert.ok(!code.includes('flex-grow w-full'));
-  assert.ok(code.includes('hover:bg-sidebar-muted hover:text-foreground'));
   assert.ok(code.includes('dataset.agyHmOpen'));
   assert.ok(!code.includes('.replace(/\\bbg-sidebar-muted\\b/g'));
 
@@ -168,6 +173,8 @@ test('Insights nav button preserves hover feedback, mutually exclusive active st
 
 test('context lens pins on click, expands to Overview telemetry via top-right button, and renders compaction marker', () => {
   const { code } = buildRuntimeBundle(1);
+  assert.ok(code.includes('__agyPrismHostSelectors'));
+  assert.ok(code.includes('pill.left + (pill.width - width) / 2'));
   assert.ok(code.includes('openOverviewTelemetry'));
   assert.ok(code.includes('btnOpenOverview'));
   assert.ok(code.includes('openOverviewTelemetry?.({ forceOpen: true })'));
@@ -185,12 +192,17 @@ test('context lens pins on click, expands to Overview telemetry via top-right bu
   assert.ok(!UI_HTML.includes('agy-prism-ui:select-view'));
   assert.ok(UI_HTML.includes('progress-track-fill'));
   assert.ok(UI_HTML.includes('id="compact-mark"'));
+  assert.ok(UI_HTML.includes('id="subagents-root"'));
 
   const overview = createOverviewRenderer();
-  assert.equal(overview.version, 7);
+  assert.equal(overview.version, 11);
   const ovSrc = createOverviewRenderer.toString();
   assert.ok(ovSrc.includes('ov-context-card'));
+  assert.ok(ovSrc.includes('ov-subagents-root'));
   assert.ok(ovSrc.includes('ov-history-root'));
+  assert.ok(code.includes('navigateToConversation'));
+  assert.ok(code.includes('resolveActiveStepModel'));
+  assert.ok(code.includes('data-phase="subagent"'));
   assert.ok(ovSrc.includes('progress-track-fill'));
   assert.ok(ovSrc.includes('ov-compact-mark'));
   assert.ok(ovSrc.includes('contain: inline-size'));
@@ -225,6 +237,9 @@ test('toView renders --% for null quota remainingFraction, computes compactMarkP
   assert.equal(toView({ contextTokens: 1000, maxContextTokens: 1_000_000, compactionThresholdTokens: 840_000 }).compactMarkPct, 84);
   assert.equal(toView({ contextTokens: 1000, maxContextTokens: 200_000, compactionThresholdTokens: 200_000 }).compactMarkPct, null);
   assert.equal(toView({ contextTokens: 1000, maxContextTokens: 1_000_000 }).compactMarkPct, null);
+  const est = { modelKey: 'gemini-4-neon', modelLabel: 'Gemini 4 Neon', family: 'gemini', probs: [0.98, 0.9, 0.85, 0.8, 0.72, 0.65, 0.55, 0.45, 0.02], warnSec: 600, coldSec: 3600, totalSamples: 42, crossMinSamples: 20, source: 'learned' };
+  const estView = toView({ contextTokens: 1000, maxContextTokens: 1_000_000, cacheEstimate: est });
+  assert.equal(estView.cache.cacheEstimate.modelKey, 'gemini-4-neon');
   assert.equal(view.quotaSummaryGroups[0].q5h, '--%');
   assert.ok(view.quotaHtml.includes('dk-q-pct notranslate" translate="no">--%</span>'));
   assert.equal('usedPctText' in view, false);
@@ -233,7 +248,7 @@ test('toView renders --% for null quota remainingFraction, computes compactMarkP
 
 test('Overview turn & request history rows hide details until expanded, preserve tooltip, and reset across conversations', () => {
   const ui = createPresentation();
-  assert.equal(ui.version, 76);
+  assert.equal(ui.version, 83);
   assert.equal(ui.localeWidthClass('en'), 'wide');
   assert.equal(ui.localeWidthClass('ja'), 'wide');
   assert.equal(ui.localeWidthClass('zh-CN'), 'compact');
@@ -356,4 +371,124 @@ test('deck injector elevates composer ancestor stacking context while popovers a
   assert.ok(code.includes('z-index: 9999 !important'));
   assert.ok(code.includes('clearElevation'));
   assert.ok(code.includes('_elevatedAncestors'));
+});
+
+test('context overload coloring covers sidebar, overview (including collapsed), and deck popover', () => {
+  assert.ok(UI_HTML.includes('body[data-context-tone="warning"] #used-pct'));
+  assert.ok(UI_HTML.includes('body[data-context-tone="error"] #used-pct'));
+  const uiVersionCheck = UI_HTML.match(/d\.uiVersion !== (\d+)/)?.[1];
+  assert.equal(uiVersionCheck, '117');
+  assert.ok(UI_HTML.includes('color-scheme: light;'));
+  assert.ok(UI_HTML.includes('color-scheme: dark;'));
+
+  const overview = createOverviewRenderer();
+  const ovSrc = createOverviewRenderer.toString();
+  assert.ok(ovSrc.includes('.ov-wrap[data-context-tone="warning"]'));
+  assert.ok(ovSrc.includes('.ov-wrap[data-context-tone="error"]'));
+  assert.ok(ovSrc.includes('wrap.dataset.contextTone'));
+  assert.ok(ovSrc.includes('dotCachedEl._agyLastSvg !== cache.iconSvg'));
+
+  const { code } = buildRuntimeBundle(1);
+  assert.ok(code.includes('root._layoutSig === layoutSig'));
+  assert.ok(code.includes('pillSpeed.dataset.motion'));
+  assert.ok(code.includes('dotCached._agyLastSvg !== d.cacheIconSvg'));
+  assert.ok(code.includes('quotaPop._agyLastHtml !== d.quotaHtml'));
+  assert.ok(code.includes('if (navBtn.dataset.active !== nextActive) navBtn.dataset.active = nextActive;'));
+  assert.ok(code.includes("if ('agyHmOpen' in document.documentElement.dataset)"));
+  assert.ok(code.includes('[data-context-tone="warning"] [data-k="usedPctText"]'));
+  assert.ok(code.includes('[data-context-tone="error"] [data-k="usedPctText"]'));
+
+  // Verify collapsed Overview still receives data-context-tone when overloaded.
+  let wrapNode = null;
+  let badgeNode = { textContent: '' };
+  let titleNode = { textContent: '' };
+  let btnNode = { attrs: {}, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k, v) { this.attrs[k] = String(v); } };
+  let bodyNode = { hidden: true };
+  wrapNode = {
+    dataset: { ovVer: '11' },
+    style: { getPropertyValue: () => '', setProperty: () => {}, removeProperty: () => {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const shadow = {
+    getElementById: (id) => ({ 'ov-telemetry-wrap': wrapNode, 'ov-toggle-btn': btnNode, 'ov-title': titleNode, 'ov-badge': badgeNode }[id] || null),
+    querySelector: (sel) => sel === '[data-ov-body]' ? bodyNode : null,
+    querySelectorAll: () => [],
+  };
+  const host = { shadowRoot: shadow, dataset: {} };
+  const ok = overview.renderOverviewTelemetry(host, {
+    contextTokens: 490_000,
+    maxContextTokens: 1_000_000,
+    compactionThresholdTokens: 512_000,
+    prefs: { showContextWarnings: true, language: 'en' },
+  }, { expanded: false, presentation: createPresentation() });
+  assert.equal(ok, true);
+  assert.equal(wrapNode.dataset.contextTone, 'error');
+  assert.equal(badgeNode.textContent, '49%');
+
+  // Verify Insights overlay clears stale appRegion, mirrors collapsed sidebar gap, and guards turn_ui tooltips cleanly.
+  assert.ok(code.includes("if (pageHost.style.webkitAppRegion) pageHost.style.webkitAppRegion = '';"));
+  assert.ok(code.includes("if (pageHost.style.appRegion) pageHost.style.appRegion = '';"));
+  assert.ok(code.includes('--agy-hm-gap-left'));
+  assert.ok(code.includes("removeProperty('--agy-hm-gap-left')"));
+  assert.ok(code.includes("attributeFilter: ['data-sidebar-closed']"));
+  assert.ok(code.includes('const isKeyboardClick = event.detail === 0;'));
+
+  const pres = createPresentation();
+  let tipVal = '';
+  let tipAttr = null;
+  let titleSetCalls = 0;
+  let valSetCalls = 0;
+  let metricVal = 'old';
+  const metricNode = {
+    dataset: { turnMetric: 'elapsed' },
+    get textContent() { return metricVal; },
+    set textContent(v) { metricVal = v; valSetCalls++; },
+  };
+  const rowNode = {
+    dataset: { turnRow: 'elapsed' },
+    hasAttribute: (k) => k === 'title' && Boolean(tipVal),
+    getAttribute: (k) => (k === 'data-agy-tip' ? tipAttr : null),
+    set title(v) { tipVal = v; titleSetCalls++; },
+    get title() { return tipVal; },
+  };
+  const turnBlock = {
+    hidden: true,
+    querySelectorAll: (sel) => {
+      if (sel === '[data-turn-metric]') return [metricNode];
+      if (sel === '[data-turn-row]') return [rowNode];
+      return [];
+    },
+  };
+  const fakeRoot = { querySelectorAll: () => [turnBlock] };
+
+  // First render sets values and title; simulate optical tooltip scrub moving title -> data-agy-tip.
+  pres.renderTurnMetrics(fakeRoot, { duration: 5, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: true });
+  assert.equal(turnBlock.hidden, false);
+  assert.equal(metricVal, '5s');
+  assert.equal(valSetCalls, 1);
+  assert.equal(titleSetCalls, 1);
+  tipAttr = tipVal;
+  tipVal = '';
+
+  // Unchanged refresh after tooltip conversion performs zero writes.
+  pres.renderTurnMetrics(fakeRoot, { duration: 5, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: true });
+  assert.equal(valSetCalls, 1);
+  assert.equal(titleSetCalls, 1);
+
+  // Changed metric value updates text without redundant title write; toggling visibility updates hidden.
+  pres.renderTurnMetrics(fakeRoot, { duration: 9, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: true });
+  assert.equal(metricVal, '9s');
+  assert.equal(valSetCalls, 2);
+  assert.equal(titleSetCalls, 1);
+  pres.renderTurnMetrics(fakeRoot, { duration: 9, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: false });
+  assert.equal(turnBlock.hidden, true);
+
+  // Verify request failure popover is widened, selectable, smaller gray detail text, and drag-selection safe.
+  assert.ok(code.includes('min(340px, var(--dk-pop-max-width'));
+  assert.ok(code.includes('user-select: text'));
+  assert.ok(code.includes('.dk-error-detail { font-size: 12px;'));
+  assert.ok(code.includes('.dk-error-diagnostic { margin-top: 8px;'));
+  assert.ok(code.includes('font-size: 11px;'));
+  assert.ok(code.includes('_onOutsidePointerDown'));
 });
