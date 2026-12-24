@@ -192,12 +192,17 @@ test('context lens pins on click, expands to Overview telemetry via top-right bu
   assert.ok(!UI_HTML.includes('agy-prism-ui:select-view'));
   assert.ok(UI_HTML.includes('progress-track-fill'));
   assert.ok(UI_HTML.includes('id="compact-mark"'));
+  assert.ok(UI_HTML.includes('id="subagents-root"'));
 
   const overview = createOverviewRenderer();
   assert.equal(overview.version, 11);
   const ovSrc = createOverviewRenderer.toString();
   assert.ok(ovSrc.includes('ov-context-card'));
+  assert.ok(ovSrc.includes('ov-subagents-root'));
   assert.ok(ovSrc.includes('ov-history-root'));
+  assert.ok(code.includes('navigateToConversation'));
+  assert.ok(code.includes('resolveActiveStepModel'));
+  assert.ok(code.includes('data-phase="subagent"'));
   assert.ok(ovSrc.includes('progress-track-fill'));
   assert.ok(ovSrc.includes('ov-compact-mark'));
   assert.ok(ovSrc.includes('contain: inline-size'));
@@ -243,7 +248,7 @@ test('toView renders --% for null quota remainingFraction, computes compactMarkP
 
 test('Overview turn & request history rows hide details until expanded, preserve tooltip, and reset across conversations', () => {
   const ui = createPresentation();
-  assert.equal(ui.version, 82);
+  assert.equal(ui.version, 83);
   assert.equal(ui.localeWidthClass('en'), 'wide');
   assert.equal(ui.localeWidthClass('ja'), 'wide');
   assert.equal(ui.localeWidthClass('zh-CN'), 'compact');
@@ -372,7 +377,7 @@ test('context overload coloring covers sidebar, overview (including collapsed), 
   assert.ok(UI_HTML.includes('body[data-context-tone="warning"] #used-pct'));
   assert.ok(UI_HTML.includes('body[data-context-tone="error"] #used-pct'));
   const uiVersionCheck = UI_HTML.match(/d\.uiVersion !== (\d+)/)?.[1];
-  assert.equal(uiVersionCheck, '116');
+  assert.equal(uiVersionCheck, '117');
   assert.ok(UI_HTML.includes('color-scheme: light;'));
   assert.ok(UI_HTML.includes('color-scheme: dark;'));
 
@@ -400,7 +405,7 @@ test('context overload coloring covers sidebar, overview (including collapsed), 
   let btnNode = { attrs: {}, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k, v) { this.attrs[k] = String(v); } };
   let bodyNode = { hidden: true };
   wrapNode = {
-    dataset: { ovVer: '10' },
+    dataset: { ovVer: '11' },
     style: { getPropertyValue: () => '', setProperty: () => {}, removeProperty: () => {} },
     querySelector: () => null,
     querySelectorAll: () => [],

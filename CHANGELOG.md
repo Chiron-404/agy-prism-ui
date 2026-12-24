@@ -6,6 +6,18 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.2.0-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.2.0-dev) — 2026-12-24 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v2.2.0` 的子代理模型档位显示与会话详情总览（`subagents.mjs` / `deck_injector.mjs` `data-deck-ver="135"` / `ui.mjs` v83 / `overview_ui.mjs` v11 / `server.mjs` `uiVersion: 117`）：右侧分栏与全屏子代理独立挂载 Prism Lens（展示真实模型与思考档位、子代理上下文/速度、请求参数对照与一键返回父会话，并隐藏冗余额度）、主会话 Overview/Sidebar 按需展示「子代理」区块（覆盖 `invoke_subagent`、分组折叠 `run_workflow` 与 3 层嵌套防环、原地展开完整遥测与跨窗口隔离一键跳转）、128 槽真 LRU 缓存与时间窗记忆化及多项 Protobuf/生命周期加固；完整保留 Dev Console 三标签页、`__agyPrismExt v3` 扩展接口与自定义 CSS 能力。
+
+### English
+
+- Ports `v2.2.0` Subagent Model Visibility & Session Details (`subagents.mjs` / `deck_injector.mjs` `data-deck-ver="135"` / `ui.mjs` v83 / `overview_ui.mjs` v11 / `server.mjs` `uiVersion: 117`): independent subagent Prism Lens for side-by-side panes and Full View (resolved model/effort, subagent context/speed, requested→actual mapping, Back to parent, hidden redundant quota pills), on-demand parent-session Subagents telemetry in Overview & Sidebar (`invoke_subagent`, collapsible `run_workflow` batches, 3-level cycle-guarded nesting, window-isolated `POST /api/navigate`), 128-entry true-LRU cache + memoization, and protobuf/lifecycle hardening while preserving the 3-tab Dev Console, `__agyPrismExt v3` extension surface, and custom CSS capabilities.
+
+---
+
 ## [v2.1.9-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.1.9-dev) — 2026-12-23 (Dev Channel)
 
 ### 中文
