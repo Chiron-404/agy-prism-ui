@@ -20,7 +20,7 @@
 > [!NOTE]
 > **Provenance & Notice (IMMO-CHIRON · GPL-3.0)**: This is an **AI-assisted derivative modification** maintained by **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)), **not** built from scratch and **not** an official release of any upstream project. Primary codebase built upon [agy-capsule](https://github.com/Lumidarin/agy-capsule) (MIT), with Optical UI & heatmap design inspired by [obsidian-prism](https://github.com/RMvdesi/obsidian-prism) (GPL-3.0) and [context-lens](https://github.com/rayeesoft/context-lens) (MIT). Distributed as a whole under **[GNU GPL-3.0](./LICENSE)**; see [Notices & Credits](#notices--credits), [NOTICE](./NOTICE), and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
-**Optical UI** (`Frost` / `Ivory` / `Noir` / `Graphite` palettes, frosted-glass surfaces, Gemini Prism halo marquee, and smooth stream fade-in), **Insights** (compact Home activity strip + 52-week dashboard & per-conversation token stats), **Overview Telemetry** panel, and **Prism Lens** (real-time context usage, model routing breakdown, multi-model quotas, cache status, and generation speed in the Antigravity composer footer). Hover any Lens to see its panel; click the Context Lens to expand Overview Telemetry.
+**Optical UI** (`Frost` / `Ivory` / `Noir` / `Graphite` palettes, frosted-glass surfaces, GPU-composited Gemini Prism halo marquee, and smooth stream fade-in), **Insights** (compact Home activity strip + 52-week dashboard & time-effective API cost analytics), **Overview Telemetry & Subagents** panel, and **Prism Lens** (real-time context usage, model routing breakdown, resolved subagent models, multi-model quotas, cache status, and generation speed across both main and subagent composer footers). Hover any Lens for details; click the Context Lens to pin its popover and click its top-right expand icon to jump into Overview Telemetry.
 
 <p align="center">
   <picture>
@@ -34,10 +34,11 @@
 
 ## Highlights
 
-- **Optical UI**: Light (`Frost`, `Ivory`) and Dark (`Noir`, `Graphite`) optical palettes, frosted-glass surfaces, Gemini Prism halo marquee, smooth stream fade-in, and collapsible/sticky code blocks.
-- **Insights Dashboard**: Compact Home 14-day / 84-day activity strip, full 52-week heatmap dashboard (with daily requests, thinking, and estimated cost popover), and sidebar conversation token hover previews.
-- **Overview Telemetry (`Overview → Telemetry`)**: Click the composer footer Context & Speed Lens to toggle Antigravity's right-hand Overview panel and expand the compact `Telemetry` drawer (kept at native `320px` width) with Step Model routing, context/cache breakdown, compaction and speed charts, and click-to-expand **Turn History** and **Request History**.
-- **Prism Lens (Footer Telemetry Lenses)**: Includes Step Model, Context & Speed, Quota, and Error Lenses; the Step Model Lens displays the live active model, thinking effort tier (`Low` / `Medium` / `High` / `XHigh` / `auto`), step thinking tokens, and Orchestrator `Plan` / `Execute` / `Direct` routing breakdown.
+- **Optical UI**: Light (`Frost`, `Ivory`) and Dark (`Noir`, `Graphite`) optical palettes, frosted-glass surfaces, GPU-composited Gemini Prism halo marquee (with an isolated `Queued Messages` halo and hidden-window `0fps` idle sleep), smooth stream fade-in, and reflow-free collapsible/sticky code blocks.
+- **Insights Dashboard**: Compact Home 14-day / 84-day activity strip, native `Plugins`-matching 52-week heatmap dashboard (6 palettes, time-effective & version-aware API cost calibration, persistent disk cache for fast startup), and sidebar conversation token hover previews.
+- **Overview Telemetry (`Overview → Telemetry`)**: Click the top-right expand icon inside the Context & Speed popover to open Antigravity's right-hand Overview panel and expand the compact `Telemetry` drawer (kept at native `320px` width) with Step Model routing, spawned **Subagents**, context/cache breakdown, compaction and speed charts, and click-to-expand **Turn History** and **Request History**.
+- **Subagent Model Visibility & Independent Prism Lens**: Automatically mounts an independent subagent Prism Lens in both side-by-side subagent panes and `Full View`, showing the **resolved model & thinking effort tier** (e.g. `flash → Hydrogen · High`), role/type, subagent context/speed, and a **Back to parent** shortcut while hiding redundant quota pills. Parent sessions automatically display a **Subagents** section in Overview & Sidebar (zero clutter on standalone chats) covering direct `invoke_subagent` sessions, collapsible `run_workflow` batches, and up to 3-level nesting with full expandable telemetry and one-click jump.
+- **Prism Lens (Footer Telemetry Lenses)**: Includes Step Model, Context & Speed, Quota, and Error Lenses; the Step Model Lens displays streamlined model codenames (`Helium` / `Neon` / `Hydrogen` / `Carbon`, etc.), thinking effort tier (`Low` / `Medium` / `High` / `XHigh` / `auto`), step thinking tokens, and Orchestrator `Plan` / `Execute` / `Direct` routing breakdown.
 - **4-Locale UI & 3-Channel Hot Updater**: Full **Simplified Chinese / Traditional Chinese / English / Japanese** support with an instant language switcher inside Insights **Appearance**, alongside the built-in **Stable / Preview / Dev** 3-channel auto and one-click hot updater.
 
 ## Appearance, Languages & Hot Updates
@@ -65,12 +66,12 @@
 | Channel | Branch / Tag | Audience & Scope |
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **Recommended default**: Verified stable releases with a clean UI for everyday use. |
-| `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **Early adopters**: Pre-release candidates tested before graduating to `main`. |
+| `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **Early adopters**: Pre-release candidates tested before graduating to `main`; seamlessly tracks newer `stable` releases when no `-pre` build is cut. |
 | `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **Power users & extension devs**: Unlocks the sidebar **Settings** tab, custom CSS / layout overrides, and the `globalThis.__agyPrismExt` runtime extension bus. |
 
 ## Insights Dashboard & Home Strip
 
-Local read-only log analytics powering a full 52-week dashboard (total tokens, cache hit rate, active streak, estimated cost breakdown, 6 heatmap palettes, daily cell popovers, and 14-day / monthly charts) plus a compact 14-day / 84-day strip embedded on the Home screen.
+Local read-only log analytics (backed by time-sliced async scanning and a persistent disk cache for near-instant cold starts) powering a full 52-week dashboard (total tokens, cache hit rate, active streak, time-effective & version-aware API cost breakdown, 6 heatmap palettes, daily cell popovers, and 14-day / monthly charts) plus a compact 14-day / 84-day strip embedded on the Home screen.
 
 <p align="center">
   <picture>
@@ -109,7 +110,7 @@ Local read-only log analytics powering a full 52-week dashboard (total tokens, c
 Shows context usage percentage, cache hit rate, and cache status (limits are read live for the current session and model).
 
 - **Dynamic cache expiry alert**: Uses local read-only SQLite history to estimate per-model cache survival over the past 30 days (falling back to all-time history when sparse, smoothed with a model-family Beta prior and weighted PAVA monotone decay). The Lens icon turns yellow below 70% estimated survival (or at the model's warning threshold) and red below 35% (or at the cold threshold), syncing the panel's Cache row and showing estimated survival % and local sample count in the tooltip (falls back to 3m yellow / 4m red if no local estimate is available).
-- **Context overload alert**: The Lens percentage turns yellow at 80% and red at 95% of the context compaction threshold (falling back to model max context if unavailable).
+- **Context overload alert & compaction marker**: Renders a vertical red auto-compaction tick mark on the segmented context bar; the Lens percentage turns yellow at 80% and red at 95% of the compaction threshold (falling back to model max context if unavailable), refreshing immediately after manual `/compact`.
 - **Generation speed & indicator**: Shows the speed (`tok/s`) of the latest completed request; a breathing dot shifts color while generating (red below 10 tok/s, yellow from 10 to under 25, green at 25 and above) and holds its color for 15 seconds after stopping before turning gray.
 - **Context breakdown, last request & turn metrics**: Splits context into `turn0`, `read`, `think`, and `write` with token counts and shares, alongside latest request duration (e.g. `4.5s–8.6s`) and cumulative turn stats.
 
@@ -129,17 +130,42 @@ Shows context usage percentage, cache hit rate, and cache status (limits are rea
 
 ## Quota
 
-Shows the remaining 5-hour and weekly quotas and reset countdowns across matched model pools, automatically highlighting the active model pool and hiding absent quota windows.
+Uses 4-tier adaptive polling (`10s` idle, `2s` active session, `1.5s` multi-session burst, `1s` urgent transitions without blocking UI rendering) to display remaining 5-hour and weekly quotas and reset countdowns across matched model pools, automatically highlighting the active pool and hiding absent windows.
 
 **Vertex AI (Google Cloud pay-as-you-go):** When no subscription quota is returned and Antigravity confirms the account uses Cloud pay-as-you-go billing, the entire Quota Lens is hidden.
 
 ## Error alerts
 
-An Error Lens appears automatically only when a request fails; hover or click it to inspect the raw error and classification (quota exhausted, rate limited `429`, disconnected, authentication error, service busy, or unknown reason).
+An Error Lens appears automatically only when a request fails; click it to pin a frosted-glass popover (with selectable, copyable raw diagnostics) showing the raw error and classification (quota exhausted, rate limited `429`, disconnected, authentication error, service busy, or unknown reason).
+
+## Subagent Visibility & Telemetry
+
+- **Independent Subagent Prism Lens (Side-by-Side Pane & `Full View`)**: Cleanly separates main and side-pane subagent composers, rendering each subagent's resolved model, thinking effort tier, and own context/speed while hiding redundant quota pills. Hover or click the model pill to inspect role, type, requested→actual model mapping (e.g. `flash → Hydrogen · High`), and a one-click **Back to parent** shortcut.
+- **Parent-Session "Subagents" Section (Overview & Sidebar)**: Appears automatically only on conversations that spawned subagents (zero clutter on standalone chats), covering direct `invoke_subagent` calls, collapsible `run_workflow` batches with aggregated model summaries, and up to 3-level recursive nesting. Click any item to expand full telemetry (model/effort, status/duration, context/cache, avg TPS, requests, cumulative read/think/write tokens, and errors) and jump directly to that conversation.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/subagent-lens-dark-en.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/subagent-lens-light-en.png" />
+    <img src="./docs/assets/subagent-lens-light-en.png" alt="Independent Subagent Prism Lens and pinned model popover showing resolved model, effort tier, requested-to-actual mapping, and Back to parent button" width="760" />
+  </picture>
+  <br />
+  <sub>Independent subagent Prism Lens showing the resolved model (<code>flash → Hydrogen · High</code>), role/type, effort tier, and <strong>Back to parent</strong> shortcut while hiding redundant quota pills.</sub>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/subagent-overview-dark-en.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/subagent-overview-light-en.png" />
+    <img src="./docs/assets/subagent-overview-light-en.png" alt="Parent-session Overview Telemetry Subagents section showing expanded direct subagent metrics and grouped run_workflow workers" width="340" />
+  </picture>
+  <br />
+  <sub>Parent-session <code>Overview → Telemetry</code> automatically reveals the <strong>Subagents</strong> section with expandable per-subagent telemetry, grouped <code>run_workflow</code> batches, and one-click session jump.</sub>
+</p>
 
 ## Overview Telemetry
 
-Embeds a compact `Telemetry` drawer directly inside Antigravity's native `320px` right-hand Overview panel—surfacing turn and session metrics, context/speed trend charts, and click-to-expand **Turn History** and **Request History** without crowding the conversation pane.
+Embeds a compact `Telemetry` drawer directly inside Antigravity's native `320px` right-hand Overview panel—surfacing turn and session metrics, spawned subagent trees, context/speed trend charts, and click-to-expand **Turn History** and **Request History** without crowding the conversation pane.
 
 <div align="center">
 

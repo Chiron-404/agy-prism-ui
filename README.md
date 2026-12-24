@@ -20,7 +20,7 @@
 > [!NOTE]
 > **来源与声明（IMMO-CHIRON · GPL-3.0）**：本项目由 **IMMO-CHIRON** ([@Chiron-404](https://github.com/Chiron-404)) 借助 AI 辅助二次开发，非从零原创，亦非任何原项目官方版本。核心底座基于 [agy-capsule](https://github.com/Lumidarin/agy-capsule)（MIT），视觉与热力图灵感参考 [obsidian-prism](https://github.com/RMvdesi/obsidian-prism)（GPL-3.0）与 [context-lens](https://github.com/rayeesoft/context-lens)（MIT）；整体遵循 **[GNU GPL-3.0](./LICENSE)** 发布，完整溯源与版权详见文末 [声明与致谢](#声明与致谢)、[NOTICE](./NOTICE) 与 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
-为 Antigravity 桌面端提供 **Optical UI（白昼/午夜光学配色、通透玻璃质感、Gemini 棱镜流光与流式渐现动效）**、**Insights（首页近 14 天活动条、52 周热力图与会话用量统计）**、**Overview 会话遥测展开面板** 以及 **Prism Lens（输入框底栏实时遥测透镜）**（上下文占用、模型路由分工、多模型配额、缓存状态和生成速度）。悬停透镜即可查看面板详情，点击上下文透镜可一键展开右侧 Overview Telemetry 面板。
+为 Antigravity 桌面端提供 **Optical UI（白昼/午夜光学配色、通透玻璃质感、GPU 合成 Gemini 棱镜流光与流式渐现动效）**、**Insights（首页近 14 天活动条、52 周热力图与按时代校准的用量费用统计）**、**Overview 会话遥测与子代理总览面板** 以及 **Prism Lens（主会话与子代理输入框底栏实时遥测透镜）**（上下文占用、模型路由分工、子代理真实模型档位、多模型配额、缓存状态和生成速度）。悬停透镜即可查看面板详情，点击上下文透镜可固定浮窗并通过右上角展开按钮直达右侧 Overview Telemetry 面板。
 
 <p align="center">
   <picture>
@@ -34,10 +34,11 @@
 
 ## 核心特性
 
-- **Optical UI**：浅色（`Frost` 白昼 / `Ivory` 晨光）与深色（`Noir` 午夜 / `Graphite` 暮色）光学配色、通透玻璃质感、Gemini 棱镜流光、流式输出渐现动效与长代码块折叠/吸顶工具栏。
-- **Insights 活动热力图**：首页紧凑 14 天 / 84 天活动条、完整 52 周热力图面板（含每日请求/思考/估算费用浮窗）与会话列表悬停用量预览。
-- **Overview 会话遥测（`Overview → Telemetry`）**：点击输入框底栏上下文/速度透镜一键开关右侧 Overview 面板并展开紧凑的 `Telemetry` 面板（保持原生 320px 宽度），内含模型路由分工、上下文/缓存明细、压缩与速度趋势图，以及可点击展开/折叠的「轮次历史」与「请求历史」。
-- **Prism Lens（底栏遥测透镜）**：由模型路由（Step Model）、上下文与速度、额度、报错四类透镜组成；模型路由透镜实时展示当前活跃模型、思考强度档位（`Low` / `Medium` / `High` / `XHigh` / `auto`）、单步思考 token 以及 Orchestrator 的 `Plan` / `Execute` / `Direct` 路由占比。
+- **Optical UI**：浅色（`Frost` 白昼 / `Ivory` 晨光）与深色（`Noir` 午夜 / `Graphite` 暮色）光学配色、通透玻璃质感、GPU 合成 Gemini 棱镜流光（含独立隔离的 `Queued Messages` 排队卡片流光与后台 `0fps` 休眠）、流式输出渐现动效与零回流长代码块折叠/吸顶工具栏。
+- **Insights 活动热力图**：首页紧凑 14 天 / 84 天活动条、原生 `Plugins` 壳层对齐的 52 周热力图面板（含 6 套调色板、按请求时间戳与模型版本校准的历史 API 估算费用、持久化磁盘缓存极速冷启）与会话列表悬停用量预览。
+- **Overview 会话遥测（`Overview → Telemetry`）**：点击上下文/速度透镜浮窗右上角展开图标直达右侧 Overview 面板的紧凑 `Telemetry` 抽屉（锁定原生 `320px` 宽度），内含模型路由分工、派生**子代理总览**、上下文/缓存明细、自动压缩线与速度趋势图，以及可点击展开/折叠的「轮次历史」与「请求历史」。
+- **子代理模型可见性与独立 Prism Lens**：在右侧子代理分栏与 `Full View` 全屏会话中自动挂载独立的子代理底栏透镜，实时显示**真实解析模型与思考档位**（如 `flash → Hydrogen · High`）、角色/类型、子代理自身上下文与速度并一键返回父会话（自动隐藏冗余额度透镜）；主会话 Overview 与侧栏统计按需展示 `invoke_subagent` 与折叠分组的 `run_workflow` 子代理树（最深 3 层），支持展开完整遥测明细与一键跳转。
+- **Prism Lens（底栏遥测透镜）**：由模型路由（Step Model）、上下文与速度、额度、报错四类透镜组成；模型路由透镜实时展示精简模型代号（`Helium` / `Neon` / `Hydrogen` / `Carbon` 等）、思考强度档位（`Low` / `Medium` / `High` / `XHigh` / `auto`）、单步思考 token 以及 Orchestrator 的 `Plan` / `Execute` / `Direct` 路由占比。
 - **四语言本地化与三通道热更新**：完整支持 **简体中文 / 繁體中文 / English / 日本語**，可在 Insights 顶部「外观」浮窗内实时切换语言；内置 **正式版 (`stable`) / 预览版 (`preview`) / 开发版 (`dev`)** 三通道自动与一键热更新。
 
 ## 外观、多语言与热更新
@@ -65,12 +66,12 @@
 | 通道 | 分支 / 版本标签 | 适用人群与特性 |
 |---|---|---|
 | `stable` | [`main`](https://github.com/Chiron-404/agy-prism-ui/tree/main) · `v2.x.x` | **默认推荐**：日常使用首选，包含经过验证的稳定功能与简洁界面。 |
-| `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **抢先体验**：即将并入正式版的新功能与多语言细节预览。 |
+| `preview` | [`preview`](https://github.com/Chiron-404/agy-prism-ui/tree/preview) · `v2.x.x-pre` | **抢先体验**：即将并入正式版的新功能预览；未发布 `-pre` 版本时会自动追踪并平滑升级至更新的正式版。 |
 | `dev` | [`develop`](https://github.com/Chiron-404/agy-prism-ui/tree/develop) · `v2.x.x-dev` | **进阶定制与扩展开发**：额外开放侧栏「设置」页、自定义 CSS／版式覆写与 `globalThis.__agyPrismExt` 扩展总线。 |
 
 ## Insights 洞察看板与首页活动条
 
-纯本地只读解析历史会话日志，提供覆盖全年的 52 周洞察看板（总 Token / 缓存命中 / 活跃连续天数 / 估算费用拆解、6 套热力图调色板、日历单日明细与近 14 天 / 月度趋势）以及嵌入首页的紧凑 14 天 / 84 天活动条。
+纯本地只读解析历史会话日志（配合非阻塞分片扫描与持久化磁盘缓存实现重启秒开），提供覆盖全年的 52 周洞察看板（总 Token / 缓存命中 / 活跃连续天数 / 按请求时间戳与模型版本校准的 API 估算费用拆解、6 套热力图调色板、日历单日明细与近 14 天 / 月度趋势）以及嵌入首页的紧凑 14 天 / 84 天活动条。
 
 <p align="center">
   <picture>
@@ -109,7 +110,7 @@
 显示上下文占用百分比、缓存命中率与缓存状态（上限按当前会话和模型实时读取）。
 
 - **动态缓存过期提醒**：基于纯本地只读 SQLite 历史按具体子模型统计近 30 天未压缩请求间隔的缓存存活率（样本不足时自动回退全量历史，并结合模型家族先验平滑与加权单调递减回归 PAVA）；预计存活率低于 70%（或到达模型估算警告线）时透镜图标变黄，低于 35%（或到达冷却线）时变红并同步更新面板 Cache 行，悬浮详情同时展示预计存活率与本地样本数（无本地估算时回退至 3 分钟变黄 / 4 分钟变红）。
-- **上下文过载提醒**：上下文接近自动压缩线（未识别压缩线时按模型上限）80% 时透镜数字变黄，95% 时变红。
+- **上下文过载提醒与压缩线标记**：上下文进度条在自动压缩线处绘制红竖线刻度；占用达到自动压缩线（未识别压缩线时按模型上限）80% 时透镜数字变黄，95% 时变红，手动 `/compact` 后即时回落刷新。
 - **生成速度与速度动效**：显示最近一次已完成请求的速度（`tok/s`）；模型生成时呼吸圆点按速度变色（低于 10 tok/s 红色，10 至低于 25 黄色，25 及以上绿色），结束后保持颜色 15 秒再变灰。
 - **上下文明细、最近请求与本轮统计**：将上下文拆分为首轮、读取、思考、写入四部分展示数值和占比，并显示最近一次请求耗时（如 `4.5s–8.6s`）及本轮累计指标。
 
@@ -129,17 +130,42 @@
 
 ## 额度
 
-显示匹配模型池的 5 小时与每周剩余额度及重置倒计时，自动高亮当前所选模型池并隐藏不存在的配额窗口。
+采用多档自适应轮询（闲置 `10s`、单会话活跃 `2s`、多会话并发 `1.5s`、关键状态变更 `1s` 急刷，不阻塞界面渲染），显示匹配模型池的 5 小时与每周剩余额度及重置倒计时，自动高亮当前所选模型池并隐藏不存在的配额窗口。
 
 **Vertex AI（Google Cloud 按量计费）**：当未返回套餐额度且 Antigravity 确认账号使用 Cloud 按量计费时，自动隐藏整个额度透镜。
 
 ## 报错提示
 
-仅在请求失败时自动弹出报错透镜，悬停或点击可在面板查看原始报错与分类说明（额度耗尽、限流 429、断连、验证异常、服务繁忙、未知原因）。
+仅在请求失败时自动弹出报错透镜，点击即可固定毛玻璃详情面板（支持选中复制原始报错），查看原始诊断信息与分类说明（额度耗尽、限流 429、断连、验证异常、服务繁忙、未知原因）。
+
+## 子代理遥测与模型可见性
+
+- **子代理独立 Prism Lens（右侧分栏 & `Full View` 全屏）**：自动识别主会话与子代理分栏上下文，在子代理底栏独立显示真实解析模型、思考强度档位、自身上下文占用与生成速度（隐藏冗余额度透镜）；悬停或点击模型透镜可查看角色、类型、请求参数→真实模型对照（如 `flash → Hydrogen · High`）并一键返回父会话。
+- **主会话「子代理」区块（Overview & 侧栏统计）**：仅在派生过子代理的会话中按需展示（普通单会话零侵入），涵盖 `invoke_subagent` 直出条目、按工作流折叠分组的 `run_workflow` 批次及最深 3 层嵌套子代理；点击条目可展开完整遥测明细（模型/档位、状态/耗时、上下文/缓存命中、均速/请求数、累计读写思考 Token 及报错）并一键跨窗口精准跳转。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/subagent-lens-dark-zh.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/subagent-lens-light-zh.png" />
+    <img src="./docs/assets/subagent-lens-light-zh.png" alt="子代理独立 Prism Lens 与钉选的模型浮窗（真实解析模型、思考档位、请求参数映射与返回父会话按钮）" width="760" />
+  </picture>
+  <br />
+  <sub>子代理会话底栏独立挂载 Prism Lens：展示真实解析模型（<code>flash → Hydrogen · High</code>）、角色/类型、思考档位与「返回父会话」，并自动隐藏冗余额度透镜。</sub>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/subagent-overview-dark-zh.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/subagent-overview-light-zh.png" />
+    <img src="./docs/assets/subagent-overview-light-zh.png" alt="主会话 Overview Telemetry 中的子代理区块（直出子代理明细与 run_workflow 折叠分组）" width="340" />
+  </picture>
+  <br />
+  <sub>主会话 <code>Overview → Telemetry</code> 按需展示「子代理」区块：支持展开单个子代理完整遥测与 <code>run_workflow</code> 分组聚合，一键跳转对应子会话。</sub>
+</p>
 
 ## Overview 会话遥测
 
-在不占用主聊天视野的原生 `320px` 右侧 Overview 抽屉中嵌入紧凑 `Telemetry` 面板，直观呈现单轮与会话级遥测指标、上下文波动与速度趋势图，以及可展开查看单次请求与思维链明细的「轮次历史 / 请求历史」。
+在不占用主聊天视野的原生 `320px` 右侧 Overview 抽屉中嵌入紧凑 `Telemetry` 面板，直观呈现单轮与会话级遥测指标、派生子代理树、上下文波动与速度趋势图，以及可展开查看单次请求与思维链明细的「轮次历史 / 请求历史」。
 
 <div align="center">
 
