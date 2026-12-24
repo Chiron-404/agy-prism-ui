@@ -11,20 +11,20 @@
 
 ## Highlights
 
-- **Optical UI**: Light (`Frost`, `Ivory`) and Dark (`Noir`, `Graphite`) optical palettes, frosted-glass surfaces, Gemini Prism pointer/typing/queued halo marquee, smooth stream fade-in, and sticky/foldable code blocks (`optical_theme.mjs`).
+- **Optical UI**: Light (`Frost`, `Ivory`) and Dark (`Noir`, `Graphite`) optical palettes, frosted-glass surfaces, GPU-composited Gemini Prism pointer/typing/queued halo marquee (with hidden-window `0fps` idle sleep), smooth stream fade-in, and reflow-free sticky/foldable code blocks (`optical_theme.mjs`).
 - **4-Locale UI & Built-in Switcher**: Complete `zh-CN` / `zh-TW` / `en` / `ja` localization across all telemetry panels, Insights dashboard, and code-folding controls, with a live **`简中 / 繁中 / EN / 日本語`** language switcher inside Insights **Appearance** and a built-in **Stable / Preview / Dev** 3-channel hot updater.
-- **Insights**: Compact Home activity strip (`1×14` / `6×14` with blue default gradient), full 52-week dashboard (`Sun / Tue / Thu / Sat`), daily requests/thinking/cost popover, and per-conversation token & cost breakdown in sidebar hover previews.
-- **Overview Telemetry (`Overview → Telemetry`)**: Clicking the composer Context & Speed Lens toggles Antigravity's right-hand Overview panel and expands the compact `Telemetry` drawer (kept cleanly at native `320px` panel width), showing Step Model routing, spawned **Subagents** (grouped `run_workflow` batches, resolved models, telemetry & one-click navigation), context/cache breakdown, context & TPS trend charts, and click-to-expand **Turn History** and **Request History** drawers (`overview_ui.mjs`).
+- **Insights**: Compact Home activity strip (`1×14` / `6×14` with blue default gradient), full 52-week dashboard (`Sun / Tue / Thu / Sat`), time-effective & version-aware API cost calibration, persistent disk cache (`heatmap-cache-v1.json`) with time-sliced async scanning, daily requests/thinking/cost popover, and per-conversation token & cost breakdown in sidebar hover previews.
+- **Overview Telemetry (`Overview → Telemetry`)**: Clicking the expand icon in the Context & Speed popover toggles Antigravity's right-hand Overview panel and expands the compact `Telemetry` drawer (kept cleanly at native `320px` panel width), showing Step Model routing, spawned **Subagents** (grouped `run_workflow` batches, resolved models, telemetry & one-click navigation), context/cache breakdown, context & TPS trend charts, and click-to-expand **Turn History** and **Request History** drawers (`overview_ui.mjs`).
 - **Prism Lens (Composer Footer & Popovers)**:
-  - **Step Model & Subagent Lens**: Displays live active model, thinking effort tier (`Low` / `Medium` / `High` / `XHigh` / `auto`), step thinking tokens, and Orchestrator `Plan` / `Execute` / `Direct` routing breakdown. Inside subagent conversations (both side-by-side subagent panes and Full View), automatically mounts an independent subagent Lens showing the resolved model, effort tier, role/type, requested→actual model mapping, and subagent context/speed while hiding redundant quota pills.
-  - **Context & Speed Lens**: Live context usage %, generation speed (`tok/s`), breathing speed dot, dynamic per-model cache expiry indicator (local read-only Beta + PAVA estimation, `3m` / `4m+` fallback), compaction-line overload warning (`80%` / `95%+`), and click-to-open Overview Telemetry shortcut.
-  - **Quota Lens**: Matched model pool quotas (`5 Hours` and `Weekly`) with reset countdowns (automatically hidden on Cloud pay-as-you-go accounts).
-  - **Request Failure Lens**: Appears when a request fails, classifying `Quota exhausted`, `Rate limited` (`429`), `Disconnected`, `Authentication error`, `Service busy`, or `Unknown reason` with raw diagnostics.
+  - **Step Model & Subagent Lens**: Displays streamlined active model codenames (`Helium` / `Neon` / `Hydrogen` / `Carbon`, etc.), thinking effort tier (`Low` / `Medium` / `High` / `XHigh` / `auto`), step thinking tokens, and Orchestrator `Plan` / `Execute` / `Direct` routing breakdown. Inside subagent conversations (both side-by-side subagent panes and Full View), automatically mounts an independent subagent Lens showing the resolved model, effort tier, role/type, requested→actual model mapping, and subagent context/speed while hiding redundant quota pills.
+  - **Context & Speed Lens**: Live context usage %, generation speed (`tok/s`), breathing speed dot, dynamic per-model cache expiry indicator (local read-only Beta + PAVA estimation, `3m` / `4m+` fallback), compaction-line red marker & overload warning (`80%` / `95%+`), click-to-pin popover, and top-right Overview Telemetry expand button.
+  - **Quota Lens**: Adaptive 4-tier polled model pool quotas (`5 Hours` and `Weekly`) with reset countdowns (automatically hidden on Cloud pay-as-you-go accounts).
+  - **Request Failure Lens**: Appears when a request fails, with a click-to-pin popover and selectable/copyable raw diagnostics classifying `Quota exhausted`, `Rate limited` (`429`), `Disconnected`, `Authentication error`, `Service busy`, or `Unknown reason`.
   - **4-level narrow-width fallback**: Degrades progressively on narrow composers while prioritizing speed visibility and zero overlap.
 
 ## Plugins Statistics Pane (`… → Plugins → Agy Prism UI`)
 
-- Displays the full **Statistics** view (Step Model routing, Context/Cache breakdown, Quotas, Compaction/TPS charts, and expandable Turn/Request history).
+- Displays the full **Statistics** view (Step Model routing, spawned **Subagents**, Context/Cache breakdown, Quotas, Compaction/TPS charts, and expandable Turn/Request history).
 
 ## Telemetry & Metric Definitions
 

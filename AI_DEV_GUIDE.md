@@ -16,17 +16,19 @@ agy-prism-ui/
     ├── server.mjs                           # HTTP pages/APIs, SQLite protobuf telemetry, LS quota
     ├── deck_injector.mjs                    # CDP WebSocket transport & renderer bundle injector
     ├── host_selectors.mjs                   # Centralized Antigravity Desktop host DOM selector registry
-    ├── optical_theme.mjs                    # Optical palettes, prism halo, stream fade, code tools
+    ├── optical_theme.mjs                    # Optical palettes, GPU prism halo, stream fade, code tools
     ├── overview_ui.mjs                      # Right-hand Overview -> Telemetry drawer (Shadow DOM)
-    ├── heatmap.mjs                          # Multi-source SQLite aggregator & dynamic color grading
-    ├── heatmap_ui.mjs                       # Insights Home card, 52-week dashboard & Update popover
+    ├── subagents.mjs                        # Subagent metadata decoder, 3-level tree & LRU DB cache
+    ├── heatmap.mjs                          # Read-only SQLite aggregator, time-effective pricing & disk cache
+    ├── heatmap_ui.mjs                       # Insights Home card, 52-week dashboard, Appearance & Update popovers
+    ├── quota_poller.mjs                     # 4-tier adaptive quota poller (.db/-wal watch, shared deadline)
     ├── updater.mjs                          # 3-channel GitHub Releases checker & transactional hot-updater
-    ├── ui.mjs                               # Shared formatting, i18n dictionaries & history renderer
+    ├── ui.mjs                               # Shared formatting, 4-locale dictionaries, tooltips & history renderer
     ├── settings.mjs                         # Atomic settings store (~/.gemini/config/agy-prism-ui/settings.json)
-    ├── model_routing.mjs                    # Orchestrator Plan/Execute/Direct routing & effort parser
+    ├── model_routing.mjs                    # Orchestrator Plan/Execute/Direct routing & element codename parser
     ├── history.mjs / metrics.mjs / turn_metrics.mjs / turn_ui.mjs / errors.mjs
     ├── host_bridge.mjs                      # Async /_sidecar/* wrapper & EPIPE guard
-    ├── sqlite_cache.mjs                     # .db + -wal stat cache
+    ├── sqlite_cache.mjs                     # Read-only .db + -wal joint stat cache
     └── reload.mjs                           # Self-reload watcher (.update-in-progress aware)
 ```
 
@@ -37,19 +39,31 @@ agy-prism-ui/
 1. **Browser-Serialized Functions (`toString()`)**:
    - `getPresentationScript()`, `getOpticalThemeScript()`, `getOverviewRendererScript()`, and `getHeatmapRendererScript()` serialize factory functions via `.toString()` into the Electron renderer.
    - Keep all helpers strictly inside each factory body (`createPresentation`, `createOpticalThemeEngine`, `createOverviewRenderer`, `createHeatmapRenderer`) without module-scope imports or variables.
-   - When modifying a serialized renderer, bump its `version` integer consistently in both the factory return object and its `get*Script()` guard (along with any version assertion in `test/`).
-2. **Shadow DOM & Host Lifecycle**:
-   - All injected panels (`#agy-prism-host`, `#agy-heatmap-home-host`, `#agy-heatmap-page-host`, `#agy-overview-telemetry-host`) use Shadow DOM (`mode: 'open'`).
-   - Always detach `document`/`window` listeners when `host.isConnected === false` or `dispose()` runs.
+   - When modifying a serialized renderer, bump its `version` integer consistently in both the factory return object and its `get*Script()` guard (along with `data-deck-ver` in `deck_injector.mjs`, `uiVersion` in `server.mjs`, and any version assertions in `test/`).
+2. **Shadow DOM, Performance & Host Lifecycle**:
+   - All injected panels (`#agy-prism-host`, `#agy-prism-subagent-host`, `#agy-heatmap-home-host`, `#agy-heatmap-page-host`, `#agy-overview-telemetry-host`) use Shadow DOM (`mode: 'open'`).
+   - Always detach `document`/`window` listeners and observers when `host.isConnected === false` or `dispose()` runs, and pause animations/observers on `visibilitychange` when hidden.
+   - Keep idle polling at **zero light-DOM mutations** (guard attribute/style writes and cache layout signatures). Patch volatile running fields (elapsed time, live TPS) in-place rather than replacing `innerHTML` so click targets are not swallowed.
+   - Coalesce `pointermove` tracking to `requestAnimationFrame` and keep prism halo rotation GPU-composited (`transform`, no `@property` conic-gradient software repaints).
    - `Overview → Telemetry` must keep `contain: inline-size` and respect Antigravity's native `320px` overview panel width.
-3. **Settings & Test Sync (`test/display-settings.test.mjs`)**:
+3. **Subagent Telemetry & Sidecar HTTP APIs**:
+   - Core Sidecar routes in `server.mjs`: `GET /api/context`, `GET /api/heatmap`, `GET/POST /api/settings`, `POST /api/navigate` (window-isolated parent/subagent switching), `GET /api/update/status`, `POST /api/update/check`, and `POST /api/update/apply`.
+   - `subagents.mjs` bounds recursive trees to depth 3 with cycle guards, 128-entry true-LRU child DB summary caching, and short-window tree memoization so 2Hz polling does not block the event loop.
+   - Main and side-pane subagent composers mount independent hosts (`#agy-prism-host` vs. `#agy-prism-subagent-host`); subagent sessions hide redundant quota pills, and standalone main sessions omit the **Subagents** section entirely.
+4. **Telemetry, Pricing & Context Threshold Rules**:
+   - All Antigravity `.db` reads are strictly read-only and keyed on joint `.db` + `-wal` stat fingerprints (`sqlite_cache.mjs`).
+   - `compactionThresholdTokens` (e.g. `512K`) marks the auto-compaction threshold rather than model max context: render the red vertical bar marker at that ratio and trigger overload tones at `80%` (yellow) / `95%` (red).
+   - `heatmap.mjs` historical API pricing must anchor on request `step` timestamps (never mutable file `mtimeMs`); bump `HEATMAP_DISK_CACHE_VERSION` whenever cached schema or pricing logic changes, and keep `/api/heatmap` and warmup paths on time-sliced `getSnapshotAsync()`.
+5. **Settings & Test Sync (`test/display-settings.test.mjs`)**:
    - Every key in `settings.mjs` (`DEFAULT_SETTINGS` / `choices`) must have a matching control in `server.mjs` (`UI_HTML` `#sidebar-settings`), and every `data-i18n` key must exist identically in all dictionaries (`en`, `zh-CN`, `zh-TW`, `ja`) in `ui.mjs`.
+   - `settings.mjs` tracks `lastRaw` to avoid same-byte cache races on Windows. On `main`, `#sidebar-settings` remains hidden while `settings.mjs`, `server.mjs`, `ui.mjs`, and `test/display-settings.test.mjs` stay synchronized.
    - Update `test/display-settings.test.mjs` if the number of `.setting-help-dot` spans in `#sidebar-settings` changes (currently asserts exact count `3`).
-4. **Release Channels (`updater.mjs`)**:
+6. **Release Channels (`updater.mjs`)**:
    - `stable`: GitHub Release with `prerelease: false` & tag `vX.Y.Z` (published as `Latest`).
-   - `preview`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-beta.N` / `-rc.N`.
+   - `preview`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-pre` / `-beta.N` / `-rc.N`, and automatically tracks newer `stable` releases when no prerelease is published.
    - `dev`: GitHub Release with `prerelease: true` & tag `vX.Y.Z-dev` / `-dev.N` (built from the `develop` branch).
-5. **Component Naming & Legacy Compatibility**:
+   - Update checks use `ETag` (`304`), persisted `apiRateLimitUntil` cooldowns, rate-limit-free `releases.atom` fallback, and mandatory SHA-256 verification before atomic swap.
+7. **Component Naming & Legacy Compatibility**:
    - Composer-footer telemetry controls are named **`Prism Lens`** (`zh-CN`: `底栏透镜` / `Prism Lens`; `zh-TW`: `底欄透鏡` / `Prism Lens`; `en`: `Prism Lens` / `Lens`; `ja`: `Prism Lens` / `レンズ`).
    - Retain `Lumidarin/agy-capsule` in upstream provenance/license notices (`NOTICE`, `THIRD_PARTY_NOTICES.md`, README Credits) and keep legacy migration/cleanup keys (`agy-capsule`, `__agyCapsule*`, `agyCapsule.hmCacheV1`, `AGY_CAPSULE_PLUGINS_DIR`) intact in code for backward compatibility.
 
@@ -66,5 +80,9 @@ node --check agy-prism-ui/sidecars/agy_prism_ui/server.mjs
 git diff --check
 
 # Sync local edits into ~/.gemini/config/plugins/agy-prism-ui (auto hot-reloads Antigravity)
-.\install.bat
+.\install.bat          # Windows
+# sh install.sh        # macOS / Linux
+
+# Optional Playwright browser regressions (requires Playwright + Chromium)
+node test/browser-regressions.mjs
 ```
