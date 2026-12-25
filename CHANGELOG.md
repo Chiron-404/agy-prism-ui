@@ -11,7 +11,7 @@ This file documents user-facing feature additions, visual refinements, and stabi
 ### 中文
 
 - **子代理模型档位显示与会话详情总览（`subagents.mjs` / `deck_injector.mjs` `data-deck-ver="135"` / `ui.mjs` v83 / `overview_ui.mjs` v11 / `server.mjs` `uiVersion: 117`）**：
-  - **子代理独立 Prism Lens（支持右侧分栏与 Full View 全屏）**：自动区分主会话输入框与右侧子代理分栏输入框（按激活标签、`Full View` 标题行及占位属性精准匹配对应子会话 UUID，避免草稿文本误判与非激活标签干扰），在子代理底栏独立展示**真实解析模型与思考档位**（含首条 `gen_metadata` 写入前的 `configuredModelNum` 兜底）及子代理自身的上下文与速度，并自动隐藏冗余额度胶囊；悬浮/点击模型胶囊可查看角色、类型、请求参数→真实模型对照（如 `flash → Hydrogen · High`）并一键返回父会话。
+  - **子代理独立 Prism Lens（支持右侧分栏与 Full View 全屏）**：自动区分主会话输入框与右侧子代理分栏输入框（按激活标签、`Full View` 标题行及占位属性精准匹配对应子会话 UUID，避免草稿文本误判与非激活标签干扰），在子代理底栏独立展示**真实解析模型与思考档位**（含首条 `gen_metadata` 写入前的 `configuredModelNum` 兜底）及子代理自身的上下文与速度，并自动隐藏冗余额度透镜；悬浮/点击模型透镜可查看角色、类型、请求参数→真实模型对照（如 `flash → Hydrogen · High`）并一键返回父会话。
   - **主会话「子代理」遥测区块（Overview → Telemetry 与插件 Sidebar）**：在派生过子代理的主会话中自动按需展示（普通无子代理主会话零侵入），覆盖 `invoke_subagent`（直出列表）、`run_workflow`（按工作流分组折叠汇总模型与数量）及最深 3 层嵌套子代理（含防环与上限截断 `+` 提示）；点击条目可原地展开模型/档位/Slug、状态/耗时、上下文与缓存命中、均速/请求数、累计读写思考 Token 及报错详情，支持跨窗口精准隔离的一键跳转（`POST /api/navigate`）。
   - **性能、缓存与生命周期加固**：新增 128 槽真 LRU 子库摘要缓存与 2.5s/4s 时间窗记忆化防止 2Hz 轮询阻塞主线程；运行中子代理耗时与速度采用原地文本更新避免 1Hz `innerHTML` 重建吞点击；加固畸形 Protobuf / 缺失 `step_payload` / 排队输入 / 未确认 `kill` / 延迟子响应覆盖 / 无底栏路由切回与 Overview Tooltip 销毁清理；补齐四语言（`en` / `zh-CN` / `zh-TW` / `ja`）文案与 8 组回归单测。
 
