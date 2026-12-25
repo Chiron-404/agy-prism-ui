@@ -131,6 +131,14 @@ Uses 4-tier adaptive polling (`10s` idle, `2s` active session, `1.5s` multi-sess
 
 An Error Lens appears automatically only when a request fails; click it to pin a frosted-glass popover (with selectable, copyable raw diagnostics) showing the raw error and classification (quota exhausted, rate limited `429`, disconnected, authentication error, service busy, or unknown reason).
 
+<div align="center">
+
+| Rate Limited (`429`) Popover | Quota Exhausted Popover |
+| :---: | :---: |
+| <img src="./docs/assets/error-lens-429-zh.png" alt="Prism Lens Error alert showing pinned frosted-glass 429 rate-limited diagnostics popover" width="460" /> | <img src="./docs/assets/error-lens-quota-zh.png" alt="Prism Lens Error alert showing pinned frosted-glass quota exhausted diagnostics popover" width="460" /> |
+
+</div>
+
 ## Subagent Visibility & Telemetry
 
 - **Independent Subagent Prism Lens (Side-by-Side Pane & `Full View`)**: Cleanly separates main and side-pane subagent composers, rendering each subagent's resolved model, thinking effort tier, and own context/speed while hiding redundant quota pills. Hover or click the model pill to inspect role, type, requested→actual model mapping (e.g. `flash → Hydrogen · High`), and a one-click **Back to parent** shortcut.
