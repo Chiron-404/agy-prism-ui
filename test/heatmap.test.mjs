@@ -401,8 +401,15 @@ test('estimateRequestCostUsd prioritizes Hydrogen and Helium families over gener
   assert.ok(Math.abs(heliumOrchCost - 7.5) < 1e-6);
 
   const ui = createHeatmapRenderer();
-  assert.equal(ui.version, 41);
+  assert.equal(ui.version, 42);
   const fullOverlayHtml = ui.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { showClose: true });
+  assert.ok(fullOverlayHtml.includes('.hm-swatch {'));
+  assert.ok(fullOverlayHtml.includes('border: 0;'));
+  assert.ok(fullOverlayHtml.includes('background: var(--hm-swatch);'));
+  assert.ok(fullOverlayHtml.includes('background-origin: border-box;'));
+  assert.ok(fullOverlayHtml.includes('background-repeat: no-repeat;'));
+  assert.ok(!fullOverlayHtml.includes('border: 2px solid transparent;'));
+  assert.ok(fullOverlayHtml.includes('class="hm-swatch" data-hm-theme="blue" data-active="true" style="--hm-swatch:linear-gradient('));
   assert.ok(fullOverlayHtml.includes('hm-shell'));
   assert.ok(fullOverlayHtml.includes('hm-shell-bar'));
   assert.ok(fullOverlayHtml.includes('hm-sheet'));

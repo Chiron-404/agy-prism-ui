@@ -6,6 +6,18 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.2.1-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.2.1-dev) — 2026-12-25 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v2.2.1` 的全新 **Harmonic Z-Fold** 解析矢量图标（`agy-prism-ui/logo.svg`，`< 1.1 KB`）与 Insights 配色圆点「外圆内方」CSS 修复（`heatmap_ui.mjs` v42：移除 `border: 2px solid transparent` 并改用 `border: 0` + `--hm-swatch` + `border-box` / `no-repeat`，兼容扩展自定义纯色与渐变调色盘）；完整保留 Dev Console 三标签页、`__agyPrismExt v3` 扩展接口与自定义 CSS 能力。
+
+### English
+
+- Ports `v2.2.1` redesigned **Harmonic Z-Fold** analytic vector icon (`agy-prism-ui/logo.svg`, `< 1.1 KB`) and Insights palette swatch square-inside-circle CSS fix (`heatmap_ui.mjs` v42: `border: 0` + `--hm-swatch` + `border-box` / `no-repeat`, supporting both gradient and solid custom extension palettes) while preserving the 3-tab Dev Console, `__agyPrismExt v3` extension surface, and custom CSS capabilities.
+
+---
+
 ## [v2.2.0-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.2.0-dev) — 2026-12-24 (Dev Channel)
 
 ### 中文
