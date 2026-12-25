@@ -6,6 +6,22 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.2.1](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.2.1) — 2026-12-25
+
+### 中文
+
+- **全新插件图标（`agy-prism-ui/logo.svg`）**：告别传统圆角矩形外框，改用 **Harmonic Z-Fold** 纯平涂不规则几何图标（`180°` 中心对称双折面 + 斯涅尔折射光缝 + Cobalt 三阶钴蓝配色），以极简解析矢量弧线构建（`< 1.1 KB`），在浅色/深色主题及 `16px–128px` 多尺寸插件列表中均清晰锐利。
+- **修复 Insights 配色圆点「外圆内方」渲染异常（`heatmap_ui.mjs` v40）**：移除 `.hm-swatch` 上导致线性渐变沿 `padding-box` 尺寸在透明边框内平铺回绕的 `border: 2px solid transparent`，改为无边框 `border: 0` 搭配 `background-image`、`background-origin: border-box` 与 `background-repeat: no-repeat`，消除 6 个热力图配色圆点边缘的方形重影。
+- **文档完善**：在四语言 README 的「报错提示」章节补充 `429 限流` 与 `额度耗尽` 报错透镜及钉选详情浮窗实景截图。
+
+### English
+
+- **Redesigned Plugin Icon (`agy-prism-ui/logo.svg`)**: Replaces the boxed squircle icon with the frameless **Harmonic Z-Fold** flat-vector brand mark (`180°` centrosymmetric folded facets, Snell-refracted light gap, Cobalt three-tone palette) authored with clean analytic circular arcs (`< 1.1 KB`) for crisp legibility across Light/Dark themes and `16px–128px` sizes.
+- **Fixed Insights Palette Swatch Square-Inside-Circle Artifact (`heatmap_ui.mjs` v40)**: Replaces `border: 2px solid transparent` (which caused CSS `linear-gradient` backgrounds to tile from `padding-box` into the 2px transparent border) with `border: 0`, `background-image`, `background-origin: border-box`, and `background-repeat: no-repeat` across all 6 heatmap palette swatches.
+- **Documentation**: Adds pinned Error Lens popover screenshots (`429 Rate Limited` and `Quota Exhausted`) to all 4 localized READMEs.
+
+---
+
 ## [v2.2.0](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.2.0) — 2026-12-24
 
 ### 中文

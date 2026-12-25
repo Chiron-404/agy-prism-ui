@@ -1607,9 +1607,15 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
           width: 17px;
           height: 17px;
           border-radius: 50%;
-          border: 2px solid transparent;
-          cursor: pointer;
+          border: 0;
           padding: 0;
+          flex-shrink: 0;
+          appearance: none;
+          background-origin: border-box;
+          background-clip: border-box;
+          background-size: 100% 100%;
+          background-repeat: no-repeat;
+          cursor: pointer;
           transition: transform 0.15s ease;
         }
         .hm-swatch:hover { transform: scale(1.1); }
@@ -1991,7 +1997,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
           const cnt = data?.counts?.[k] ?? 0;
           return `<button type="button" class="hm-src-btn" data-hm-src="${k}" data-active="${activeSource === k}">${esc(lbl)}${cnt > 0 && k !== 'all' ? ` (${cnt})` : ''}</button>`;
         }).join('')}</div>`
-      + `  <div class="hm-palettes"><span>${esc(hmT(lang, 'palette'))}</span>${Object.entries(THEMES).map(([k, th]) => `<button type="button" class="hm-swatch" data-hm-theme="${k}" data-active="${themeName === k}" style="background:${th.swatch}" title="${esc(th.label)}"></button>`).join('')}</div>`
+      + `  <div class="hm-palettes"><span>${esc(hmT(lang, 'palette'))}</span>${Object.entries(THEMES).map(([k, th]) => `<button type="button" class="hm-swatch" data-hm-theme="${k}" data-active="${themeName === k}" style="background-image:${th.swatch}" title="${esc(th.label)}"></button>`).join('')}</div>`
       + `</div>`
       + `<div class="hm-kpi-grid">`
       + `  <div class="hm-card hm-kpi-hover" tabindex="0"><div class="hm-kpi-label">${esc(hmT(lang, 'kpiTotalTokens'))}</div><div class="hm-kpi-val">${esc(fmtTok(totals.totalTokens))}</div><div class="hm-kpi-sub">In ${esc(fmtTok(totals.inputTokens))} · Cache ${esc(fmtTok(totals.cacheTokens))} · Out ${esc(fmtTok(totals.outputTokens))}</div>`
@@ -2839,7 +2845,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   }
 
   return {
-    version: 39,
+    version: 40,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2858,4 +2864,4 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 39) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})(${JSON.stringify(PLUGIN_VERSION)});`;
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 40) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})(${JSON.stringify(PLUGIN_VERSION)});`;
