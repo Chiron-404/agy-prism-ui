@@ -107,3 +107,91 @@ test('Windows uninstaller refuses to delete repository plugin source directory',
   assert.notEqual(res.status, 0);
   assert.equal(existsSync(manifestFile), true);
 });
+
+test('Windows installer -SyncWsl updates only already-installed WSL distros and keeps clean node sidecar manifest', { skip: process.platform !== 'win32' }, t => {
+  const root = mkdtempSync(join(tmpdir(), '小生 wsl-sync '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const plugins = join(root, '.gemini', 'config', 'plugins');
+  const fakeWslShare = join(root, 'fake-wsl-share');
+  const ubuntuPlugin = join(fakeWslShare, 'Ubuntu-24.04', 'home', 'alice', '.gemini', 'config', 'plugins', 'agy-prism-ui');
+  const ubuntuSettings = join(fakeWslShare, 'Ubuntu-24.04', 'home', 'alice', '.gemini', 'config', 'agy-prism-ui', 'settings.json');
+  const debianHome = join(fakeWslShare, 'Debian', 'home', 'bob');
+  mkdirSync(ubuntuPlugin, { recursive: true });
+  mkdirSync(join(fakeWslShare, 'Ubuntu-24.04', 'home', 'alice', '.gemini', 'config', 'agy-prism-ui'), { recursive: true });
+  mkdirSync(debianHome, { recursive: true });
+  writeFileSync(join(ubuntuPlugin, 'plugin.json'), '{"id":"agy-prism-ui","version":"2.2.0"}');
+  writeFileSync(join(ubuntuPlugin, 'stale.txt'), 'old');
+  writeFileSync(ubuntuSettings, '{"language":"ja"}');
+
+  // Even when Windows triggers non-ASCII Antigravity.exe override, WSL sync must keep shipped node manifest.
+  const bin = join(root, 'AppData', 'Roaming', 'Antigravity', 'bin');
+  const sdk = join(root, '.gemini', 'antigravity', 'lib', 'node_modules', 'sidecar_sdk');
+  const exe = join(root, 'Antigravity.exe');
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(sdk, { recursive: true });
+  writeFileSync(exe, '');
+  writeFileSync(join(sdk, 'register_loader.js'), '');
+  writeFileSync(join(bin, 'agy-node.cmd'), `@echo off\n"${exe}" %*\n`);
+
+  const runSync = (action) => {
+    const res = spawnSync('powershell.exe', [
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
+      '-Action', action, '-PluginsDirectory', plugins,
+      '-SyncWsl', '-WslShareRoot', fakeWslShare, '-WslDistros', 'Ubuntu-24.04,Debian',
+    ], {
+      env: { ...process.env, USERPROFILE: root, APPDATA: join(root, 'AppData', 'Roaming') },
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    return res.stdout;
+  };
+
+  const outInstall = runSync('install');
+  assert.match(outInstall, /Synced Agy Prism UI to WSL \(Ubuntu-24\.04\)/);
+  assert.equal(existsSync(join(ubuntuPlugin, 'stale.txt')), false);
+  assert.equal(existsSync(join(ubuntuPlugin, '.update-in-progress')), false);
+  assert.equal(
+    readFileSync(join(ubuntuPlugin, 'sidecars', 'agy_prism_ui', 'sidecar.json'), 'utf8'),
+    readFileSync(shippedManifest, 'utf8'),
+    'WSL sidecar.json must keep clean node command',
+  );
+  assert.equal(
+    existsSync(join(debianHome, '.gemini', 'config', 'plugins', 'agy-prism-ui')),
+    false,
+    'must not create new installation in distro without existing plugin',
+  );
+
+  const outUninstall = runSync('uninstall');
+  assert.match(outUninstall, /Removed Agy Prism UI from WSL \(Ubuntu-24\.04\)/);
+  assert.equal(existsSync(ubuntuPlugin), false);
+  assert.equal(readFileSync(ubuntuSettings, 'utf8'), '{"language":"ja"}', 'WSL preferences must be preserved on uninstall');
+
+  // Verify PowerShell 5.1 NUL/BOM distro-list parsing directly (guards Replace(char,char) crash)
+  const parseRes = spawnSync('powershell.exe', [
+    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+    `$src = Get-Content -LiteralPath '${script.replace(/'/g, "''")}' -Raw -Encoding UTF8; ` +
+    `$m = [regex]::Match($src, '(?ms)function ConvertFrom-WslDistroListOutput\\b.*?^\\}'); ` +
+    `Invoke-Expression $m.Value; ` +
+    `$lines = @(([string]([char]0xFEFF) + 'U' + [char]0 + 'b' + [char]0 + 'u' + [char]0 + 'n' + [char]0 + 't' + [char]0 + 'u' + [char]0 + '-24.04'), 'docker-desktop', 'Debian', 'ubuntu-24.04'); ` +
+    `(ConvertFrom-WslDistroListOutput -lines $lines) -join '|'`,
+  ], { encoding: 'utf8' });
+  assert.equal(parseRes.status, 0, parseRes.stdout + parseRes.stderr);
+  assert.equal(parseRes.stdout.trim(), 'Ubuntu-24.04|Debian');
+
+  // Verify reparse-point ancestor (junction on plugins/) is rejected without touching external target
+  const outsideDir = join(root, 'outside-target');
+  const outsidePlugin = join(outsideDir, 'agy-prism-ui');
+  mkdirSync(outsidePlugin, { recursive: true });
+  writeFileSync(join(outsidePlugin, 'plugin.json'), '{"id":"agy-prism-ui","version":"1.0.0"}');
+  writeFileSync(join(outsidePlugin, 'keep.txt'), 'must-not-be-deleted');
+  const linkConfigDir = join(fakeWslShare, 'Debian', 'home', 'bob', '.gemini', 'config');
+  mkdirSync(linkConfigDir, { recursive: true });
+  const linkPlugins = join(linkConfigDir, 'plugins');
+  const mklink = spawnSync('cmd.exe', ['/c', 'mklink', '/J', linkPlugins, outsideDir], { encoding: 'utf8' });
+  assert.equal(mklink.status, 0, mklink.stdout + mklink.stderr);
+  runSync('install');
+  assert.equal(readFileSync(join(outsidePlugin, 'keep.txt'), 'utf8'), 'must-not-be-deleted', 'linked ancestor must never be mirrored');
+  runSync('uninstall');
+  assert.equal(existsSync(join(outsidePlugin, 'keep.txt')), true, 'linked ancestor must never be recursively deleted');
+});

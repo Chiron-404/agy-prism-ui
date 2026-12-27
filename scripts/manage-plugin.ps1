@@ -2,7 +2,10 @@
     [Parameter(Mandatory = $true)]
     [ValidateSet('install', 'uninstall')]
     [string]$Action,
-    [string]$PluginsDirectory = (Join-Path $env:USERPROFILE '.gemini\config\plugins')
+    [string]$PluginsDirectory = (Join-Path $env:USERPROFILE '.gemini\config\plugins'),
+    [switch]$SyncWsl,
+    [string[]]$WslDistros = @(),
+    [string]$WslShareRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,6 +48,207 @@ function Set-InstalledSidecarCommand([string]$manifestPath) {
     Say 'Non-ASCII install path: the plugin will use Antigravity directly, without a separate Node installation.' 'Antigravity 安装路径含非 ASCII 字符，插件将直接用 Antigravity 启动，无需另装 Node。'
 }
 
+function ConvertFrom-WslDistroListOutput([object[]]$lines) {
+    $ignored = @('docker-desktop', 'docker-desktop-data')
+    $seen = @{}
+    $result = @()
+    foreach ($line in @($lines)) {
+        if ($null -eq $line) { continue }
+        # Use [string][char]0 so Windows PowerShell 5.1 resolves Replace(string, string) instead of Replace(char, char).
+        $name = ([string]$line).Replace([string][char]0, '').Trim([char]0xFEFF).Trim()
+        if (-not $name) { continue }
+        $lower = $name.ToLowerInvariant()
+        if ($ignored -contains $lower -or $seen.ContainsKey($lower)) { continue }
+        $seen[$lower] = $true
+        $result += $name
+    }
+    return $result
+}
+
+function Get-RunningWslDistros {
+    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { return @() }
+    $prevUtf8 = $env:WSL_UTF8
+    try {
+        $env:WSL_UTF8 = '1'
+        $raw = & wsl.exe --list --running --quiet 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $raw) { return @() }
+        return @(ConvertFrom-WslDistroListOutput -lines @($raw))
+    } catch {
+        return @()
+    } finally {
+        if ($null -eq $prevUtf8) { Remove-Item Env:WSL_UTF8 -ErrorAction SilentlyContinue }
+        else { $env:WSL_UTF8 = $prevUtf8 }
+    }
+}
+
+function Test-PathTreeNoReparsePoints([string]$baseDir, [string[]]$segments) {
+    $cur = $baseDir.TrimEnd('\', '/')
+    foreach ($seg in $segments) {
+        if (-not $seg -or $seg -match '[\\/:*?"<>|]' -or $seg -eq '.' -or $seg -eq '..') { return $false }
+        $cur = Join-Path $cur $seg
+        try {
+            $item = Get-Item -LiteralPath $cur -Force -ErrorAction Stop
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+        } catch {
+            return $false
+        }
+    }
+    return $true
+}
+
+function Get-WslInstalledTargetsForDistro([string]$distro, [string]$shareRootOverride) {
+    $targets = @()
+    if (-not $distro -or $distro -match '[\\/:*?"<>|]' -or $distro -eq '.' -or $distro -eq '..') { return $targets }
+    $shareRoots = if ($shareRootOverride) { @($shareRootOverride.TrimEnd('\', '/')) } else { @('\\wsl.localhost', '\\wsl$') }
+    $chosenShare = ''
+    $distroBase = ''
+    foreach ($share in $shareRoots) {
+        $candidate = Join-Path $share $distro
+        if (Test-Path -LiteralPath $candidate) {
+            $chosenShare = $share
+            $distroBase = $candidate
+            break
+        }
+    }
+    if (-not $distroBase) { return $targets }
+    if ($shareRootOverride) {
+        if (-not (Test-PathTreeNoReparsePoints -baseDir $chosenShare -segments @($distro))) { return $targets }
+    } else {
+        try {
+            $dItem = Get-Item -LiteralPath $distroBase -Force -ErrorAction Stop
+            if ($dItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $targets }
+        } catch { return $targets }
+    }
+
+    $candidateRelTrees = @()
+    $homeRoot = Join-Path $distroBase 'home'
+    if (Test-Path -LiteralPath $homeRoot) {
+        if (Test-PathTreeNoReparsePoints -baseDir $distroBase -segments @('home')) {
+            foreach ($u in @(Get-ChildItem -LiteralPath $homeRoot -Directory -ErrorAction SilentlyContinue)) {
+                if ($u.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                $candidateRelTrees += ,(@('home', $u.Name))
+            }
+        }
+    }
+    $rootUser = Join-Path $distroBase 'root'
+    if (Test-Path -LiteralPath $rootUser) {
+        if (Test-PathTreeNoReparsePoints -baseDir $distroBase -segments @('root')) {
+            $candidateRelTrees += ,(@('root'))
+        }
+    }
+
+    foreach ($prefixSegs in $candidateRelTrees) {
+        $allSegs = @($prefixSegs) + @('.gemini', 'config', 'plugins', 'agy-prism-ui')
+        if (-not (Test-PathTreeNoReparsePoints -baseDir $distroBase -segments $allSegs)) { continue }
+        $dest = $distroBase
+        foreach ($s in $allSegs) { $dest = Join-Path $dest $s }
+        if (Test-Path -LiteralPath (Join-Path $dest 'plugin.json')) {
+            $targets += [pscustomobject]@{ Distro = $distro; Base = $distroBase; Segments = $allSegs; Path = $dest }
+        }
+    }
+    return $targets
+}
+
+function Sync-WslInstallations([string]$syncAction, [string]$sourceDir, [string[]]$requestedDistros, [string]$shareRootOverride) {
+    $flatRequested = @()
+    foreach ($entry in @($requestedDistros)) {
+        if ($null -eq $entry) { continue }
+        foreach ($part in (([string]$entry) -split ',')) {
+            $trimmed = $part.Trim()
+            if ($trimmed) { $flatRequested += $trimmed }
+        }
+    }
+    $targetDistros = @()
+    if ($shareRootOverride) {
+        $targetDistros = if ($flatRequested.Count -gt 0) { $flatRequested } else {
+            @(Get-ChildItem -LiteralPath $shareRootOverride -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        }
+    } else {
+        $running = @(Get-RunningWslDistros)
+        if ($flatRequested.Count -gt 0) {
+            $runningLower = @{}
+            foreach ($r in $running) { $runningLower[$r.ToLowerInvariant()] = $r }
+            foreach ($req in $flatRequested) {
+                $key = $req.ToLowerInvariant()
+                if ($runningLower.ContainsKey($key)) {
+                    $targetDistros += $runningLower[$key]
+                } else {
+                    Say "WSL distro '$req' is not currently running; skipped without waking it." "WSL 发行版 '$req' 当前未运行，已跳过（不会自动唤醒）。"
+                }
+            }
+        } else {
+            $targetDistros = $running
+        }
+    }
+
+    if ($targetDistros.Count -eq 0) {
+        Say 'No running WSL distros detected; skipped WSL sync.' '未检测到运行中的 WSL 发行版，已跳过 WSL 同步。'
+        return
+    }
+
+    $srcNorm = [IO.Path]::GetFullPath($sourceDir).TrimEnd('\', '/')
+    $failed = @()
+    $foundAnyTarget = $false
+    for ($i = 0; $i -lt $targetDistros.Count; $i++) {
+        $distro = $targetDistros[$i]
+        try {
+            # Revalidate live running membership right before probing subsequent real WSL shares
+            # so a distro that stopped mid-sync is never woken by a UNC access.
+            if (-not $shareRootOverride -and $i -gt 0) {
+                $liveNow = @(Get-RunningWslDistros)
+                $stillUp = $false
+                foreach ($r in $liveNow) {
+                    if ($r.Equals($distro, [StringComparison]::OrdinalIgnoreCase)) { $stillUp = $true; break }
+                }
+                if (-not $stillUp) { continue }
+            }
+
+            $targets = @(Get-WslInstalledTargetsForDistro -distro $distro -shareRootOverride $shareRootOverride)
+            foreach ($t in $targets) {
+                $foundAnyTarget = $true
+                $dest = [IO.Path]::GetFullPath($t.Path).TrimEnd('\', '/')
+                $baseNorm = [IO.Path]::GetFullPath($t.Base).TrimEnd('\', '/')
+                if ((Split-Path -Leaf $dest) -ne 'agy-prism-ui') { continue }
+                if (-not $dest.StartsWith($baseNorm + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+                if ($dest.Equals($srcNorm, [StringComparison]::OrdinalIgnoreCase) -or $dest.StartsWith($srcNorm + '\', [StringComparison]::OrdinalIgnoreCase) -or $srcNorm.StartsWith($dest + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+                if (-not (Test-PathTreeNoReparsePoints -baseDir $t.Base -segments $t.Segments)) {
+                    throw (Format-Bilingual "Refused to mutate linked path in WSL ($distro): $dest" "拒绝操作 WSL（$distro）中的符号链接路径：$dest")
+                }
+
+                if ($syncAction -eq 'uninstall') {
+                    Remove-Item -LiteralPath $dest -Recurse -Force
+                    Say "Removed Agy Prism UI from WSL ($($t.Distro)): $dest" "已从 WSL（$($t.Distro)）移除 Agy Prism UI：$dest"
+                    continue
+                }
+
+                $wslMarker = Join-Path $dest '.update-in-progress'
+                Set-Content -LiteralPath $wslMarker -Value 'Updating Agy Prism UI' -Encoding ASCII
+                try {
+                    & robocopy.exe $srcNorm $dest /MIR /XJ /XF .update-in-progress /NFL /NDL /NJH /NJS /NP /R:2 /W:1
+                    if ($LASTEXITCODE -ge 8) {
+                        throw (Format-Bilingual "WSL plugin copy failed for $($t.Distro) (robocopy exit code $LASTEXITCODE)." "同步 WSL（$($t.Distro)）插件失败（robocopy 退出码 $LASTEXITCODE）。")
+                    }
+                } finally {
+                    Remove-Item -LiteralPath $wslMarker -Force -ErrorAction SilentlyContinue
+                }
+                Say "Synced Agy Prism UI to WSL ($($t.Distro)): $dest" "已同步更新 Agy Prism UI 到 WSL（$($t.Distro)）：$dest"
+            }
+        } catch {
+            $failed += $distro
+            $errMsg = $_.Exception.Message
+            Say "Failed to sync WSL ($distro): $errMsg" "同步 WSL（$distro）失败：$errMsg"
+        }
+    }
+
+    if (-not $foundAnyTarget -and $failed.Count -eq 0) {
+        Say 'No existing Agy Prism UI installation found in running WSL distros (run ./install.sh inside WSL for first-time setup).' '运行中的 WSL 发行版里未发现已安装的 Agy Prism UI（首次安装请在 WSL 内运行 ./install.sh）。'
+    }
+    if ($failed.Count -gt 0) {
+        $list = ($failed -join ', ')
+        throw (Format-Bilingual "WSL sync failed for: $list (Windows plugin changes were already applied)." "以下 WSL 发行版同步失败：$list（Windows 侧已完成更新）。")
+    }
+}
+
 $pluginRoot = [IO.Path]::GetFullPath($PluginsDirectory).TrimEnd('\', '/')
 $destination = [IO.Path]::GetFullPath((Join-Path $pluginRoot 'agy-prism-ui')).TrimEnd('\', '/')
 $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\agy-prism-ui')).TrimEnd('\', '/')
@@ -72,6 +276,9 @@ if ($Action -eq 'uninstall') {
         $removedEn = "Not installed: $destination"; $removedZh = "未安装：$destination"
     }
     Say @($removedEn, 'Preferences were kept. Reload open Antigravity pages to clear any remaining UI.') @($removedZh, '已保留设置。重新加载已打开的 Antigravity 页面即可清除残留界面。')
+    if ($SyncWsl) {
+        Sync-WslInstallations -syncAction 'uninstall' -sourceDir $source -requestedDistros $WslDistros -shareRootOverride $WslShareRoot
+    }
     exit 0
 }
 
@@ -89,4 +296,7 @@ try {
     Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
 }
 Say @("Installed/updated Agy Prism UI (agy-prism-ui) at $destination", 'Enable it in Antigravity Plugins on first install. Updates auto-restart a running reload-enabled version.') @("已安装/更新 Agy Prism UI（agy-prism-ui）到 $destination", '首次安装需在 Antigravity 的 Plugins 面板中启用。更新后，支持自动重载的插件会自动重启。')
+if ($SyncWsl) {
+    Sync-WslInstallations -syncAction 'install' -sourceDir $source -requestedDistros $WslDistros -shareRootOverride $WslShareRoot
+}
 exit 0

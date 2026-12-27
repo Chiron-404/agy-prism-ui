@@ -219,7 +219,7 @@ Antigravity Desktop 向けの **Optical UI**（ライト／ダーク光学パレ
   powershell -ExecutionPolicy Bypass -File scripts\enable-cdp.ps1
   ```
 - **手動設定**：Windows ではショートカット「プロパティ → リンク先」末尾に ` --remote-debugging-port=0` を追記し、macOS では `open -a Antigravity --args --remote-debugging-port=0`、Linux では `antigravity --remote-debugging-port=0` で起動します（または `.desktop` ファイルの `Exec=` 行末尾に `--remote-debugging-port=0` を追記）。
-- **Windows Antigravity の Connect to WSL モード**：WSL ディストリビューション内に **Linux 版 Node.js 24+** を導入して `sh install.sh` を実行し（Windows の `node.exe` は不可）、Windows 側 Antigravity で `--remote-debugging-port=0` を有効化したうえで、Windows の `%USERPROFILE%\.wslconfig` の `[wsl2]` に `networkingMode=mirrored` を追記して `wsl --shutdown` を実行すると、Prism Lens・Optical UI・Windows ↔ WSL 双方向クロスバウンダリ Insights ヒートマップがすべて利用可能になります。
+- **Windows Antigravity の Connect to WSL モード**：WSL ディストリビューション内に **Linux 版 Node.js 24+** を導入して `sh install.sh` を実行し（Windows の `node.exe` は不可；以降の Windows 更新時は `.\update.bat -SyncWsl` で稼働中の導入済み WSL ディストリビューションへ同時同期可能）、Windows 側 Antigravity で `--remote-debugging-port=0` を有効化したうえで、Windows の `%USERPROFILE%\.wslconfig` の `[wsl2]` に `networkingMode=mirrored` を追記して `wsl --shutdown` を実行すると、Prism Lens・Optical UI・Windows ↔ WSL 双方向クロスバウンダリ Insights ヒートマップがすべて利用可能になります。
 
 > **セキュリティ上の注意**：このポートはローカルループバック（`127.0.0.1`）のみで待ち受け、LAN や外部ネットワークへ公開されません。有効化中はローカル上の他プロセスからも Antigravity ウィンドウの検査・操作が可能になります。
 

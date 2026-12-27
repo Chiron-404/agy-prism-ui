@@ -13,6 +13,10 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       cdpWslNatTitle: 'WSL cannot reach Windows debugging port',
       cdpWslNatBody: 'Agy Prism UI found the Windows Antigravity debugging port, but WSL2 cannot connect to Windows localhost (127.0.0.1) under NAT networking. Sidebar stats still work.',
       cdpWslNatStep: 'Add this to %USERPROFILE%\\.wslconfig on Windows, then run wsl --shutdown and reconnect:',
+      cdpSshHeadlessTitle: 'Remote SSH session — Prism Lens unavailable',
+      cdpSshHeadlessBody: "Agy Prism UI is running on a headless remote SSH host, where Antigravity's desktop window and debugging port are on your local machine. Sidebar stats still work.",
+      cdpSshStep1: 'Install Agy Prism UI on your local desktop machine to use Optical UI, Insights, and Prism Lens in local windows.',
+      cdpSshStep2: 'Your remote conversations, context breakdown, and sidebar history remain fully functional inside this SSH window.',
       sidebarStats: 'Statistics', sidebarSettings: 'Settings', sidebarNavigation: 'Sidebar view',
       settingsLanguage: 'Settings language', highlightActiveModel: 'Highlight active model',
       hideUnavailableQuota: 'Hide absent quota windows',
@@ -100,6 +104,10 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       cdpWslNatTitle: 'WSL 无法连通 Windows 调试端口',
       cdpWslNatBody: '插件已找到 Windows 侧 Antigravity 调试端口，但 WSL2 默认 NAT 模式下无法访问 Windows 本机 127.0.0.1。侧栏统计不受影响。',
       cdpWslNatStep: '在 Windows 的 %USERPROFILE%\\.wslconfig 中添加以下配置，执行 wsl --shutdown 后重新连接：',
+      cdpSshHeadlessTitle: '远程 SSH 会话 · Prism Lens 未挂载',
+      cdpSshHeadlessBody: '插件当前运行在无界面的远程 SSH 主机上，Antigravity 桌面窗口与调试端口位于本地电脑，无法从远端直接注入 Optical UI、Insights 与底栏透镜。侧栏统计仍可正常使用。',
+      cdpSshStep1: '在本地电脑安装并启用 Agy Prism UI，即可在本地窗口中使用 Optical UI、Insights 与底栏透镜。',
+      cdpSshStep2: '当前 SSH 窗口中的侧栏统计、上下文明细与历史记录仍会正常实时更新。',
       sidebarStats: '统计', sidebarSettings: '设置', sidebarNavigation: 'Sidebar 页面',
       settingsLanguage: '设置语言', highlightActiveModel: '突出当前模型',
       hideUnavailableQuota: '隐藏不存在的配额窗口',
@@ -187,6 +195,10 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       cdpWslNatTitle: 'WSL 無法連通 Windows 偵錯連接埠',
       cdpWslNatBody: '外掛已找到 Windows 側 Antigravity 偵錯連接埠，但 WSL2 預設 NAT 模式下無法存取 Windows 本機 127.0.0.1。側欄統計不受影響。',
       cdpWslNatStep: '在 Windows 的 %USERPROFILE%\\.wslconfig 中加入以下設定，執行 wsl --shutdown 後重新連線：',
+      cdpSshHeadlessTitle: '遠端 SSH 工作階段 · Prism Lens 未掛載',
+      cdpSshHeadlessBody: '外掛目前執行於無介面的遠端 SSH 主機，Antigravity 桌面視窗與偵錯連接埠位於本機電腦，無法從遠端直接注入 Optical UI、Insights 與底欄透鏡。側欄統計仍可正常使用。',
+      cdpSshStep1: '在本機電腦安裝並啟用 Agy Prism UI，即可在本機視窗中使用 Optical UI、Insights 與底欄透鏡。',
+      cdpSshStep2: '目前 SSH 視窗中的側欄統計、上下文明細與歷史記錄仍會正常即時更新。',
       sidebarStats: '統計', sidebarSettings: '設定', sidebarNavigation: 'Sidebar 頁面',
       settingsLanguage: '設定語言', highlightActiveModel: '突出目前模型',
       hideUnavailableQuota: '隱藏不存在的配額視窗',
@@ -274,6 +286,10 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       cdpWslNatTitle: 'WSL から Windows デバッグポートへ接続できません',
       cdpWslNatBody: 'Windows 側 Antigravity のデバッグポートを検出しましたが、WSL2 の既定 NAT モードでは Windows の 127.0.0.1 へ到達できません。サイドバー統計は利用可能です。',
       cdpWslNatStep: 'Windows の %USERPROFILE%\\.wslconfig に以下を追記し、wsl --shutdown 後に再接続してください:',
+      cdpSshHeadlessTitle: 'リモート SSH セッション · Prism Lens 未接続',
+      cdpSshHeadlessBody: 'このプラグインはヘッドレスのリモート SSH ホスト上で動作しており、Antigravity のデスクトップウィンドウとデバッグポートはローカル PC 側にあります。サイドバー統計は通常どおり利用できます。',
+      cdpSshStep1: 'ローカル PC に Agy Prism UI をインストールすると、ローカルウィンドウで Optical UI・Insights・Prism Lens を利用できます。',
+      cdpSshStep2: 'この SSH ウィンドウ内のサイドバー統計・コンテキスト詳細・履歴は引き続き正常に更新されます。',
       sidebarStats: '統計', sidebarSettings: '設定', sidebarNavigation: 'Sidebar 画面',
       settingsLanguage: '設定言語', highlightActiveModel: '使用中モデルを強調',
       hideUnavailableQuota: '利用不可の枠を隠す',
@@ -1846,7 +1862,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     };
   }
 
-  return { version: 84, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, resolveActiveStepModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, renderSubagentsSection, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
+  return { version: 85, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, resolveActiveStepModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, renderSubagentsSection, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 84) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 85) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;

@@ -401,7 +401,7 @@ test('estimateRequestCostUsd prioritizes Hydrogen and Helium families over gener
   assert.ok(Math.abs(heliumOrchCost - 7.5) < 1e-6);
 
   const ui = createHeatmapRenderer();
-  assert.equal(ui.version, 40);
+  assert.equal(ui.version, 41);
   const fullOverlayHtml = ui.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { showClose: true });
   assert.ok(fullOverlayHtml.includes('.hm-swatch {'));
   assert.ok(fullOverlayHtml.includes('border: 0;'));

@@ -6,6 +6,30 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.3.1](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.1) — 2026-12-27
+
+### 中文
+
+- **WSL 热力图冷扫描提速（~34×）与渐进式非阻塞渲染（`heatmap.mjs` / `wsl_env.mjs` / `deck_injector.mjs` / `server.mjs` `uiVersion: 119`）**：
+  - **0 字节 WAL 精准放行与 SQLite 头指纹校验**：修复闲置 Antigravity 库普遍保留 0 字节 `-wal` 文件导致 Peer Cache 无法命中的问题（实测 WSL 冷扫 835 个 Windows 库从 ~113s 降至 ~3.3s）；新增严格只读的 100 字节 SQLite 头校验 `readSqliteHeaderFingerprint()`（校验页大小与格式版本，仅对回滚日志 `v1:` 库启用头漂移复用，WAL `v2:` 库严格要求 `mtimeMs` + `size` 一致与前后快照稳定，杜绝陈旧命中），并按 `origin + rootDir` 隔离多用户 Peer 缓存键与持久化负缓存标记。
+  - **渐进式快照与退避轮询**：新增 `getProgressiveSnapshotAsync()` 并优先执行本地/已缓存/Peer 命中快通道，冷扫期间 Insights 立即渲染已有缓存且不阻塞 `deck_injector` 1s 主循环；扫描期轮询加入 `2s → 4s → 8s → 15s` 退避、无变更轻量确认（`ackHeatmapPoll`）、单调递增刷新序号与完成时间基准的 TTL 判定，杜绝竞态覆盖或永久「扫描中」状态。
+- **Windows → WSL 首次 `settings.json` 自动迁移（`settings.mjs` / `wsl_env.mjs`）**：WSL 侧尚无本地配置（且无本地旧版配置）时，按权威 Windows 配置目录一次性原子独占创建（`flag: 'wx'`）并归一化迁移；多用户配置歧义时绝不盲目导入他人配置，写入权限异常时在内存中保留并重试持久化，绝不覆盖已有（含损坏）本地文件。
+- **Insights 跨端聚合轻提示（`heatmap.mjs` / `heatmap_ui.mjs` v41）**：仅存在跨端会话记录时将 Insights 顶栏只读徽章平滑升级为 `只读 · Windows + WSL`（四语），悬停展示各来源会话数、Token 与实时/离线缓存状态（含读取失败回退的 `cached` 标注），单端用户零侵入；扫描期间状态胶囊同步显示 `扫描中…`。
+- **Windows 安装脚本新增 `-SyncWsl` 联动开关（`scripts/manage-plugin.ps1`）**：支持 `.\install.bat -SyncWsl` / `.\update.bat -SyncWsl`（及 `-WslDistros` 指定发行版），仅同步更新**运行中且已安装**的 WSL 发行版（绝不唤醒已停止 VM，保留 WSL 干净 `node` 清单）；兼容 Windows PowerShell 5.1 NUL/BOM 解析、逐级拒绝符号链接/联接点祖先路径并实现逐发行版错误隔离与汇总。
+- **无界面 `Connect over SSH` 诊断与作用域加固（`wsl_env.mjs` / `deck_injector.mjs` / `ui.mjs` v85 / `server.mjs`）**：自动识别无界面远程 SSH 会话并分配独立 `ssh` 作用域（杜绝劫持本地桌面窗口），侧栏以四语展示 `ssh_headless` 提示说明桌面窗口位于本地、侧栏统计仍正常工作，不再误弹 Windows `enable-cdp.ps1` 指引。
+
+### English
+
+- **~34× Faster WSL Heatmap Cold Scans & Progressive Non-Blocking Rendering (`heatmap.mjs` / `wsl_env.mjs` / `deck_injector.mjs` / `server.mjs` `uiVersion: 119`)**:
+  - **0-Byte WAL Peer-Cache Seeding & SQLite Header Fingerprinting**: Recognizes idle 0-byte `-wal` files as carrying zero uncommitted frames so WSL first-run scans reuse Windows's peer cache directly (cutting an 835-DB Windows archive cold scan inside WSL from ~113s to ~3.3s). Adds strictly read-only 100-byte SQLite header verification (`readSqliteHeaderFingerprint()` with page-size and format-version validation—allowing mtime-drift hits only on rollback-journal `v1:` DBs while enforcing exact `mtimeMs` + `size` + pre/post stamp stability on WAL `v2:` DBs), keys peer cache entries by `origin + rootDir`, and persists negative header-check markers.
+  - **Progressive Snapshots & Backoff Polling**: Introduces `getProgressiveSnapshotAsync()` with fast-pass ordering (local / cached / peer-cached items before uncached remote parses) so Insights displays immediately without stalling `deck_injector`'s 1s loop. Uses exponential scanning poll backoff (`2s → 4s → 8s → 15s`), lightweight `ackHeatmapPoll` acknowledgements when unchanged, monotonic refresh sequence numbers, and completion-anchored TTLs to prevent refresh races or stuck `Scanning…` states.
+- **One-Time Windows → WSL Initial `settings.json` Migration (`settings.mjs` / `wsl_env.mjs`)**: When WSL has no local preferences (and no local legacy file), migrates normalized settings once from the authoritative Windows profile using exclusive atomic creation (`flag: 'wx'`), refuses ambiguous multi-profile guesses, preserves in-memory migrated state across transient write errors, and never overwrites existing (even corrupt) local files.
+- **Subtle Cross-Boundary Insights Indicator (`heatmap.mjs` / `heatmap_ui.mjs` v41)**: Automatically upgrades the topbar badge to `Read-only · Windows + WSL` (4 locales) only when cross-boundary records are present, with a hover tooltip detailing per-origin conversation counts, tokens, and live vs. offline-cached status (zero UI change for single-host users), plus a `Scanning…` live pill during active scans.
+- **Optional `-SyncWsl` Switch in `scripts/manage-plugin.ps1`**: Supports `install.bat -SyncWsl` / `update.bat -SyncWsl` (and optional `-WslDistros`) to mirror updates to already-installed running WSL distros without waking stopped VMs while keeping WSL's clean `node` sidecar manifest, with Windows PowerShell 5.1 NUL/BOM parsing, full ancestor reparse-point rejection, and per-distro error isolation.
+- **Headless `Connect over SSH` Diagnostics & Scope Isolation (`wsl_env.mjs` / `deck_injector.mjs` / `ui.mjs` v85 / `server.mjs`)**: Detects headless remote SSH sessions into an isolated `ssh` scope (never hijacking local desktop windows) and displays a dedicated 4-locale `ssh_headless` sidebar notice instead of misleading Windows shortcut instructions.
+
+---
+
 ## [v2.3.0](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.0) — 2026-12-27
 
 ### 中文
