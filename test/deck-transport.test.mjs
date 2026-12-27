@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startDeckInjector, buildRuntimeBundle, resolveHeatmapNavPlacement } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
-import { createOverviewRenderer } from '../agy-prism-ui/sidecars/agy_prism_ui/overview_ui.mjs';
-import { createPresentation } from '../agy-prism-ui/sidecars/agy_prism_ui/ui.mjs';
-import { UI_HTML } from '../agy-prism-ui/sidecars/agy_prism_ui/server.mjs';
+import { startDeckInjector, buildRuntimeBundle, resolveHeatmapNavPlacement, DECK_DOM_VERSION } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
+import { createOverviewRenderer, OVERVIEW_UI_VERSION, getOverviewRendererScript } from '../agy-prism-ui/sidecars/agy_prism_ui/overview_ui.mjs';
+import { createPresentation, PRESENTATION_VERSION, getPresentationScript } from '../agy-prism-ui/sidecars/agy_prism_ui/ui.mjs';
+import { UI_HTML, UI_VERSION } from '../agy-prism-ui/sidecars/agy_prism_ui/server.mjs';
 
 test('CDP installs code once, skips unchanged payloads, updates on navigation, and releases closed pages', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-cdp-'));
@@ -195,7 +195,12 @@ test('context lens pins on click, expands to Overview telemetry via top-right bu
   assert.ok(UI_HTML.includes('id="subagents-root"'));
 
   const overview = createOverviewRenderer();
-  assert.equal(overview.version, 11);
+  assert.match(OVERVIEW_UI_VERSION, /^[0-9a-f]{12}$/);
+  assert.equal(overview.version, OVERVIEW_UI_VERSION);
+  assert.ok(getOverviewRendererScript().includes(`version !== ${JSON.stringify(OVERVIEW_UI_VERSION)}`));
+  assert.match(DECK_DOM_VERSION, /^[0-9a-f]{12}$/);
+  assert.ok(code.includes(`const DECK_DOM_VERSION=${JSON.stringify(DECK_DOM_VERSION)};`));
+  assert.ok(code.includes("root.getAttribute('data-deck-ver') !== DECK_DOM_VERSION"));
   const ovSrc = createOverviewRenderer.toString();
   assert.ok(ovSrc.includes('ov-context-card'));
   assert.ok(ovSrc.includes('ov-subagents-root'));
@@ -248,7 +253,9 @@ test('toView renders --% for null quota remainingFraction, computes compactMarkP
 
 test('Overview turn & request history rows hide details until expanded, preserve tooltip, and reset across conversations', () => {
   const ui = createPresentation();
-  assert.equal(ui.version, 85);
+  assert.match(PRESENTATION_VERSION, /^[0-9a-f]{12}$/);
+  assert.equal(ui.version, PRESENTATION_VERSION);
+  assert.ok(getPresentationScript().includes(`version !== ${JSON.stringify(PRESENTATION_VERSION)}`));
   assert.equal(ui.localeWidthClass('en'), 'wide');
   assert.equal(ui.localeWidthClass('ja'), 'wide');
   assert.equal(ui.localeWidthClass('zh-CN'), 'compact');
@@ -376,8 +383,9 @@ test('deck injector elevates composer ancestor stacking context while popovers a
 test('context overload coloring covers sidebar, overview (including collapsed), and deck popover', () => {
   assert.ok(UI_HTML.includes('body[data-context-tone="warning"] #used-pct'));
   assert.ok(UI_HTML.includes('body[data-context-tone="error"] #used-pct'));
-  const uiVersionCheck = UI_HTML.match(/d\.uiVersion !== (\d+)/)?.[1];
-  assert.equal(uiVersionCheck, '119');
+  assert.match(UI_VERSION, /^[0-9a-f]{12}$/);
+  const uiVersionCheck = UI_HTML.match(/d\.uiVersion !== "([0-9a-f]{12})"/)?.[1];
+  assert.equal(uiVersionCheck, UI_VERSION);
   assert.ok(UI_HTML.includes('color-scheme: light;'));
   assert.ok(UI_HTML.includes('color-scheme: dark;'));
 
@@ -405,7 +413,7 @@ test('context overload coloring covers sidebar, overview (including collapsed), 
   let btnNode = { attrs: {}, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k, v) { this.attrs[k] = String(v); } };
   let bodyNode = { hidden: true };
   wrapNode = {
-    dataset: { ovVer: '11' },
+    dataset: { ovVer: OVERVIEW_UI_VERSION },
     style: { getPropertyValue: () => '', setProperty: () => {}, removeProperty: () => {} },
     querySelector: () => null,
     querySelectorAll: () => [],

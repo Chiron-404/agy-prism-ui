@@ -4,6 +4,76 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { classifyModelInfo, summarizeStepModelState } from './model_routing.mjs';
+import { debugCatch } from './debug.mjs';
+
+/**
+ * @typedef {Object} SubagentMeta
+ * @property {true} isSubagent
+ * @property {'subagent'|'workflow'} sourceKind
+ * @property {string} typeName
+ * @property {string} role
+ * @property {string} requestedModel
+ * @property {number} configuredModelNum
+ * @property {string} parentConversationId
+ * @property {string} rootConversationId
+ *
+ * @typedef {Object} SpawnedSubagentRef
+ * @property {string} conversationId
+ * @property {string} role
+ * @property {string} typeName
+ * @property {string} requestedModel
+ * @property {number} stepIdx
+ * @property {number} stepStatus
+ * @property {number|null} createdAtMs
+ * @property {number|null} completedAtMs
+ * @property {boolean} [killed]
+ *
+ * @typedef {Object} SubagentNode
+ * @property {string} conversationId
+ * @property {string} role
+ * @property {string} typeName
+ * @property {string} requestedModel
+ * @property {'running'|'queued'|'completed'|'failed'|'interrupted'|'missing'|'unknown'} status
+ * @property {boolean} exists
+ * @property {boolean} readable
+ * @property {number|null} startedAtMs
+ * @property {number|null} endedAtMs
+ * @property {number|null} durationSec
+ * @property {Record<string, unknown>|null} model
+ * @property {number} contextTokens
+ * @property {number} maxContextTokens
+ * @property {number} cachedIn
+ * @property {number|null} cacheHitPct
+ * @property {number} requestCount
+ * @property {number|null} avgTps
+ * @property {number} totalReadTokens
+ * @property {number} totalThinkTokens
+ * @property {number} totalWriteTokens
+ * @property {number} totalTokens
+ * @property {{ kind: string, diagnostic?: string }|null} requestError
+ * @property {SubagentNode[]} children
+ *
+ * @typedef {Object} SubagentWorkflowGroup
+ * @property {string} id
+ * @property {number} stepIdx
+ * @property {string} title
+ * @property {'running'|'completed'|'failed'} status
+ * @property {number} totalCount
+ * @property {number} runningCount
+ * @property {number} failedCount
+ * @property {number} completedCount
+ * @property {Array<{ shortName: string, effort: string|null, count: number }>} modelsSummary
+ * @property {number} totalTokens
+ * @property {number|null} durationSec
+ * @property {SubagentNode[]} agents
+ *
+ * @typedef {Object} SubagentTree
+ * @property {number} totalCount
+ * @property {number} runningCount
+ * @property {boolean} truncated
+ * @property {SubagentNode[]} items
+ * @property {SubagentWorkflowGroup[]} workflows
+ */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIVE_STATUSES = new Set([1, 2, 8, 9, 11]);
@@ -94,6 +164,9 @@ function pbEpochMs(buf) {
 /**
  * Decodes `trajectory_metadata_blob` (`id = 'main'`) to detect whether the
  * conversation is a subagent or workflow worker and extract its metadata.
+ * @param {Uint8Array|Buffer|null|undefined} blobBuf
+ * @param {string} [selfConvId]
+ * @returns {SubagentMeta|null}
  */
 export function parseSubagentMeta(blobBuf, selfConvId = '') {
   if (!blobBuf || !blobBuf.length) return null;
@@ -351,7 +424,9 @@ export function readSubagentSummary(dbPath, helpers) {
         const blobRow = db.prepare("SELECT data FROM trajectory_metadata_blob WHERE id = 'main'").get();
         if (blobRow?.data) meta = parseSubagentMeta(Buffer.from(blobRow.data), selfConvId);
       }
-    } catch {}
+    } catch (err) {
+      debugCatch('subagents', 'read_meta_blob', err, selfConvId);
+    }
 
     rawRows = db.prepare('SELECT idx, data FROM gen_metadata ORDER BY idx ASC').all();
 
@@ -395,7 +470,9 @@ export function readSubagentSummary(dbPath, helpers) {
           if (s) spawnRows.push({ ...s, stepPayload: payload ? Buffer.from(payload) : null });
         }
         spawnedRefs = extractSpawnedSubagents(spawnRows, selfConvId);
-      } catch {}
+      } catch (err) {
+        debugCatch('subagents', 'extract_spawned_refs', err, selfConvId);
+      }
     }
 
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='executor_metadata'").get()) {
@@ -431,7 +508,8 @@ export function readSubagentSummary(dbPath, helpers) {
     let parsed = null;
     try {
       parsed = parseGenRow(row.idx, row.data, false);
-    } catch {
+    } catch (err) {
+      debugCatch('subagents', 'parse_gen_row', err, `${selfConvId}#${row.idx}`);
       continue;
     }
     if (!parsed) continue;
@@ -486,7 +564,9 @@ export function readSubagentSummary(dbPath, helpers) {
       const st = statSync(dbPath);
       startedAtMs = st.birthtimeMs || st.mtimeMs;
       endedAtMs = st.mtimeMs;
-    } catch {}
+    } catch (err) {
+      debugCatch('subagents', 'stat_fallback', err, selfConvId);
+    }
   }
 
   const status = resolveChildStatus(allSteps, executors, false);

@@ -1,4 +1,5 @@
 import { watch } from 'node:fs';
+import { debugCatch } from './debug.mjs';
 
 export const NO_QUOTA = Object.freeze({ quotaGroups: [], cloudPaygo: false });
 
@@ -131,7 +132,8 @@ export function createQuotaPoller(loadFn, options = {}) {
           lastFingerprint = nextFp;
           cachedQuota = res.quota;
         }
-      } catch {
+      } catch (err) {
+        debugCatch('quota', 'load_fn', err);
         lastAttemptMs = now();
         lastAttemptOk = false;
       } finally {
@@ -213,8 +215,9 @@ export function startConversationActivityWatcher(convDir, onWrite) {
         try { onWrite(match[1]); } catch {}
       }
     });
-    watcher.on?.('error', () => {});
-  } catch {
+    watcher.on?.('error', (err) => { debugCatch('quota', 'watcher_error', err, convDir); });
+  } catch (err) {
+    if (err?.code !== 'ENOENT') debugCatch('quota', 'watcher_start', err, convDir);
     return () => {};
   }
   return () => {

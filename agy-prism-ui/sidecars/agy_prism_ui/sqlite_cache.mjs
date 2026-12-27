@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { debugCatch } from './debug.mjs';
 
 function fileStamp(path) {
   try {
@@ -37,9 +38,10 @@ export function createSqliteSnapshotCache(readSnapshot, { maxEntries = 8 } = {})
         entries.set(path, { key, includeTurnMetrics, value });
         if (entries.size > limit) entries.delete(entries.keys().next().value);
         return value;
-      } catch {
+      } catch (err) {
         // An unready/temporarily busy DB may reuse only its own last good value for the same mode.
         // Do not advance the stamp, so the next poll retries it.
+        debugCatch('sqlite_cache', 'read_snapshot', err, path);
         return previous?.value ?? null;
       }
     },

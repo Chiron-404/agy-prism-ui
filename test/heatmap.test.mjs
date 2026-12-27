@@ -14,7 +14,7 @@ import {
   readConversationHeatmapRecord,
   resolveCacheEstimate,
 } from '../agy-prism-ui/sidecars/agy_prism_ui/heatmap.mjs';
-import { createHeatmapRenderer } from '../agy-prism-ui/sidecars/agy_prism_ui/heatmap_ui.mjs';
+import { createHeatmapRenderer, HEATMAP_UI_VERSION, getHeatmapRendererScript } from '../agy-prism-ui/sidecars/agy_prism_ui/heatmap_ui.mjs';
 
 function encodeVarint(value) {
   let v = BigInt(value);
@@ -401,7 +401,19 @@ test('estimateRequestCostUsd prioritizes Hydrogen and Helium families over gener
   assert.ok(Math.abs(heliumOrchCost - 7.5) < 1e-6);
 
   const ui = createHeatmapRenderer();
-  assert.equal(ui.version, 41);
+  assert.match(HEATMAP_UI_VERSION, /^[0-9a-f]{12}$/);
+  assert.equal(ui.version, HEATMAP_UI_VERSION);
+  assert.ok(getHeatmapRendererScript().includes(`version !== ${JSON.stringify(HEATMAP_UI_VERSION)}`));
+  // Verify safe template auto-escaping and CSS color sanitization on untrusted day data.
+  const xssDayHtml = ui.buildDayPopInner(
+    { d: '2026-12-01<img src=x onerror=alert(1)>', t: 500, i: 300, c: 100, o: 100, n: 1, usd: 0.05, l: 1 },
+    ['#eff2f6', 'red;background:url(javascript:alert(1))'],
+    'en',
+  );
+  assert.ok(!xssDayHtml.includes('<img'));
+  assert.ok(xssDayHtml.includes('&lt;img'));
+  assert.ok(!xssDayHtml.includes('javascript:alert(1)'));
+  assert.ok(xssDayHtml.includes('background:transparent'));
   const fullOverlayHtml = ui.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { showClose: true });
   assert.ok(fullOverlayHtml.includes('.hm-swatch {'));
   assert.ok(fullOverlayHtml.includes('border: 0;'));

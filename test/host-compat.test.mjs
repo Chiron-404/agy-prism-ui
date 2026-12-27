@@ -4,6 +4,12 @@ import vm from 'node:vm';
 import { HOST_SELECTORS, HOST_SELECTORS_VERSION, getHostSelectorsScript } from '../agy-prism-ui/sidecars/agy_prism_ui/host_selectors.mjs';
 import { resolveHeatmapNavPlacement } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
 import { createOpticalThemeEngine } from '../agy-prism-ui/sidecars/agy_prism_ui/optical_theme.mjs';
+import {
+  buildSelectorProbeExpression,
+  evaluateReportStatus,
+  formatSelectorReport,
+  inspectHostSelectors,
+} from '../scripts/check-host-selectors.mjs';
 
 function makeFixtureDoc(variant = '2.38') {
   const makeNode = (tag, { id = '', classes = [], attrs = {}, text = '', style = { display: 'flex', flexDirection: 'column' } } = {}) => ({
@@ -129,8 +135,9 @@ function makeFixtureDoc(variant = '2.38') {
 }
 
 test('host_selectors exports complete frozen selector registry and executes cleanly in VM', () => {
-  assert.equal(HOST_SELECTORS_VERSION, 1);
-  assert.equal(HOST_SELECTORS.version, 1);
+  assert.match(HOST_SELECTORS_VERSION, /^[0-9a-f]{12}$/);
+  assert.equal(HOST_SELECTORS.version, HOST_SELECTORS_VERSION);
+  assert.ok(getHostSelectorsScript().includes(`version !== ${JSON.stringify(HOST_SELECTORS_VERSION)}`));
   for (const key of [
     'composerFooterLeft', 'composerSurface', 'composerCard', 'permissionsTrigger',
     'cancelButton', 'queuedMessagesCard', 'overviewPanel', 'overviewToggle',
@@ -172,4 +179,90 @@ test('Antigravity 2.37 and 2.38 DOM fixtures satisfy all HOST_SELECTORS and Insi
 
   const css = createOpticalThemeEngine().buildCss();
   assert.ok(css.includes('.agy-button:not([role="switch"])'));
+});
+
+test('check-host-selectors probes HOST_SELECTORS via mock CDP and formats missing/optional/ok states', async () => {
+  const { doc } = makeFixtureDoc('2.38');
+  const expr = buildSelectorProbeExpression(HOST_SELECTORS);
+  const vmResult = vm.runInNewContext(expr, {
+    document: { ...doc, title: 'Antigravity' },
+    location: { href: 'http://127.0.0.1:12345/c/test', pathname: '/c/test' },
+  });
+  assert.equal(vmResult.title, 'Antigravity');
+  assert.equal(vmResult.results.composerFooterLeft.count, 1);
+  assert.equal(vmResult.results.sidebarNavItems.count, 1);
+  assert.equal(vmResult.results.browserHoleBody.count, 0);
+
+  class MockWs {
+    constructor(url) {
+      this.url = url;
+      queueMicrotask(() => this.onopen?.());
+    }
+    send(raw) {
+      const msg = JSON.parse(raw);
+      const value = vm.runInNewContext(msg.params.expression, {
+        document: { ...doc, title: 'Antigravity' },
+        location: { href: 'http://127.0.0.1:12345/c/test', pathname: '/c/test' },
+      });
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: msg.id, result: { result: { value } } }) }));
+    }
+    close() {}
+  }
+
+  const report = await inspectHostSelectors({
+    portFile: '/mock/DevToolsActivePort',
+    readFileImpl: () => '9222\n/devtools/browser/abc\n',
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => [{ id: 'p1', type: 'page', title: 'Antigravity', url: 'http://127.0.0.1:12345/c/test', webSocketDebuggerUrl: 'ws://mock/p1' }],
+    }),
+    WebSocketImpl: MockWs,
+  });
+
+  assert.equal(report.version, HOST_SELECTORS_VERSION);
+  assert.equal(report.port, 9222);
+  assert.equal(report.targets.length, 1);
+  const formatted = formatSelectorReport(report);
+  assert.ok(formatted.includes('All core structural selectors matched.'));
+  assert.ok(formatted.includes('0 (opt)'));
+  assert.equal(evaluateReportStatus(report).exitCode, 0);
+
+  // Missing core selector is explicitly reported as MISSING and exits non-zero.
+  const brokenReport = {
+    ...report,
+    targets: [{
+      ...report.targets[0],
+      results: {
+        ...report.targets[0].results,
+        composerFooterLeft: { selector: HOST_SELECTORS.composerFooterLeft, count: 0, sample: '', error: null },
+      },
+    }],
+  };
+  const brokenText = formatSelectorReport(brokenReport);
+  assert.ok(brokenText.includes('MISSING'));
+  assert.ok(brokenText.includes('composerFooterLeft'));
+  assert.equal(evaluateReportStatus(brokenReport).exitCode, 2);
+
+  // Empty targets and null CDP probe results must never report success.
+  assert.equal(evaluateReportStatus({ ...report, targets: [] }).exitCode, 2);
+  class NullProbeWs {
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    send(raw) {
+      const msg = JSON.parse(raw);
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: msg.id, result: { result: { value: null } } }) }));
+    }
+    close() {}
+  }
+  const nullProbeReport = await inspectHostSelectors({
+    portFile: '/mock/DevToolsActivePort',
+    readFileImpl: () => '9222\n',
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => [{ id: 'p1', type: 'page', title: 'Antigravity', url: 'http://127.0.0.1:12345/', webSocketDebuggerUrl: 'ws://mock/p1' }],
+    }),
+    WebSocketImpl: NullProbeWs,
+  });
+  assert.ok(nullProbeReport.targets[0].error);
+  assert.equal(evaluateReportStatus(nullProbeReport).exitCode, 2);
+  assert.ok(formatSelectorReport(nullProbeReport).includes('ERROR:'));
 });

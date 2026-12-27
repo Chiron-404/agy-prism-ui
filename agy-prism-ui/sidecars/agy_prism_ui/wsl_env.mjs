@@ -7,6 +7,7 @@ import { closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readdirSync
 import { copyFile, mkdtemp, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { debugCatch } from './debug.mjs';
 
 const IGNORED_WIN_USERS = new Set(['public', 'default', 'default user', 'all users']);
 const IGNORED_WSL_DISTROS = new Set(['docker-desktop', 'docker-desktop-data']);
@@ -111,7 +112,8 @@ export function readSqliteHeaderFingerprint(dbPath) {
     const schemaCookie = buf.readUInt32BE(40);
     const validFor = buf.readUInt32BE(92);
     return `v${modeVer}:${changeCounter}:${dbPages}:${schemaCookie}:${validFor}`;
-  } catch {
+  } catch (err) {
+    if (err?.code !== 'ENOENT') debugCatch('wsl', 'read_sqlite_header', err, dbPath);
     return '';
   } finally {
     if (fd !== null) {
@@ -187,10 +189,15 @@ function execFileAsync(file, args, opts = {}, execFileImpl = execFile) {
   return new Promise((resolve) => {
     try {
       execFileImpl(file, args, { encoding: 'utf8', windowsHide: true, timeout: 2000, maxBuffer: 512 * 1024, ...opts }, (err, stdout) => {
-        if (err) { resolve(null); return; }
+        if (err) {
+          debugCatch('wsl', `exec_${basename(String(file || 'cmd'))}`, err);
+          resolve(null);
+          return;
+        }
         resolve(String(stdout ?? ''));
       });
-    } catch {
+    } catch (err) {
+      debugCatch('wsl', `exec_spawn_${basename(String(file || 'cmd'))}`, err);
       resolve(null);
     }
   });
@@ -459,7 +466,8 @@ function pairStampSync(dbPath) {
       if (err?.code !== 'ENOENT') return '';
     }
     return `${s.mtimeMs}:${s.size}:${w ? `${w.mtimeMs}:${w.size}` : ''}`;
-  } catch {
+  } catch (err) {
+    if (err?.code !== 'ENOENT') debugCatch('wsl', 'pair_stamp_sync', err, dbPath);
     return '';
   }
 }
@@ -474,7 +482,8 @@ async function pairStampAsync(dbPath) {
       if (err?.code !== 'ENOENT') return '';
     }
     return `${s.mtimeMs}:${s.size}:${w ? `${w.mtimeMs}:${w.size}` : ''}`;
-  } catch {
+  } catch (err) {
+    if (err?.code !== 'ENOENT') debugCatch('wsl', 'pair_stamp_async', err, dbPath);
     return '';
   }
 }
