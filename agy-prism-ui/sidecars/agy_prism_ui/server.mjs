@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 import { readdirSync, statSync, existsSync, realpathSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, basename, dirname, resolve } from 'node:path';
@@ -21,6 +22,52 @@ import { createUpdater } from './updater.mjs';
 import { buildAiDevPrompt, createDevStore } from './dev_config.mjs';
 import { buildDevConsoleMarkup, buildDevConsoleStyles, createExtensionManager, getDevConsoleClientScript, sanitizeDiagnostics } from './dev_console.mjs';
 import { createQuotaPoller, startConversationActivityWatcher } from './quota_poller.mjs';
+import { debugCatch } from './debug.mjs';
+
+/**
+ * @typedef {Object} QuotaBucket
+ * @property {string} [window]
+ * @property {string} [displayName]
+ * @property {number|null} [remainingFraction]
+ * @property {string} [resetTime]
+ *
+ * @typedef {Object} QuotaGroup
+ * @property {string} [displayName]
+ * @property {string} [description]
+ * @property {QuotaBucket[]} [buckets]
+ *
+ * @typedef {Object} ContextSnapshot
+ * @property {string} uiVersion
+ * @property {string} conversationId
+ * @property {Record<string, unknown>|null} turnSpeed
+ * @property {Record<string, unknown>|null} turnMetrics
+ * @property {Record<string, unknown>|null} history
+ * @property {Record<string, unknown>|null} stepModel
+ * @property {import('./subagents.mjs').SubagentMeta|null} subagentMeta
+ * @property {import('./subagents.mjs').SubagentTree|null} subagents
+ * @property {string} latestModelId
+ * @property {string} latestModelName
+ * @property {import('./heatmap.mjs').CacheDecayEstimate|null} cacheEstimate
+ * @property {{ kind: string, diagnostic?: string }} requestError
+ * @property {number|null} requestErrorStepIndex
+ * @property {number} totalRequestCount
+ * @property {boolean} hasActiveStep
+ * @property {Record<string, unknown>|null} generation
+ * @property {import('./settings.mjs').PrismSettings} prefs
+ * @property {number} cachedIn
+ * @property {number} uncachedIn
+ * @property {number} contextTokens
+ * @property {number} maxContextTokens
+ * @property {number} compactionThresholdTokens
+ * @property {number} lastStepEpochMs
+ * @property {number} turn0Tokens
+ * @property {number} totalOutputTokens
+ * @property {number} totalThinkingTokens
+ * @property {QuotaGroup[]} [quotaGroups]
+ * @property {boolean} [cloudPaygo]
+ * @property {string} [deckCdp]
+ * @property {string} [composerModelText]
+ */
 
 const settingsStore = createSettingsStore();
 const devStore = createDevStore();
@@ -37,7 +84,9 @@ function readCurrentPluginVersion() {
   try {
     const manifest = JSON.parse(readFileSync(join(PLUGIN_DIR, 'plugin.json'), 'utf8'));
     if (manifest?.version) return String(manifest.version);
-  } catch {}
+  } catch (err) {
+    debugCatch('server', 'read_plugin_version', err);
+  }
   return '0.0.0';
 }
 
@@ -71,11 +120,14 @@ async function loadQuotaFromLs() {
       try {
         const status = await request('GetUserStatus');
         if (status.ok) cloudPaygo = (await status.json())?.userStatus?.userTier?.id === 'agy-business-paygo-tier';
-      } catch {} // Optional detection must not restart the sidecar.
+      } catch (err) {
+        debugCatch('server', 'ls_user_status', err);
+      } // Optional detection must not restart the sidecar.
     }
     lastKnownCloudPaygo = cloudPaygo;
     return { ok: true, quota: { quotaGroups, cloudPaygo } };
-  } catch {
+  } catch (err) {
+    debugCatch('server', 'ls_quota_rpc', err);
     lsConnFailures++;
     if (lsConnFailures >= 2) {
       process.exit(0);
@@ -325,9 +377,12 @@ function resolveLatestConvId() {
   return files[0].id;
 }
 
+/**
+ * @returns {Promise<ContextSnapshot>}
+ */
 async function makeEmptyContextResult() {
   return {
-    uiVersion: 119,
+    uiVersion: UI_VERSION,
     conversationId: '',
     turnSpeed: null,
     turnMetrics: null,
@@ -357,6 +412,12 @@ async function makeEmptyContextResult() {
   };
 }
 
+/**
+ * @param {string} [convId]
+ * @param {boolean} [exact]
+ * @param {{ trackActive?: boolean }} [options]
+ * @returns {Promise<ContextSnapshot>}
+ */
 async function inspectConversation(convId, exact = false, options = {}) {
   const safeConvId = typeof convId === 'string' && /^[0-9a-zA-Z_-]+$/.test(convId) ? convId : '';
   const trackActive = options?.trackActive !== false;
@@ -389,7 +450,7 @@ async function inspectConversation(convId, exact = false, options = {}) {
   const { _spawnedSubagentRefs, ...publicSnapshot } = snapshot;
   const subagents = readMemoizedSubagentTree(targetId, _spawnedSubagentRefs);
   return {
-    uiVersion: 119,
+    uiVersion: UI_VERSION,
     conversationId: targetId,
     ...publicSnapshot,
     subagents,
@@ -476,14 +537,18 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
         const blobRow = db.prepare("SELECT data FROM trajectory_metadata_blob WHERE id = 'main'").get();
         if (blobRow?.data) subagentMeta = parseSubagentMeta(Buffer.from(blobRow.data), selfConvId);
       }
-    } catch {}
+    } catch (err) {
+      debugCatch('server', 'read_meta_blob', err, selfConvId);
+    }
     rawRows = db.prepare('SELECT idx, data FROM gen_metadata ORDER BY idx ASC').all();
     cpRows = db.prepare('SELECT idx, status FROM steps WHERE step_type = 23 ORDER BY idx DESC').all();
     const latestCompletedCpRow = cpRows.find((cp) => cp.status === 3);
     if (latestCompletedCpRow) {
       try {
         latestCompletedCpPayload = db.prepare('SELECT step_payload FROM steps WHERE idx = ?').get(latestCompletedCpRow.idx)?.step_payload ?? null;
-      } catch {}
+      } catch (err) {
+        debugCatch('server', 'read_checkpoint_payload', err, selfConvId);
+      }
     }
     // A queued user input is not a new running turn until AGY consumes it.
     userStepIndex = db.prepare('SELECT idx FROM steps WHERE step_type = 14 AND status != 11 ORDER BY idx DESC LIMIT 1').get()?.idx ?? null;
@@ -534,7 +599,9 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
           if (s) spawnRows.push({ ...s, stepPayload: payload ? Buffer.from(payload) : null });
         }
         spawnedSubagentRefs = extractSpawnedSubagents(spawnRows, selfConvId);
-      } catch {}
+      } catch (err) {
+        debugCatch('server', 'extract_spawned_refs', err, selfConvId);
+      }
     }
     if (firstTurnStep !== null) {
       turnSteps = allSteps.filter(step => step.idx >= firstTurnStep);
@@ -552,7 +619,9 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
           }
         }
       }
-    } catch {}
+    } catch (err) {
+      debugCatch('server', 'read_thinking_duration', err, selfConvId);
+    }
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='executor_metadata'").get()) {
       executors = db.prepare('SELECT data FROM executor_metadata ORDER BY idx').all().map(row => {
         const fields = parsePbMap(Buffer.from(row.data || []));
@@ -593,7 +662,8 @@ function readConversationSnapshot(dbPath, includeTurnMetrics = true) {
     let parsed = null;
     try {
       parsed = parseGenRow(row.idx, row.data, true);
-    } catch {
+    } catch (err) {
+      debugCatch('server', 'parse_gen_row', err, `${selfConvId}#${row.idx}`);
       continue;
     }
     if (!parsed) continue;
@@ -828,21 +898,22 @@ const MARKER_OPTIONS = [
 // (name / value / percent), visible rows first in the saved order, hidden rows
 // struck through at the bottom. Shared with the page script via toString().
 function renderFieldEditor(prefs, labels) {
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const items = [['turn0', '#d4940a', '14.6K', '3%'], ['read', '#388bfd', '120K', '23%'], ['think', '#00b386', '30.8K', '6%'], ['write', '#e86a24', '16.1K', '3%']];
   const keys = { label: 'columnLabel', value: 'columnValue', percent: 'columnPercent' };
   const names = { label: 'fieldName', value: 'fieldValue', percent: 'fieldPercent' };
   const order = String(prefs.columnOrder || 'label,value,percent').split(',');
   const on = field => prefs[keys[field]] === true;
   const sorted = [...order.filter(on), ...order.filter(field => !on(field))];
-  return sorted.map(field => `<div class="pv-field-row" data-field="${field}" data-on="${on(field)}"${on(field) ? ' draggable="true"' : ''} title="${labels.fieldDragTip || ''}">`
+  return sorted.map(field => `<div class="pv-field-row" data-field="${esc(field)}" data-on="${on(field)}"${on(field) ? ' draggable="true"' : ''} title="${esc(labels.fieldDragTip || '')}">`
     + `<span class="pv-field-grip" aria-hidden="true"></span>`
-    + items.map(([key, color, value, pct]) => `<span class="pv-field-cell" style="--pv-c:${color}">${field === 'label' ? (labels[key] || key) : field === 'value' ? value : pct}</span>`).join('')
-    + `<button type="button" class="pv-field-toggle" role="switch" aria-checked="${on(field)}" aria-label="${labels[names[field]] || field}" data-toggle-setting="${keys[field]}"></button></div>`).join('');
+    + items.map(([key, color, value, pct]) => `<span class="pv-field-cell" style="--pv-c:${color}">${esc(field === 'label' ? (labels[key] || key) : field === 'value' ? value : pct)}</span>`).join('')
+    + `<button type="button" class="pv-field-toggle" role="switch" aria-checked="${on(field)}" aria-label="${esc(labels[names[field]] || field)}" data-toggle-setting="${esc(keys[field])}"></button></div>`).join('');
 }
 const PV_CONTEXT_ITEMS = [['turn0', '#d4940a', '14.6K', '3%'], ['read', '#388bfd', '120K', '23%'], ['think', '#00b386', '30.8K', '6%'], ['write', '#e86a24', '16.1K', '3%']];
 const PV_TURN_ITEMS = [['elapsed', 'turnLabel', '42s'], ['requests', 'turnReqsLabel', '2'], ['thinking', 'turnThinking', '640'], ['write', 'turnWrite', '1.4K']];
 
-const UI_HTML = `<!DOCTYPE html>
+const UI_HTML_TEMPLATE = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8" />
@@ -2010,7 +2081,7 @@ networkingMode=mirrored</code></pre></li>
       // FLIP: animate rows from their old position so a moved row stays traceable.
       const before = new Map([...fieldEditor.children].map(row => [row.dataset.field, row.getBoundingClientRect().top]));
       fieldHtml = html;
-      fieldEditor.innerHTML = html;
+      presentation.setSafeHtml(fieldEditor, presentation.rawHtml(html));
       for (const row of fieldEditor.children) {
         const delta = (before.get(row.dataset.field) ?? row.getBoundingClientRect().top) - row.getBoundingClientRect().top;
         if (!delta) continue;
@@ -2136,15 +2207,13 @@ networkingMode=mirrored</code></pre></li>
         root.replaceChildren();
         return;
       }
-      let html = '';
       const windowOrder = { '5h': 0, weekly: 1 };
-      for (const g of groups) {
-        html += '<div class="quota-group">';
-        html += '<div class="quota-group-title">' + presentation.escapeHtml(formatGroupTitle(g.displayName)) + '</div>';
+      const groupNodes = groups.map((g) => {
+        const title = formatGroupTitle(g.displayName);
         const buckets = [...(g.buckets || [])].sort(
           (a, b) => (windowOrder[a.window] ?? 2) - (windowOrder[b.window] ?? 2)
         );
-        for (const b of buckets) {
+        const bucketNodes = buckets.map((b) => {
           const baseLabel =
             b.window === 'weekly'
               ? labels.weekly
@@ -2156,21 +2225,16 @@ networkingMode=mirrored</code></pre></li>
                     .trim();
           const resetShort = presentation.formatReset(b.resetTime, prefs);
           const pctLeft = Math.round((b.remainingFraction || 0) * 100);
-          html += '<div class="quota-bucket">';
-          html += '  <div class="quota-line1" data-quota-tooltip="' + presentation.escapeHtml(JSON.stringify({ pool: formatGroupTitle(g.displayName), window: b.window, displayName: b.displayName, remainingFraction: b.remainingFraction, resetTime: b.resetTime })) + '">';
           const color = pctLeft <= 10 ? '#ef4444' : pctLeft <= 25 ? '#f59e0b' : '#4ea84e';
           const indicator = presentation.appearance(prefs).quotaIndicator === 'bar'
-            ? '<span class="quota-meter"><span style="width:' + Math.max(0, Math.min(100, pctLeft)) + '%;background:' + color + '"></span></span>'
-            : makeRingSvg(b.remainingFraction);
-          html += '    <span class="quota-label">' + presentation.escapeHtml(baseLabel) + '</span>';
-          html += '    <span class="quota-right"><span class="notranslate" translate="no">' + pctLeft + '%</span>' + indicator + '</span>';
-          html += '    <span class="quota-mid notranslate" translate="no">' + presentation.escapeHtml(resetShort) + '</span>';
-          html += '  </div>';
-          html += '</div>';
-        }
-        html += '</div>';
-      }
-      root.innerHTML = html;
+            ? presentation.html\`<span class="quota-meter"><span style="width:\${Math.max(0, Math.min(100, pctLeft))}%;background:\${color}"></span></span>\`
+            : presentation.safeSvg(makeRingSvg(b.remainingFraction));
+          const tipJson = JSON.stringify({ pool: title, window: b.window, displayName: b.displayName, remainingFraction: b.remainingFraction, resetTime: b.resetTime });
+          return presentation.html\`<div class="quota-bucket">  <div class="quota-line1" data-quota-tooltip="\${tipJson}">    <span class="quota-label">\${baseLabel}</span>    <span class="quota-right"><span class="notranslate" translate="no">\${pctLeft}%</span>\${indicator}</span>    <span class="quota-mid notranslate" translate="no">\${resetShort}</span>  </div></div>\`;
+        });
+        return presentation.html\`<div class="quota-group"><div class="quota-group-title">\${title}</div>\${bucketNodes}</div>\`;
+      });
+      presentation.setSafeHtml(root, presentation.html\`\${groupNodes}\`);
       presentation.applyQuotaTooltips(root, labels);
     }
 
@@ -2188,7 +2252,7 @@ networkingMode=mirrored</code></pre></li>
         const res = await fetch('/api/context' + qStr, { method: 'GET', headers });
         const d = await res.json();
         if (d.error) return;
-        if (d.uiVersion && d.uiVersion !== 119) {
+        if (d.uiVersion && d.uiVersion !== __AGY_UI_VERSION__) {
           window.location.reload();
           return;
         }
@@ -2275,7 +2339,7 @@ networkingMode=mirrored</code></pre></li>
         const valCacheHitKEl = document.getElementById('val-cache-hit-k');
         if (dotCachedEl._agyLastSvg !== cache.iconSvg) {
           dotCachedEl._agyLastSvg = cache.iconSvg;
-          dotCachedEl.innerHTML = cache.iconSvg;
+          presentation.setSafeHtml(dotCachedEl, presentation.safeSvg(cache.iconSvg));
         }
         valCacheHitEl.style.color = cache.valColor;
         valCacheHitEl.style.textDecoration = cache.valDeco;
@@ -2348,7 +2412,10 @@ networkingMode=mirrored</code></pre></li>
 </body>
 </html>`;
 
-export { inspectConversation, UI_HTML, parseGenRow, readConversationSnapshot };
+const UI_VERSION = createHash('sha256').update(UI_HTML_TEMPLATE).digest('hex').slice(0, 12);
+const UI_HTML = UI_HTML_TEMPLATE.replaceAll('__AGY_UI_VERSION__', JSON.stringify(UI_VERSION));
+
+export { inspectConversation, UI_HTML, UI_VERSION, parseGenRow, readConversationSnapshot };
 
 const HEATMAP_HTML = `<!DOCTYPE html>
 <html lang="zh-CN">

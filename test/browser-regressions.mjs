@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UI_HTML } from '../agy-prism-ui/sidecars/agy_prism_ui/server.mjs';
+import { UI_HTML, UI_VERSION } from '../agy-prism-ui/sidecars/agy_prism_ui/server.mjs';
 import { DEFAULT_SETTINGS } from '../agy-prism-ui/sidecars/agy_prism_ui/settings.mjs';
 import { buildRuntimeBundle, startDeckInjector } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
 
@@ -15,7 +15,7 @@ const launch = { headless: true, ...(process.argv[3] ? { channel: process.argv[3
 const owner = 1234;
 const apply = (page, data) => page.evaluate(({ data, owner }) => globalThis.__agyPrismDeck.apply(data, location.pathname, owner), { data, owner });
 const snapshot = () => ({
-  uiVersion: Number(UI_HTML.match(/d\.uiVersion !== (\d+)/)[1]),
+  uiVersion: UI_VERSION,
   contextTokens: 128000, maxContextTokens: 256000, cachedIn: 100000,
   turn0Tokens: 20000, totalOutputTokens: 24000, totalThinkingTokens: 12000,
   lastStepEpochMs: Date.now(),
@@ -184,4 +184,223 @@ await test('A newer injector takes over the same bundle and rejects an in-flight
     Object.assign(globalThis, originals);
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+await test('Lifecycle mount -> refresh -> remove host leaves zero leaked timers, observers, and global listeners', async t => {
+  const browser = await chromium.launch(launch);
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+
+  await page.setContent(`
+    <div class="agy-inset-shell">
+      <div>
+        <aside>
+          <div data-testid="sidebar-navigation-items" style="display:flex;flex-direction:column">
+            <button data-testid="new-conversation-button">New Conversation</button>
+            <a href="/plugins">Plugins</a>
+          </div>
+        </aside>
+        <main>
+          <div class="surface-composer">
+            <div class="surface-composer-card">
+              <div class="agy-composer-footer" style="display:flex;width:600px">
+                <div style="display:flex;flex:1"><button>Gemini</button></div>
+                <button>Send</button>
+              </div>
+            </div>
+          </div>
+        </main>
+        <div class="agy-sheet"></div>
+        <aside data-testid="overview-panel">
+          <div>Header</div>
+          <div></div>
+        </aside>
+      </div>
+    </div>
+  `);
+
+  // Install tracker directly in the loaded document before injecting the runtime bundle
+  // (page.addInitScript does not fire on page.setContent's document.open/write/close).
+  await page.evaluate(() => {
+    const tracker = {
+      intervals: new Set(),
+      timeouts: new Set(),
+      rafs: new Set(),
+      mutationObservers: new Set(),
+      resizeObservers: new Set(),
+    };
+    const trackedRecords = new Map();
+    globalThis.__agyLeakTracker = tracker;
+
+    const origSetInterval = window.setInterval.bind(window);
+    const origClearInterval = window.clearInterval.bind(window);
+    window.setInterval = (...args) => {
+      const id = origSetInterval(...args);
+      tracker.intervals.add(id);
+      return id;
+    };
+    window.clearInterval = (id) => {
+      tracker.intervals.delete(id);
+      return origClearInterval(id);
+    };
+
+    const origSetTimeout = window.setTimeout.bind(window);
+    const origClearTimeout = window.clearTimeout.bind(window);
+    window.setTimeout = (fn, delay, ...rest) => {
+      let id;
+      id = origSetTimeout((...cbArgs) => {
+        tracker.timeouts.delete(id);
+        return typeof fn === 'function' ? fn(...cbArgs) : undefined;
+      }, delay, ...rest);
+      tracker.timeouts.add(id);
+      return id;
+    };
+    window.clearTimeout = (id) => {
+      tracker.timeouts.delete(id);
+      return origClearTimeout(id);
+    };
+
+    const origRaf = window.requestAnimationFrame.bind(window);
+    const origCancelRaf = window.cancelAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => {
+      let id;
+      id = origRaf((ts) => {
+        tracker.rafs.delete(id);
+        return cb(ts);
+      });
+      tracker.rafs.add(id);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      tracker.rafs.delete(id);
+      return origCancelRaf(id);
+    };
+
+    const OrigMO = window.MutationObserver;
+    window.MutationObserver = class TrackedMutationObserver extends OrigMO {
+      observe(...args) {
+        tracker.mutationObservers.add(this);
+        return super.observe(...args);
+      }
+      disconnect() {
+        tracker.mutationObservers.delete(this);
+        return super.disconnect();
+      }
+    };
+
+    const OrigRO = window.ResizeObserver;
+    if (OrigRO) {
+      window.ResizeObserver = class TrackedResizeObserver extends OrigRO {
+        observe(...args) {
+          tracker.resizeObservers.add(this);
+          return super.observe(...args);
+        }
+        disconnect() {
+          tracker.resizeObservers.delete(this);
+          return super.disconnect();
+        }
+      };
+    }
+
+    const origAdd = EventTarget.prototype.addEventListener;
+    const origRemove = EventTarget.prototype.removeEventListener;
+    const keyOf = (target, type, opts) => {
+      const cap = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+      return `${target === window ? 'win' : target === document ? 'doc' : 'other'}:${type}:${cap}`;
+    };
+    EventTarget.prototype.addEventListener = function (type, fn, opts) {
+      if ((this === document || this === window) && typeof fn === 'function') {
+        const k = keyOf(this, type, opts);
+        if (!trackedRecords.has(k)) trackedRecords.set(k, new Set());
+        trackedRecords.get(k).add(fn);
+      }
+      return origAdd.call(this, type, fn, opts);
+    };
+    EventTarget.prototype.removeEventListener = function (type, fn, opts) {
+      if ((this === document || this === window) && typeof fn === 'function') {
+        const k = keyOf(this, type, opts);
+        trackedRecords.get(k)?.delete(fn);
+      }
+      return origRemove.call(this, type, fn, opts);
+    };
+    tracker.snapshot = () => {
+      let listenerCount = 0;
+      for (const set of trackedRecords.values()) listenerCount += set.size;
+      return {
+        intervals: tracker.intervals.size,
+        timeouts: tracker.timeouts.size,
+        rafs: tracker.rafs.size,
+        mutationObservers: tracker.mutationObservers.size,
+        resizeObservers: tracker.resizeObservers.size,
+        globalListeners: listenerCount,
+      };
+    };
+  });
+
+  // 1. Mount runtime bundle and verify all shadow hosts render real content
+  await page.evaluate(buildRuntimeBundle(owner).code);
+  const baseData = snapshot();
+  assert.equal(await apply(page, baseData), true);
+  await page.evaluate(({ owner }) => {
+    globalThis.__agyPrismDeck.applyOptical(
+      { opticalLightTheme: 'crystal', opticalDarkTheme: 'obsidian', opticalPrismRim: true, opticalGlass: true, opticalMotion: true, opticalCodeTools: true },
+      owner,
+    );
+    globalThis.__agyPrismDeck.applyHeatmap(
+      { generatedAt: 1, sources: { all: { totals: { totalTokens: 1000 }, activity: { currentStreak: 1, activeDays: 1 }, weeks52: { days: [{ d: '2026-12-27', t: 1000, i: 400, c: 400, o: 200, n: 1, l: 2 }] } } } },
+      owner,
+    );
+  }, { owner });
+
+  assert.equal(await page.locator('#agy-prism-host [data-k="pillCtx"]').textContent(), '50%');
+  assert.equal(await page.locator('#agy-overview-telemetry-host #ov-telemetry-wrap').count(), 1);
+  assert.equal(await page.locator('#agy-heatmap-home-host .hm-home-card').count(), 1);
+
+  // 2. Refresh payload and exercise interactive popover pin + Overview expansion
+  const refreshed = { ...baseData, contextTokens: 180000, lastStepEpochMs: Date.now() };
+  assert.equal(await apply(page, refreshed), true);
+  assert.equal(await page.locator('#agy-prism-host [data-k="pillCtx"]').textContent(), '70%');
+
+  await page.locator('#agy-prism-host [data-el="grpCtx"] .dk-pill').click();
+  assert.equal(await page.locator('#agy-prism-host [data-el="grpCtx"]').getAttribute('data-pinned'), 'true');
+  await page.locator('#agy-overview-telemetry-host #ov-toggle-btn').click();
+  assert.equal(await page.locator('#agy-overview-telemetry-host #ov-toggle-btn').getAttribute('aria-expanded'), 'true');
+
+  const mountedCounts = await page.evaluate(() => globalThis.__agyLeakTracker.snapshot());
+  assert.ok(mountedCounts.intervals >= 1, 'expected active runtime interval while mounted');
+  assert.ok(mountedCounts.mutationObservers >= 1, 'expected active MutationObserver while mounted');
+  assert.ok(mountedCounts.resizeObservers >= 1, 'expected active ResizeObserver while mounted');
+  assert.ok(mountedCounts.globalListeners >= 1, 'expected active document/window listeners while mounted');
+
+  // 3a. Remove hosts first and verify detached home/popover self-cleanup drops listeners
+  await page.evaluate(() => {
+    document.getElementById('agy-heatmap-home-host')?.remove();
+    document.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    document.dispatchEvent(new PointerEvent('pointermove', { clientX: 10, clientY: 10 }));
+  });
+  const afterDetachedHome = await page.evaluate(() => globalThis.__agyLeakTracker.snapshot());
+  assert.ok(
+    afterDetachedHome.globalListeners < mountedCounts.globalListeners,
+    `detached home host should release its document listeners (${afterDetachedHome.globalListeners} vs ${mountedCounts.globalListeners})`,
+  );
+
+  // 3b. Remove remaining hosts and run explicit runtime dispose
+  await page.evaluate(() => {
+    document.getElementById('agy-prism-host')?.remove();
+    document.getElementById('agy-heatmap-page-host')?.remove();
+    document.getElementById('agy-overview-telemetry-host')?.remove();
+    globalThis.__agyPrismDeck?.dispose?.();
+  });
+  await page.waitForTimeout(320);
+
+  const afterCounts = await page.evaluate(() => globalThis.__agyLeakTracker.snapshot());
+  assert.equal(afterCounts.intervals, 0, `leaked intervals: ${JSON.stringify(afterCounts)}`);
+  assert.equal(afterCounts.timeouts, 0, `leaked timeouts: ${JSON.stringify(afterCounts)}`);
+  assert.equal(afterCounts.rafs, 0, `leaked rAFs: ${JSON.stringify(afterCounts)}`);
+  assert.equal(afterCounts.mutationObservers, 0, `leaked MutationObservers: ${JSON.stringify(afterCounts)}`);
+  assert.equal(afterCounts.resizeObservers, 0, `leaked ResizeObservers: ${JSON.stringify(afterCounts)}`);
+  assert.equal(afterCounts.globalListeners, 0, `leaked global listeners: ${JSON.stringify(afterCounts)}`);
+  assert.deepEqual(errors, []);
 });

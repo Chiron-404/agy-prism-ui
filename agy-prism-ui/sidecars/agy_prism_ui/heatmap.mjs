@@ -3,6 +3,81 @@ import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { discoverCrossBoundaryGeminiRootsAsync, getWslDistroName, isCrossBoundaryPath, isWslEnvironment, readSqliteHeaderFingerprint, withReadOnlySqlite, withReadOnlySqliteAsync } from './wsl_env.mjs';
+import { debugCatch } from './debug.mjs';
+
+/**
+ * @typedef {Object} HeatmapDayCell
+ * @property {string} d - YYYY-MM-DD local date key
+ * @property {number} dow - Day of week index (0 = Sunday .. 6 = Saturday)
+ * @property {number} t - Total tokens
+ * @property {number} i - Uncached input tokens
+ * @property {number} c - Cached input tokens
+ * @property {number} o - Output tokens
+ * @property {number} th - Thinking tokens
+ * @property {number} n - Conversation count
+ * @property {number} r - Request count
+ * @property {number} usd - Estimated API cost in USD
+ * @property {number} l - Dynamic intensity level (0..N)
+ * @property {1} [f] - Present and set to 1 for future dates beyond today
+ *
+ * @typedef {Object} HeatmapRecentDay
+ * @property {string} d
+ * @property {string} label
+ * @property {number} t
+ * @property {number} i
+ * @property {number} c
+ * @property {number} o
+ * @property {number} n
+ * @property {number} usd
+ *
+ * @typedef {Object} HeatmapMonthBucket
+ * @property {string} m
+ * @property {string} label
+ * @property {number} t
+ * @property {number} cum
+ * @property {number} n
+ * @property {number} usd
+ *
+ * @typedef {Object} HeatmapOriginItem
+ * @property {string} id
+ * @property {string} label
+ * @property {number} conversations
+ * @property {number} tokens
+ * @property {'live'|'cached'} status
+ *
+ * @typedef {Object} HeatmapOriginsSummary
+ * @property {'windows'|'wsl'|'macos'|'linux'} host
+ * @property {string} hostLabel
+ * @property {boolean} crossBoundary
+ * @property {HeatmapOriginItem[]} items
+ *
+ * @typedef {Object} HeatmapSourceBucket
+ * @property {{ totalTokens: number, inputTokens: number, cacheTokens: number, outputTokens: number, thinkingTokens: number, totalCostUsd: number, cacheHitRate: number, requestCount: number, conversationCount: number, mainCount: number, subagentCount: number }} totals
+ * @property {{ activeDays: number, currentStreak: number, longestStreak: number, peakDay: { d: string, t: number }|null }} activity
+ * @property {{ startDate: string, endDate: string, days: HeatmapDayCell[], scale: { levels: number, min: number, max: number, gamma: number, thresholds: number[] } }} weeks52
+ * @property {HeatmapRecentDay[]} last14Days
+ * @property {HeatmapMonthBucket[]} monthly
+ *
+ * @typedef {Object} CacheDecayEstimate
+ * @property {string} modelKey
+ * @property {string} modelLabel
+ * @property {string} family
+ * @property {number[]} probs
+ * @property {number[]} bucketBounds
+ * @property {number} warnSec
+ * @property {number} coldSec
+ * @property {number} crossMinSamples
+ * @property {number} totalSamples
+ * @property {'learned'|'prior'} source
+ *
+ * @typedef {Object} HeatmapSnapshot
+ * @property {number} generatedAt
+ * @property {boolean} [scanning]
+ * @property {HeatmapOriginsSummary} [origins]
+ * @property {{ all: HeatmapSourceBucket, app: HeatmapSourceBucket, ide: HeatmapSourceBucket, cli: HeatmapSourceBucket }} sources
+ * @property {{ all: number, app: number, ide: number, cli: number }} counts
+ * @property {Record<string, { t: number, i: number, c: number, o: number, r: number, usd: number }>} byConversation
+ */
 
 function readVarint(buf, offset) {
   let val = 0n;
@@ -1366,7 +1441,9 @@ export function createHeatmapAggregator(options = {}) {
           record: entry.record,
         });
       }
-    } catch {}
+    } catch (err) {
+      debugCatch('heatmap', 'load_disk_cache', err, cachePath);
+    }
   }
 
   function serializeDiskCacheEntries() {
@@ -1425,7 +1502,8 @@ export function createHeatmapAggregator(options = {}) {
       lastPersistAt = nowMs;
       persistedRevision = Math.max(persistedRevision, targetRev);
       if (persistedRevision >= cacheRevision) diskDirty = false;
-    } catch {
+    } catch (err) {
+      debugCatch('heatmap', 'persist_disk_cache_sync', err, cachePath);
       try { unlinkSync(tmp); } catch {}
     }
   }
@@ -1461,7 +1539,8 @@ export function createHeatmapAggregator(options = {}) {
         } else {
           scheduleTrailingPersist(gen, persistMinIntervalMs);
         }
-      } catch {
+      } catch (err) {
+        debugCatch('heatmap', 'persist_disk_cache_async', err, cachePath);
         await unlink(tmp).catch(() => {});
       }
     });
@@ -1504,7 +1583,9 @@ export function createHeatmapAggregator(options = {}) {
           const mapKey = `${root.origin}|${root.rootDir}|${entry.record.source}|${entry.record.id}`;
           byOriginRootSourceId.set(mapKey, { meta, entry });
         }
-      } catch {}
+      } catch (err) {
+        debugCatch('heatmap', 'load_peer_cache', err, peerCacheFile);
+      }
     }
     return byOriginRootSourceId;
   }
@@ -1848,7 +1929,8 @@ export function createHeatmapAggregator(options = {}) {
     const origins = buildOriginSummary(dedupedEntries, { offlineOrigins, platform: options.platform, env: options.env });
     try {
       return buildHeatmapData(dedupedRecords, nowMs, { origins, scanning: true });
-    } catch {
+    } catch (err) {
+      debugCatch('heatmap', 'build_progressive_snapshot', err);
       return buildHeatmapData([], nowMs, { origins, scanning: true });
     }
   }
@@ -1893,13 +1975,15 @@ export function createHeatmapAggregator(options = {}) {
     const origins = buildOriginSummary(dedupedEntries, { offlineOrigins, platform: options.platform, env: options.env });
     try {
       lastSnapshot = buildHeatmapData(dedupedRecords, nowMs, { origins });
-    } catch {
+    } catch (err) {
+      debugCatch('heatmap', 'build_final_snapshot', err);
       lastSnapshot = buildHeatmapData([], nowMs, { origins });
     }
     progressiveSnapshot = null;
     try {
       lastCacheModels = buildCacheDecayModels(dedupedRecords, nowMs);
-    } catch {
+    } catch (err) {
+      debugCatch('heatmap', 'build_cache_models', err);
       lastCacheModels = Object.create(null);
     }
     lastBuildAt = Math.max(nowMs, Number(completedAtMs) || nowMs);

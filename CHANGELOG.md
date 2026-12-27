@@ -6,6 +6,26 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.3.3-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.3-dev) — 2026-12-28 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v2.3.3` 全部能力并完整保留 Dev Console 三标签页（`统计 | 设置 | 开发`）、`__agyPrismExt v3` 扩展接口与自定义 CSS 能力：
+  - **内容哈希自动版本守卫（`host_selectors.mjs` / `ui.mjs` / `optical_theme.mjs` / `overview_ui.mjs` / `heatmap_ui.mjs` / `deck_injector.mjs` / `server.mjs`）**：用 12 位 SHA-256 内容哈希与严格 `!==` 比较替代手动递增版本号。
+  - **23 处 `.innerHTML =` 收口为安全模板 / DOM 构造**：引入自动转义 `html` 模板标签、`safeSvg()`、`safeCssColor()` 与 `setSafeHtml()` 统一写入入口（保留扩展插件槽位与自定义主题色盘）。
+  - **关键路径静默异常可观测性（新增 `debug.mjs`）**：按 `AGY_PRISM_DEBUG` 环境变量开关诊断日志，并维护 64 键有界 LRU 错误计数器。
+  - **核心跨模块 JSDoc 契约、一键选择器自检脚本（`scripts/check-host-selectors.mjs`）与生命周期防泄漏回归用例（`test/browser-regressions.mjs`）**。
+
+### English
+
+- Losslessly ports all `v2.3.3` improvements while preserving the 3-tab Dev Console (`Statistics | Settings | Dev`), `__agyPrismExt v3` extension bus, and `custom.css` customization:
+  - **Content-Hash Automatic Version Guards**: Deterministic 12-char SHA-256 hashes with strict `!==` checks across all 7 serialized renderer/DOM/UI modules.
+  - **Safer DOM Rendering & Auto-Escaping Templates**: Consolidates all 23 direct `.innerHTML =` sites into `html` tagged templates, `safeSvg()`/`safeCssColor()` validators, `setSafeHtml()`, and pure DOM construction while preserving extension slots and custom theme swatches.
+  - **Opt-In Critical-Path Error Observability (`debug.mjs`)**: Adds `AGY_PRISM_DEBUG`-controlled stderr logging and bounded 64-key LRU error counters across critical fallback paths.
+  - **Cross-Module JSDoc Contracts, `scripts/check-host-selectors.mjs` CDP Self-Check CLI, and Lifecycle Leak Regression Tests**.
+
+---
+
 ## [v2.3.2-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.2-dev) — 2026-12-27 (Dev Channel)
 
 ### 中文

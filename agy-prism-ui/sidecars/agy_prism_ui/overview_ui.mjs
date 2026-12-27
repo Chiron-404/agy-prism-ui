@@ -1,4 +1,9 @@
-export function createOverviewRenderer() {
+import { createHash } from 'node:crypto';
+
+export function createOverviewRenderer(
+  version = typeof OVERVIEW_UI_VERSION === 'string' ? OVERVIEW_UI_VERSION : '',
+) {
+  const ovVer = String(version || '');
   const CSS = `
 :host {
   display: block;
@@ -914,17 +919,45 @@ export function createOverviewRenderer() {
     return String(v);
   }
 
+  function setMarkup(el, markup, presentation) {
+    if (!el) return;
+    if (presentation?.setSafeHtml && presentation?.rawHtml) {
+      presentation.setSafeHtml(el, presentation.rawHtml(markup));
+    } else {
+      el.innerHTML = markup;
+    }
+  }
+
+  function setSvgMarkup(el, svgStr, presentation) {
+    if (!el) return;
+    if (presentation?.setSafeHtml && presentation?.safeSvg) {
+      presentation.setSafeHtml(el, presentation.safeSvg(svgStr));
+    } else if (
+      typeof svgStr === 'string'
+      && /^<svg[\s>][\s\S]*<\/svg>$/i.test(svgStr.trim())
+      && (svgStr.match(/<\/svg>/gi) || []).length === 1
+      && !/<(?:script|foreignObject|iframe|object|embed)\b|(?:javascript|vbscript):|data:text\/html|\bon[a-z]+\s*=|\b(?:url|expression)\s*\(/i.test(svgStr)
+    ) {
+      el.innerHTML = svgStr.trim();
+    } else if (typeof el.replaceChildren === 'function') {
+      el.replaceChildren();
+    } else {
+      el.textContent = '';
+    }
+  }
+
   function ensureStructure(host, presentation) {
     let shadow = host.shadowRoot;
     if (!shadow) {
       shadow = host.attachShadow({ mode: 'open' });
     }
     let wrap = shadow.getElementById('ov-telemetry-wrap');
-    if (!wrap || wrap.dataset.ovVer !== '11') {
+    if (!wrap || wrap.dataset.ovVer !== ovVer) {
       host._tipDispose?.();
       host._tipDispose = null;
-      shadow.innerHTML = `<style>${CSS}\n${presentation.OPTICAL_TOOLTIP_CSS || ''}</style>`
-        + `<div class="ov-wrap" id="ov-telemetry-wrap" data-ov-ver="11">`
+      const esc = presentation.escapeHtml || ((v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+      setMarkup(shadow, `<style>${CSS}\n${presentation.OPTICAL_TOOLTIP_CSS || ''}</style>`
+        + `<div class="ov-wrap" id="ov-telemetry-wrap" data-ov-ver="${esc(ovVer)}">`
         + `<button type="button" class="ov-head" id="ov-toggle-btn" aria-expanded="false">`
         + `<span class="ov-title" id="ov-title">Telemetry</span>`
         + `<span class="ov-badge" id="ov-badge"></span>`
@@ -964,7 +997,7 @@ export function createOverviewRenderer() {
         + `<div id="ov-ext-root" class="ov-ext-root" hidden></div>`
         + `<style id="ov-ext-styles"></style>`
         + `</div>`
-        + `</div>`;
+        + `</div>`, presentation);
       wrap = shadow.getElementById('ov-telemetry-wrap');
       const btn = shadow.getElementById('ov-toggle-btn');
       btn.addEventListener('click', () => { host._onToggle?.(); });
@@ -1064,7 +1097,7 @@ export function createOverviewRenderer() {
     const dotCachedEl = shadow.getElementById('ov-dot-cached');
     if (dotCachedEl && dotCachedEl._agyLastSvg !== cache.iconSvg) {
       dotCachedEl._agyLastSvg = cache.iconSvg;
-      dotCachedEl.innerHTML = cache.iconSvg;
+      setSvgMarkup(dotCachedEl, cache.iconSvg, presentation);
     }
     setStyle(valCacheHitEl, 'color', cache.valColor);
     setStyle(valCacheHitEl, 'textDecoration', cache.valDeco);
@@ -1138,9 +1171,14 @@ export function createOverviewRenderer() {
   }
 
   return {
-    version: 11,
+    version: ovVer,
     renderOverviewTelemetry,
   };
 }
 
-export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== 11) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})();`;
+export const OVERVIEW_UI_VERSION = createHash('sha256')
+  .update(createOverviewRenderer.toString())
+  .digest('hex')
+  .slice(0, 12);
+
+export const getOverviewRendererScript = () => `if (globalThis.__agyPrismOverviewUI?.version !== ${JSON.stringify(OVERVIEW_UI_VERSION)}) globalThis.__agyPrismOverviewUI = (${createOverviewRenderer.toString()})(${JSON.stringify(OVERVIEW_UI_VERSION)});`;

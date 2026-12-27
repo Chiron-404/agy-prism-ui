@@ -1,10 +1,8 @@
 // Centralized Antigravity Desktop host DOM selector registry.
 // Shared between Node sidecar bundles and browser-serialized renderers via globalThis.__agyPrismHostSelectors.
+import { createHash } from 'node:crypto';
 
-export const HOST_SELECTORS_VERSION = 1;
-
-export const HOST_SELECTORS = Object.freeze({
-  version: HOST_SELECTORS_VERSION,
+const HOST_SELECTOR_ENTRIES = Object.freeze({
   composerFooterLeft: '.agy-composer-footer > div:first-child',
   composerSurface: '.surface-composer',
   composerCard: '.surface-composer-card',
@@ -22,6 +20,16 @@ export const HOST_SELECTORS = Object.freeze({
   browserHoleBody: 'body[data-has-browser-hole="true"]',
 });
 
+export const HOST_SELECTORS_VERSION = createHash('sha256')
+  .update(JSON.stringify(HOST_SELECTOR_ENTRIES))
+  .digest('hex')
+  .slice(0, 12);
+
+export const HOST_SELECTORS = Object.freeze({
+  version: HOST_SELECTORS_VERSION,
+  ...HOST_SELECTOR_ENTRIES,
+});
+
 export function getHostSelectorsScript() {
-  return `if (globalThis.__agyPrismHostSelectors?.version !== ${HOST_SELECTORS_VERSION}) globalThis.__agyPrismHostSelectors = Object.freeze(${JSON.stringify(HOST_SELECTORS)});`;
+  return `if (globalThis.__agyPrismHostSelectors?.version !== ${JSON.stringify(HOST_SELECTORS_VERSION)}) globalThis.__agyPrismHostSelectors = Object.freeze(${JSON.stringify(HOST_SELECTORS)});`;
 }
