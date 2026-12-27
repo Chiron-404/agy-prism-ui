@@ -175,3 +175,211 @@ test('updater classifies v3.0.0-pre on the preview channel without affecting sta
   assert.equal(selectReleaseForChannel(releases, 'stable')?.tag, 'v2.3.3');
   assert.equal(selectReleaseForChannel(releases, 'dev')?.tag, 'v2.3.3-dev');
 });
+
+test('serialized Insights renderFullHeatmap and renderHomeHeatmapCard bind all interactive buttons without ReferenceError', () => {
+  const mkNode = (attrs = {}) => {
+    const listeners = new Map();
+    const el = {
+      dataset: {},
+      style: {
+        _map: new Map(),
+        setProperty(k, v) { this._map.set(k, String(v)); },
+        getPropertyValue(k) { return this._map.get(k) || ''; },
+      },
+      hidden: false,
+      checked: true,
+      isConnected: true,
+      textContent: '',
+      title: '',
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      removeAttribute(k) { delete attrs[k]; },
+      hasAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k); },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const list = listeners.get(type);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      dispatch(type, ev = {}) {
+        const event = { stopPropagation() {}, preventDefault() {}, ...ev };
+        for (const fn of [...(listeners.get(type) || [])]) fn(event);
+      },
+      clearListeners() { listeners.clear(); },
+      replaceChildren() {},
+      getBoundingClientRect() { return { left: 0, top: 0, right: 320, bottom: 200, width: 320, height: 200 }; },
+    };
+    return el;
+  };
+
+  const sandbox = {
+    globalThis: {},
+    document: {
+      hidden: false,
+      documentElement: mkNode(),
+      createRange() { return { createContextualFragment(s) { return { _html: s }; } }; },
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    URL,
+    URLSearchParams,
+    Intl,
+    Date,
+    Math,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+    WeakMap,
+    Symbol,
+    RegExp,
+    Error,
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(getPresentationScript(), sandbox);
+  vm.runInNewContext(getHeatmapRendererScript(), sandbox);
+
+  const sampleData = {
+    generatedAt: 1798391896000,
+    counts: { all: 5, app: 3, ide: 2, cli: 0 },
+    sources: {
+      all: {
+        totals: { totalTokens: 12000, inputTokens: 2000, cacheTokens: 8000, outputTokens: 2000, cacheHitRate: 80, conversationCount: 5, mainCount: 4, subagentCount: 1 },
+        activity: { activeDays: 2, currentStreak: 1, longestStreak: 2, peakDay: { d: '2026-12-27', t: 8000 } },
+        weeks52: { days: [{ d: '2026-12-27', t: 8000, i: 1500, c: 5000, o: 1500, n: 3, l: 2 }], scale: { levels: [0, 1000, 5000, 10000, 50000] } },
+        last14Days: [{ d: '2026-12-27', label: '12/27', t: 8000, n: 3 }],
+        monthly: [{ m: '2026-12', t: 12000, cum: 12000 }],
+      },
+      app: {
+        totals: { totalTokens: 8000, inputTokens: 1500, cacheTokens: 5000, outputTokens: 1500, cacheHitRate: 76.9, conversationCount: 3, mainCount: 3, subagentCount: 0 },
+        activity: { activeDays: 1, currentStreak: 1, longestStreak: 1, peakDay: { d: '2026-12-27', t: 8000 } },
+        weeks52: { days: [{ d: '2026-12-27', t: 8000, i: 1500, c: 5000, o: 1500, n: 3, l: 2 }], scale: { levels: [0, 1000, 5000, 10000, 50000] } },
+        last14Days: [{ d: '2026-12-27', label: '12/27', t: 8000, n: 3 }],
+        monthly: [{ m: '2026-12', t: 8000, cum: 8000 }],
+      },
+    },
+  };
+
+  // Full Insights dashboard interactive binding verification
+  const nodes = {
+    '[data-hm-full-card]': mkNode(),
+    '[data-hm-day-pop]': mkNode(),
+    '[data-hm-hover-tip]': mkNode(),
+    '[data-hm-meta14]': mkNode(),
+    '[data-hm-meta-mon]': mkNode(),
+    '[data-hm-action="optical-toggle"]': mkNode(),
+    '.hm-opt-pop': mkNode(),
+    '[data-hm-action="update-toggle"]': mkNode(),
+    '.hm-upd-pop': mkNode(),
+    '.hm-wrap': mkNode(),
+    '[data-hm-action="refresh"]': mkNode(),
+    '[data-hm-action="close"]': mkNode(),
+    '[data-hm-action="update-check"]': mkNode(),
+    '[data-hm-action="update-apply"]': mkNode(),
+    '[data-hm-action="optical-reset"]': mkNode(),
+    '[data-upd-chk="autoCheckUpdates"]': mkNode(),
+  };
+  const bar14 = mkNode({ 'data-b14-idx': '0' });
+  const monNode = mkNode({ 'data-mon-idx': '0' });
+  const srcAppBtn = mkNode({ 'data-hm-src': 'app' });
+  const swatchBtn = mkNode({ 'data-hm-theme': 'ember' });
+  const optLangBtn = mkNode({ 'data-opt-lang': 'en' });
+  const fullRoot = mkNode();
+  fullRoot.replaceChildren = () => {
+    for (const node of [...Object.values(nodes), bar14, monNode, srcAppBtn, swatchBtn, optLangBtn]) {
+      node.clearListeners();
+    }
+  };
+  fullRoot.querySelector = (sel) => nodes[sel] || null;
+  fullRoot.querySelectorAll = (sel) => {
+    if (sel === '.hm-bar14') return [bar14];
+    if (sel === '[data-mon-idx]') return [monNode];
+    if (sel === '[data-hm-src]') return [srcAppBtn];
+    if (sel === '[data-hm-theme]') return [swatchBtn];
+    if (sel === '[data-opt-lang]') return [optLangBtn];
+    return [];
+  };
+
+  const events = [];
+  sandbox.__agyPrismHeatmapUI.renderFullHeatmap(fullRoot, sampleData, {
+    prefs: { language: 'zh-CN', updateChannel: 'preview' },
+    onRefresh: () => events.push('refresh'),
+    onClose: () => events.push('close'),
+    onThemeChange: (th) => events.push(`theme:${th}`),
+    onUpdatePrefs: (patch) => events.push(`prefs:${Object.keys(patch).join(',')}`),
+    onCheckUpdate: (ch) => events.push(`check:${ch}`),
+    onApplyUpdate: (ch) => events.push(`apply:${ch}`),
+    onUpdOpenChange: (open) => events.push(`updOpen:${open}`),
+  });
+
+  bar14.dispatch('mouseenter');
+  assert.ok(nodes['[data-hm-meta14]'].textContent.includes('12/27'));
+  monNode.dispatch('mouseenter');
+  assert.ok(nodes['[data-hm-meta-mon]'].textContent.includes('2026-12'));
+
+  nodes['[data-hm-action="optical-toggle"]'].dispatch('click');
+  assert.equal(nodes['.hm-opt-pop'].getAttribute('data-open'), 'true');
+  nodes['[data-hm-action="update-toggle"]'].dispatch('click');
+  assert.equal(nodes['.hm-upd-pop'].getAttribute('data-open'), 'true');
+  assert.equal(nodes['.hm-opt-pop'].getAttribute('data-open'), 'false');
+
+  nodes['[data-hm-action="refresh"]'].dispatch('click');
+  nodes['[data-hm-action="close"]'].dispatch('click');
+  nodes['[data-hm-action="update-check"]'].dispatch('click');
+  nodes['[data-hm-action="update-apply"]'].dispatch('click');
+  optLangBtn.dispatch('click');
+  swatchBtn.dispatch('click');
+  srcAppBtn.dispatch('click');
+
+  assert.deepEqual(events, [
+    'updOpen:true',
+    'refresh',
+    'close',
+    'check:preview',
+    'apply:preview',
+    'prefs:language,settingsLanguage',
+    'theme:ember',
+  ]);
+  assert.equal(fullRoot._hmState.source, 'app');
+
+  // Home Insights card interactive binding verification
+  const homeNodes = {
+    '.hm-home-card': mkNode(),
+    '.hm-home-body': mkNode(),
+    '.hm-home-stats': mkNode(),
+    '[data-hm-home-detail]': mkNode(),
+    '[data-hm-day-pop]': mkNode(),
+    '[data-hm-hover-tip]': mkNode(),
+    '[data-hm-home="open"]': mkNode(),
+    '[data-hm-home="toggle"]': mkNode(),
+    '[data-hm-home="update"]': mkNode(),
+  };
+  const homeRoot = mkNode();
+  homeRoot.querySelector = (sel) => homeNodes[sel] || null;
+  homeRoot.querySelectorAll = () => [];
+  const homeEvents = [];
+  sandbox.__agyPrismHeatmapUI.renderHomeHeatmapCard(homeRoot, sampleData, {
+    prefs: { language: 'zh-CN' },
+    onOpenFull: () => homeEvents.push('open'),
+    onOpenUpdate: () => homeEvents.push('update'),
+  });
+  homeNodes['[data-hm-home="open"]'].dispatch('click');
+  homeNodes['[data-hm-home="update"]'].dispatch('click');
+  homeNodes['[data-hm-home="toggle"]'].dispatch('click');
+  assert.deepEqual(homeEvents, ['open', 'update']);
+  sandbox.__agyPrismHeatmapUI.cleanupHeatmapRoot(homeRoot);
+  sandbox.__agyPrismHeatmapUI.cleanupHeatmapRoot(fullRoot);
+});

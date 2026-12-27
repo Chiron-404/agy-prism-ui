@@ -12,6 +12,7 @@ export function createFullHeatmapView(h, dayPop, styles) {
     setSafeHtml,
     fmtTok,
     fmtUsd,
+    fmtCountUnit,
     buildDynamicPalette,
     getScaleSignature,
     getUpdateSignature,

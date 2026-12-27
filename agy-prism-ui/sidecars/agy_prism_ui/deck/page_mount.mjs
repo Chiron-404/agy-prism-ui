@@ -1,5 +1,6 @@
 // Composer footer Prism Lens Shadow DOM mount, popovers, overflow arbitration, and live updates.
 // Serialized into the Electron renderer by deck_injector.mjs (buildRuntimeBundle).
+import { createHash } from 'node:crypto';
 import { createPresentation } from '../ui.mjs';
 import { buildDeckLensCss } from './lens_styles.mjs';
 import { toView } from './view_model.mjs';
@@ -1072,4 +1073,9 @@ export function pageMount(d, mountOpts = {}) {
 
   return 'ok:' + modelText;
 }
+
+export const DECK_DOM_VERSION = createHash('sha256')
+  .update(`${buildDeckLensCss.toString()}\n${pageMount.toString()}`)
+  .digest('hex')
+  .slice(0, 12);
 

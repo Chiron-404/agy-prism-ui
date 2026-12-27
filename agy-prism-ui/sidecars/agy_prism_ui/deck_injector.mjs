@@ -15,7 +15,7 @@ import {
   synthesizeSubagentSnapshotFromNode,
 } from './deck/subagent_pane.mjs';
 import { fmtK, fmtColK, quotaColor, makeRingSvg, formatGroupTitle, toView } from './deck/view_model.mjs';
-import { pageMount } from './deck/page_mount.mjs';
+import { pageMount, DECK_DOM_VERSION } from './deck/page_mount.mjs';
 import { installRuntime, resolveHeatmapNavPlacement } from './deck/runtime.mjs';
 import {
   detectTargetRemoteScope,
@@ -25,10 +25,7 @@ import {
 import { createStartDeckInjector } from './deck/transport.mjs';
 import { INSTANCE_TS, SCOPE_LEASE_MS } from './deck/constants.mjs';
 
-export const DECK_DOM_VERSION = createHash('sha256')
-  .update(`${buildDeckLensCss.toString()}\n${pageMount.toString()}`)
-  .digest('hex')
-  .slice(0, 12);
+export { DECK_DOM_VERSION };
 
 export function buildRuntimeBundle(owner = INSTANCE_TS, scope = 'local', options = {}) {
   const normScope = normalizeScope(scope);
