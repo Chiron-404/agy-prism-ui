@@ -3,13 +3,14 @@
 // stopped WSL VMs), and safe read-only SQLite access.
 import { execFile } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from 'node:fs';
 import { copyFile, mkdtemp, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 const IGNORED_WIN_USERS = new Set(['public', 'default', 'default user', 'all users']);
 const IGNORED_WSL_DISTROS = new Set(['docker-desktop', 'docker-desktop-data']);
+const SQLITE_MAGIC = 'SQLite format 3\0';
 
 let cachedWslFlag = null;
 let cachedWinEnv = new Map();
@@ -52,9 +53,98 @@ export function getWslDistroName(options = {}) {
 }
 
 export function getRuntimeScope(options = {}) {
-  if (!isWslEnvironment(options)) return 'local';
-  const distro = getWslDistroName(options);
-  return normalizeScope(distro ? `wsl:${distro}` : 'wsl');
+  if (isWslEnvironment(options)) {
+    const distro = getWslDistroName(options);
+    return normalizeScope(distro ? `wsl:${distro}` : 'wsl');
+  }
+  if (isHeadlessSshEnvironment(options)) {
+    return 'ssh';
+  }
+  return 'local';
+}
+
+export function isHeadlessSshEnvironment(options = {}) {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  if (platform === 'win32') return false;
+  if (isWslEnvironment(options)) return false;
+  const hasSsh = Boolean(env?.SSH_CONNECTION || env?.SSH_CLIENT || env?.SSH_TTY);
+  if (hasSsh) return true;
+  if (platform === 'linux') {
+    const hasDesktop = Boolean(env?.DISPLAY || env?.WAYLAND_DISPLAY || env?.XDG_CURRENT_DESKTOP || env?.DESKTOP_SESSION);
+    if (!hasDesktop) return true;
+  }
+  return false;
+}
+
+/**
+ * Reads the 100-byte SQLite3 database file header strictly read-only and returns a
+ * compact content fingerprint (`v<writeVer>:changeCounter:dbPages:schemaCookie:validFor`),
+ * or `''` if the file is missing, unreadable, or has an invalid SQLite 3 header.
+ * Note: SQLite only guarantees `changeCounter` increments on every write transaction in
+ * rollback-journal mode (`writeVer === 1 && readVer === 1`), NOT in WAL mode (`2`).
+ */
+export function readSqliteHeaderFingerprint(dbPath) {
+  let fd = null;
+  try {
+    fd = openSync(dbPath, 'r');
+    const buf = Buffer.allocUnsafe(100);
+    const bytesRead = readSync(fd, buf, 0, 100, 0);
+    if (bytesRead < 100) return '';
+    if (buf.subarray(0, 16).toString('latin1') !== SQLITE_MAGIC) return '';
+    const pageSize = buf.readUInt16BE(16);
+    const validPageSize = pageSize === 1 || (pageSize >= 512 && pageSize <= 32768 && (pageSize & (pageSize - 1)) === 0);
+    if (!validPageSize) return '';
+    const writeVer = buf[18];
+    const readVer = buf[19];
+    if ((writeVer !== 1 && writeVer !== 2) || (readVer !== 1 && readVer !== 2)) return '';
+    const modeVer = (writeVer === 1 && readVer === 1) ? 1 : 2;
+    const changeCounter = buf.readUInt32BE(24);
+    const dbPages = buf.readUInt32BE(28);
+    const schemaCookie = buf.readUInt32BE(40);
+    const validFor = buf.readUInt32BE(92);
+    return `v${modeVer}:${changeCounter}:${dbPages}:${schemaCookie}:${validFor}`;
+  } catch {
+    return '';
+  } finally {
+    if (fd !== null) {
+      try { closeSync(fd); } catch {}
+    }
+  }
+}
+
+export function findWindowsSettingsFileInWslSync(options = {}) {
+  if (!isWslEnvironment(options)) return '';
+  const env = options.env ?? process.env;
+  const mountPrefix = String(options.mountPrefix || '/mnt').replace(/\/+$/, '');
+  const envProfile = env?.USERPROFILE ? winPathToWslPath(env.USERPROFILE, { mountPrefix }) : '';
+  if (envProfile) {
+    // Known Windows profile is authoritative: never fall through to another user's profile.
+    const direct = join(envProfile, '.gemini', 'config', 'agy-prism-ui', 'settings.json');
+    try {
+      if (statSync(direct).isFile()) return direct;
+    } catch {}
+    return '';
+  }
+
+  const { dirs } = listCandidateWindowsUserDirsInWsl(mountPrefix);
+  const candidates = [];
+  for (const userDir of dirs) {
+    const candidate = join(userDir, '.gemini', 'config', 'agy-prism-ui', 'settings.json');
+    try {
+      const st = statSync(candidate);
+      if (!st.isFile()) continue;
+      let hasActivePort = false;
+      try {
+        hasActivePort = statSync(join(userDir, 'AppData', 'Roaming', 'Antigravity', 'DevToolsActivePort')).isFile();
+      } catch {}
+      candidates.push({ path: candidate, hasActivePort });
+    } catch {}
+  }
+  if (candidates.length === 1) return candidates[0].path;
+  const withActivePort = candidates.filter(c => c.hasActivePort);
+  if (withActivePort.length === 1) return withActivePort[0].path;
+  return '';
 }
 
 export function winPathToWslPath(winPath, options = {}) {
@@ -155,19 +245,30 @@ export async function resolveCdpPortFile(options = {}) {
 
   const override = String(env?.AGY_PRISM_CDP_PORT_FILE || '').trim();
   if (override) {
-    return { path: override, source: isCrossBoundaryPath(override, { platform, isWsl: isWslEnvironment(options) }) ? 'wsl-windows' : 'override' };
+    const isWsl = isWslEnvironment(options);
+    const source = isCrossBoundaryPath(override, { platform, isWsl })
+      ? 'wsl-windows'
+      : (isHeadlessSshEnvironment(options) ? 'ssh-headless' : 'override');
+    return { path: override, source };
   }
 
   if (platform === 'darwin') {
-    return { path: join(home, 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort'), source: 'native' };
+    const darwinPath = join(home, 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort');
+    if (!existsSync(darwinPath) && isHeadlessSshEnvironment(options)) {
+      return { path: darwinPath, source: 'ssh-headless' };
+    }
+    return { path: darwinPath, source: 'native' };
   }
   if (platform === 'win32') {
     return { path: join(env?.APPDATA || join(home, 'AppData', 'Roaming'), 'Antigravity', 'DevToolsActivePort'), source: 'native' };
   }
 
   const nativePath = join(env?.XDG_CONFIG_HOME || join(home, '.config'), 'Antigravity', 'DevToolsActivePort');
-  if (!isWslEnvironment(options) || existsSync(nativePath)) {
+  if (existsSync(nativePath)) {
     return { path: nativePath, source: 'native' };
+  }
+  if (!isWslEnvironment(options)) {
+    return { path: nativePath, source: isHeadlessSshEnvironment(options) ? 'ssh-headless' : 'native' };
   }
 
   // Inside WSL without a native Linux Antigravity instance: locate Windows host DevToolsActivePort.

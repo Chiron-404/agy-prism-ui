@@ -1,17 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   discoverCrossBoundaryGeminiRootsAsync,
+  findWindowsSettingsFileInWslSync,
   getRuntimeScope,
   getWslDistroName,
   isCrossBoundaryPath,
+  isHeadlessSshEnvironment,
   isWslEnvironment,
   listRunningWslDistrosAsync,
   parseWslDistroListOutput,
+  readSqliteHeaderFingerprint,
   resolveCdpPortFile,
   winPathToWslPath,
   withReadOnlySqlite,
@@ -27,6 +30,8 @@ import {
   createHeatmapAggregator,
   dedupeHeatmapRecords,
 } from '../agy-prism-ui/sidecars/agy_prism_ui/heatmap.mjs';
+import { createHeatmapRenderer } from '../agy-prism-ui/sidecars/agy_prism_ui/heatmap_ui.mjs';
+import { createSettingsStore } from '../agy-prism-ui/sidecars/agy_prism_ui/settings.mjs';
 
 function encodeVarint(value) {
   let v = BigInt(value);
@@ -429,4 +434,317 @@ test('withReadOnlySqlite snapshots WAL databases safely and heatmap preserves of
   const noRoots = await discoverCrossBoundaryGeminiRootsAsync({ platform: 'darwin' });
   assert.equal(noRoots.scannedCrossBoundary, false);
   assert.deepEqual(noRoots.roots, []);
+});
+
+test('peer cache hits 0-byte-WAL DBs, uses SQLite header fingerprint for rollback-journal drift, and guards WAL mutations', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-hdr-peer-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const winGemini = join(dir, 'win-gemini');
+  const winAppDir = join(winGemini, 'antigravity', 'conversations');
+  const winCachePath = join(winGemini, 'config', 'agy-prism-ui', 'heatmap-cache-v1.json');
+  const wslLocalApp = join(dir, 'wsl-local-app');
+  const wslCachePath = join(dir, 'wsl-cache.json');
+  mkdirSync(winAppDir, { recursive: true });
+  mkdirSync(wslLocalApp, { recursive: true });
+
+  const nowMs = new Date(2026, 11, 20, 14, 0, 0).getTime();
+  const sec = Math.floor(nowMs / 1000);
+
+  // 1) Rollback-journal DB (v1): changeCounter increments on every write -> safe across mtime drift
+  const legacyDbPath = join(winAppDir, '44444444-4444-4444-4444-444444444444.db');
+  {
+    const db = new DatabaseSync(legacyDbPath);
+    db.exec('PRAGMA journal_mode=DELETE; CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB); CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);');
+    db.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(0, buildStepMeta(sec));
+    db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(0, buildGenRow({ stepIndices: [0], uncachedIn: 3000, reply: 600 }));
+    db.close();
+  }
+  // 2) WAL-mode DB (v2) with an idle 0-byte -wal file (mirrors real Antigravity idle DBs)
+  const walDbPath = join(winAppDir, '44444444-4444-4444-4444-444444444445.db');
+  createConvDb(walDbPath, { sec, uncachedIn: 1000, reply: 200 });
+  writeFileSync(walDbPath + '-wal', '');
+
+  const hdr1 = readSqliteHeaderFingerprint(legacyDbPath);
+  assert.match(hdr1, /^v1:\d+:\d+:\d+:\d+$/);
+  const walHdr = readSqliteHeaderFingerprint(walDbPath);
+  assert.match(walHdr, /^v2:\d+:\d+:\d+:\d+$/);
+  const notSqlite = join(dir, 'plain.txt');
+  writeFileSync(notSqlite, 'hello world');
+  assert.equal(readSqliteHeaderFingerprint(notSqlite), '');
+  // Structurally invalid SQLite headers (bad pageSize or unsupported format version) must return ''
+  const badHdrFile = join(dir, 'bad-hdr.db');
+  const badBuf = Buffer.alloc(100, 0);
+  badBuf.write('SQLite format 3\0', 0, 'latin1');
+  badBuf.writeUInt16BE(1234, 16); // invalid page size
+  badBuf[18] = 1;
+  badBuf[19] = 1;
+  writeFileSync(badHdrFile, badBuf);
+  assert.equal(readSqliteHeaderFingerprint(badHdrFile), '');
+  badBuf.writeUInt16BE(4096, 16);
+  badBuf[18] = 9; // unsupported write version
+  writeFileSync(badHdrFile, badBuf);
+  assert.equal(readSqliteHeaderFingerprint(badHdrFile), '');
+
+  // Windows side scans and persists cache WITH hdr fingerprints (including 0-byte-WAL DB)
+  const winAgg = createHeatmapAggregator({
+    sources: [{ key: 'app', dir: winAppDir }],
+    summariesPath: '',
+    cachePath: winCachePath,
+    ttlMs: 0,
+    persistMinIntervalMs: 0,
+    enableCrossBoundary: false,
+  });
+  const winSnap = await winAgg.getSnapshotAsync({ force: true, nowMs });
+  assert.equal(winSnap.sources.all.totals.totalTokens, 4800);
+  const persistedWin = JSON.parse(readFileSync(winCachePath, 'utf8'));
+  assert.equal(persistedWin.entries[legacyDbPath].hdr, hdr1);
+  assert.equal(persistedWin.entries[walDbPath].hdr, walHdr);
+
+  // Mark both peer cache entries with sentinel totals to prove peer cache hits vs live SQLite parses
+  const legacyDay = Object.keys(persistedWin.entries[legacyDbPath].record.days)[0];
+  const walDay = Object.keys(persistedWin.entries[walDbPath].record.days)[0];
+  persistedWin.entries[legacyDbPath].record.days[legacyDay].total = 9000;
+  persistedWin.entries[walDbPath].record.days[walDay].total = 7000;
+  writeFileSync(winCachePath, JSON.stringify(persistedWin));
+
+  // Shift mtime on v1 rollback-journal DB by +2h; keep 0-byte-WAL v2 DB mtime untouched
+  const shifted = new Date(Date.now() + 7_200_000);
+  utimesSync(legacyDbPath, shifted, shifted);
+
+  const wslAgg = createHeatmapAggregator({
+    sources: [{ key: 'app', dir: wslLocalApp }],
+    summariesPath: '',
+    cachePath: wslCachePath,
+    ttlMs: 0,
+    persistMinIntervalMs: 0,
+    crossBoundaryDiscover: async () => ({
+      roots: [{ origin: 'windows', rootDir: winGemini, crossBoundary: true }],
+      activeOrigins: new Set(['windows']),
+      scannedCrossBoundary: true,
+    }),
+  });
+  const wslSnap = await wslAgg.getSnapshotAsync({ force: true, nowMs });
+  assert.equal(
+    wslSnap.sources.all.totals.totalTokens,
+    16000,
+    'v1 DB hits peer cache via header fingerprint despite mtime drift AND v2 0-byte-WAL DB hits peer cache via exact mtime+size',
+  );
+
+  // Mutate BOTH DBs: v1 bumps changeCounter; v2 WAL in-place update changes mtime (even if changeCounter stays constant)
+  {
+    const mut1 = new DatabaseSync(legacyDbPath);
+    mut1.prepare('UPDATE gen_metadata SET data = ? WHERE idx = 0').run(buildGenRow({ stepIndices: [0], uncachedIn: 5000, reply: 1000 }));
+    mut1.close();
+  }
+  const hdr2 = readSqliteHeaderFingerprint(legacyDbPath);
+  assert.notEqual(hdr2, hdr1);
+
+  {
+    const mut2 = new DatabaseSync(walDbPath);
+    mut2.prepare('UPDATE gen_metadata SET data = ? WHERE idx = 0').run(buildGenRow({ stepIndices: [0], uncachedIn: 2000, reply: 500 }));
+    mut2.close();
+  }
+  utimesSync(walDbPath, shifted, shifted);
+
+  wslAgg.clearCache();
+  const wslSnapAfterEdit = await wslAgg.getSnapshotAsync({ force: true, nowMs: nowMs + 1000 });
+  assert.equal(wslSnapAfterEdit.sources.all.totals.totalTokens, 8500, 'changed v1 header and changed v2 mtime must both invalidate peer cache');
+});
+
+test('progressive heatmap snapshot returns immediately during slow scan and publishes cross-boundary origins UI', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-prog-hm-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const localApp = join(dir, 'local-app');
+  const wslGemini = join(dir, 'wsl-gemini');
+  const wslApp = join(wslGemini, 'antigravity', 'conversations');
+  const cachePath = join(dir, 'cache.json');
+  mkdirSync(localApp, { recursive: true });
+  mkdirSync(wslApp, { recursive: true });
+
+  const nowMs = new Date(2026, 11, 20, 14, 0, 0).getTime();
+  const sec = Math.floor(nowMs / 1000);
+  createConvDb(join(localApp, '55555555-5555-5555-5555-555555555555.db'), { sec, uncachedIn: 1000, reply: 500 });
+  createConvDb(join(wslApp, '66666666-6666-6666-6666-666666666666.db'), { sec, uncachedIn: 2000, reply: 500 });
+
+  let releaseDiscover = null;
+  let discoverCalls = 0;
+  let wslOnline = true;
+  const agg = createHeatmapAggregator({
+    sources: [{ key: 'app', dir: localApp }],
+    summariesPath: '',
+    cachePath,
+    ttlMs: 0,
+    persistMinIntervalMs: 0,
+    platform: 'win32',
+    crossBoundaryDiscover: async () => {
+      discoverCalls++;
+      if (discoverCalls === 1) {
+        await new Promise(resolve => { releaseDiscover = resolve; });
+      }
+      return wslOnline
+        ? { roots: [{ origin: 'wsl:Ubuntu-24.04', rootDir: wslGemini, crossBoundary: true }], activeOrigins: new Set(['wsl:Ubuntu-24.04']), scannedCrossBoundary: true }
+        : { roots: [], activeOrigins: new Set(), scannedCrossBoundary: true };
+    },
+  });
+
+  // While slow discovery is pending, progressive snapshot returns immediately with scanning: true
+  const interim = await agg.getProgressiveSnapshotAsync({ force: true, nowMs, waitMs: 25 });
+  assert.equal(interim.scanning, true);
+
+  releaseDiscover();
+  const finalSnap = await agg.getSnapshotAsync({ nowMs });
+  assert.equal(finalSnap.scanning, undefined);
+  assert.equal(finalSnap.sources.all.totals.totalTokens, 4000);
+  assert.equal(finalSnap.origins.crossBoundary, true);
+  assert.equal(finalSnap.origins.items.length, 2);
+  assert.equal(finalSnap.origins.items[0].label, 'Windows');
+  assert.equal(finalSnap.origins.items[0].status, 'live');
+  assert.equal(finalSnap.origins.items[1].label, 'WSL (Ubuntu-24.04)');
+  assert.equal(finalSnap.origins.items[1].status, 'live');
+
+  // Offline WSL distro switches its origin item status to 'cached'
+  wslOnline = false;
+  const offlineSnap = await agg.getSnapshotAsync({ force: true, nowMs: nowMs + 1000 });
+  const wslOrigin = offlineSnap.origins.items.find(it => it.id === 'wsl:Ubuntu-24.04');
+  assert.equal(wslOrigin?.status, 'cached');
+
+  // Verify Insights UI rendering for single-host, cross-boundary (live + cached), and scanning states
+  const hmUi = createHeatmapRenderer();
+  const singleHtml = hmUi.buildFullHtml({
+    ...finalSnap,
+    origins: { host: 'windows', hostLabel: 'Windows', crossBoundary: false, items: [finalSnap.origins.items[0]] },
+  }, { prefs: { language: 'zh-CN' } });
+  assert.ok(singleHtml.includes('只读 · 本地会话日志'));
+  assert.ok(!singleHtml.includes('class="hm-badge" data-hm-origins="cross"'));
+
+  const crossHtml = hmUi.buildFullHtml(offlineSnap, { prefs: { language: 'zh-CN' } });
+  assert.ok(crossHtml.includes('class="hm-badge" data-hm-origins="cross"'));
+  assert.ok(crossHtml.includes('只读 · Windows + WSL'));
+  assert.ok(crossHtml.includes('WSL (Ubuntu-24.04)'));
+  assert.ok(crossHtml.includes('（离线缓存）'));
+
+  const scanHtml = hmUi.buildFullHtml(interim, { prefs: { language: 'en' } });
+  assert.ok(scanHtml.includes('Scanning…'));
+});
+
+test('settings.mjs performs one-time Windows -> WSL initial migration without overwriting existing local config', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-wsl-settings-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const fakeMnt = join(dir, 'mnt');
+  const winUserSettings = join(fakeMnt, 'c', 'Users', 'Alice', '.gemini', 'config', 'agy-prism-ui', 'settings.json');
+  mkdirSync(join(fakeMnt, 'c', 'Users', 'Alice', '.gemini', 'config', 'agy-prism-ui'), { recursive: true });
+  writeFileSync(winUserSettings, JSON.stringify({ language: 'zh-CN', opticalDarkTheme: 'warm', showTurnMetrics: true }));
+
+  const found = findWindowsSettingsFileInWslSync({
+    platform: 'linux',
+    env: { WSL_DISTRO_NAME: 'Ubuntu-24.04' },
+    mountPrefix: fakeMnt,
+  });
+  assert.equal(found, winUserSettings);
+
+  // Non-WSL must return ''
+  assert.equal(findWindowsSettingsFileInWslSync({ platform: 'win32', env: {}, mountPrefix: fakeMnt }), '');
+
+  // One-time migration on ENOENT
+  const wslTarget = join(dir, 'wsl-home', '.gemini', 'config', 'agy-prism-ui', 'settings.json');
+  const store = createSettingsStore(wslTarget, null, {
+    enableWslMigration: true,
+    platform: 'linux',
+    env: { WSL_DISTRO_NAME: 'Ubuntu-24.04' },
+    mountPrefix: fakeMnt,
+  });
+  const migrated = store.read();
+  assert.equal(migrated.language, 'zh-CN');
+  assert.equal(migrated.opticalDarkTheme, 'warm');
+  assert.equal(migrated.showTurnMetrics, true);
+  assert.equal(existsSync(wslTarget), true);
+  assert.equal(JSON.parse(readFileSync(winUserSettings, 'utf8')).opticalDarkTheme, 'warm', 'Windows source file stays untouched');
+
+  // Local edits stay independent of Windows
+  store.update({ language: 'ja' });
+  assert.equal(store.read().language, 'ja');
+  assert.equal(JSON.parse(readFileSync(winUserSettings, 'utf8')).language, 'zh-CN');
+
+  // Existing corrupt local file must NOT be overwritten from Windows
+  writeFileSync(wslTarget, '{corrupt');
+  assert.equal(store.read().language, 'ja');
+  assert.equal(readFileSync(wslTarget, 'utf8'), '{corrupt');
+
+  // Authoritative USERPROFILE without settings.json must NOT fall through to another user's profile
+  const bobDir = join(fakeMnt, 'c', 'Users', 'Bob', '.gemini', 'config', 'agy-prism-ui');
+  mkdirSync(bobDir, { recursive: true });
+  writeFileSync(join(bobDir, 'settings.json'), JSON.stringify({ language: 'en' }));
+  assert.equal(
+    findWindowsSettingsFileInWslSync({
+      platform: 'linux',
+      env: { WSL_DISTRO_NAME: 'Ubuntu-24.04', USERPROFILE: 'C:\\Users\\Carol' },
+      mountPrefix: fakeMnt,
+    }),
+    '',
+    'authoritative USERPROFILE without settings.json must not import another user',
+  );
+  // Ambiguous multi-user profiles without USERPROFILE and without unique DevToolsActivePort must return ''
+  assert.equal(
+    findWindowsSettingsFileInWslSync({
+      platform: 'linux',
+      env: { WSL_DISTRO_NAME: 'Ubuntu-24.04' },
+      mountPrefix: fakeMnt,
+    }),
+    '',
+    'ambiguous multi-profile scan without unique active port must not guess',
+  );
+});
+
+test('headless Connect over SSH environment detection and ssh_headless CDP state', async t => {
+  assert.equal(isHeadlessSshEnvironment({ platform: 'win32', env: { SSH_CONNECTION: '1 2 3 4' } }), false);
+  assert.equal(isHeadlessSshEnvironment({ platform: 'linux', env: { WSL_DISTRO_NAME: 'Ubuntu-24.04', SSH_CONNECTION: '1 2 3 4' } }), false);
+  assert.equal(isHeadlessSshEnvironment({ platform: 'linux', env: { SSH_CONNECTION: '10.0.0.1 51234 10.0.0.2 22' }, readProcVersion: () => 'Linux 6.8-generic' }), true);
+  assert.equal(isHeadlessSshEnvironment({ platform: 'linux', env: {}, readProcVersion: () => 'Linux 6.8-generic' }), true, 'headless Linux without display/desktop vars');
+  assert.equal(isHeadlessSshEnvironment({ platform: 'linux', env: { DISPLAY: ':0' }, readProcVersion: () => 'Linux 6.8-generic' }), false, 'native Linux desktop must not be classified as ssh-headless');
+  assert.equal(isHeadlessSshEnvironment({ platform: 'darwin', env: {} }), false);
+  assert.equal(isHeadlessSshEnvironment({ platform: 'darwin', env: { SSH_TTY: '/dev/ttys001' } }), true);
+  assert.equal(getRuntimeScope({ platform: 'linux', env: { SSH_CONNECTION: '10.0.0.1 1 10.0.0.2 22' }, readProcVersion: () => 'Linux 6.8-generic' }), 'ssh');
+  assert.deepEqual(
+    filterTargetsForScope([
+      { id: 'local-1', type: 'page', title: 'Chat - Antigravity', url: 'http://127.0.0.1:5000/', webSocketDebuggerUrl: 'ws://127.0.0.1:9999/1' },
+      { id: 'ssh-1', type: 'page', title: 'Chat (SSH: devbox) - Antigravity', url: 'http://127.0.0.1:5001/', webSocketDebuggerUrl: 'ws://127.0.0.1:9999/2' },
+    ], 'ssh'),
+    [],
+    'headless ssh scope must never hijack a local desktop window',
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), 'agy-ssh-cdp-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const sshPort = await resolveCdpPortFile({
+    platform: 'linux',
+    env: { SSH_CONNECTION: '10.0.0.1 1 10.0.0.2 22', XDG_CONFIG_HOME: join(dir, 'xdg') },
+    homedir: join(dir, 'home'),
+    readProcVersion: () => 'Linux 6.8-generic',
+  });
+  assert.equal(sshPort.source, 'ssh-headless');
+
+  // Override on headless SSH must preserve ssh-headless diagnosis when the custom port file is missing
+  const sshOverridePort = await resolveCdpPortFile({
+    platform: 'linux',
+    env: { SSH_CONNECTION: '10.0.0.1 1 10.0.0.2 22', AGY_PRISM_CDP_PORT_FILE: join(dir, 'missing-forwarded-port') },
+    homedir: join(dir, 'home'),
+    readProcVersion: () => 'Linux 6.8-generic',
+  });
+  assert.equal(sshOverridePort.source, 'ssh-headless');
+  assert.equal(sshOverridePort.path, join(dir, 'missing-forwarded-port'));
+
+  const originals = { error: console.error, log: console.log };
+  console.error = console.log = () => {};
+  t.after(() => { console.error = originals.error; console.log = originals.log; });
+
+  const sshInj = startDeckInjector(async () => ({}), {
+    resolvePortFile: async () => sshPort,
+  });
+  t.after(() => sshInj.stop());
+  await sshInj.tick();
+  assert.equal(sshInj.status(), 'ssh_headless');
 });

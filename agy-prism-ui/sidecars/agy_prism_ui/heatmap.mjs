@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { discoverCrossBoundaryGeminiRootsAsync, isCrossBoundaryPath, withReadOnlySqlite, withReadOnlySqliteAsync } from './wsl_env.mjs';
+import { discoverCrossBoundaryGeminiRootsAsync, getWslDistroName, isCrossBoundaryPath, isWslEnvironment, readSqliteHeaderFingerprint, withReadOnlySqlite, withReadOnlySqliteAsync } from './wsl_env.mjs';
 
 function readVarint(buf, offset) {
   let val = 0n;
@@ -470,16 +470,15 @@ function readStepTimestampSec(buf) {
   return 0;
 }
 
-function fileStamp(path, walKnown = null) {
+function fileStamp(path) {
   try {
     const s = statSync(path);
     let w = null;
-    if (walKnown !== false) {
-      try {
-        w = statSync(path + '-wal');
-      } catch (err) {
-        if (err?.code !== 'ENOENT') return '';
-      }
+    try {
+      const ws = statSync(path + '-wal');
+      if (ws.size > 0) w = ws;
+    } catch (err) {
+      if (err?.code !== 'ENOENT') return '';
     }
     return `${s.mtimeMs}:${s.size}:${w ? `${w.mtimeMs}:${w.size}` : ''}`;
   } catch {
@@ -1076,7 +1075,7 @@ function aggregateBucket(records, nowMs) {
   };
 }
 
-export function buildHeatmapData(records = [], nowMs = Date.now()) {
+export function buildHeatmapData(records = [], nowMs = Date.now(), extra = {}) {
   const bySource = { app: [], ide: [], cli: [] };
   const byConversation = {};
   for (const r of records) {
@@ -1113,7 +1112,7 @@ export function buildHeatmapData(records = [], nowMs = Date.now()) {
   const app = aggregateBucket(bySource.app, nowMs);
   const ide = aggregateBucket(bySource.ide, nowMs);
   const cli = aggregateBucket(bySource.cli, nowMs);
-  return {
+  const result = {
     generatedAt: nowMs,
     sources: { all, app, ide, cli },
     counts: {
@@ -1124,6 +1123,9 @@ export function buildHeatmapData(records = [], nowMs = Date.now()) {
     },
     byConversation,
   };
+  if (extra?.origins) result.origins = extra.origins;
+  if (extra?.scanning) result.scanning = true;
+  return result;
 }
 
 const HEATMAP_DISK_CACHE_VERSION = 3;
@@ -1138,7 +1140,7 @@ function recordTotalTokens(rec) {
   return sum;
 }
 
-export function dedupeHeatmapRecords(entries = []) {
+export function dedupeHeatmapEntries(entries = []) {
   // Group by conversation UUID and origin so cross-origin deduplication is completely
   // independent of enumeration order: pick one deterministic winning origin per UUID
   // ('local' wins over remote; among remote origins, higher aggregate tokens wins,
@@ -1150,7 +1152,7 @@ export function dedupeHeatmapRecords(entries = []) {
     if (!rec) continue;
     const origin = item?.origin || 'local';
     if (!rec.id) {
-      anonymous.push(rec);
+      anonymous.push({ record: rec, origin });
       continue;
     }
     let originMap = groupsById.get(rec.id);
@@ -1160,10 +1162,10 @@ export function dedupeHeatmapRecords(entries = []) {
     }
     let bucket = originMap.get(origin);
     if (!bucket) {
-      bucket = { origin, records: [], total: 0 };
+      bucket = { origin, entries: [], total: 0 };
       originMap.set(origin, bucket);
     }
-    bucket.records.push(rec);
+    bucket.entries.push({ record: rec, origin });
     bucket.total += recordTotalTokens(rec);
   }
 
@@ -1185,9 +1187,67 @@ export function dedupeHeatmapRecords(entries = []) {
         }
       }
     }
-    if (winner) out.push(...winner.records);
+    if (winner) out.push(...winner.entries);
   }
   return [...out, ...anonymous];
+}
+
+export function dedupeHeatmapRecords(entries = []) {
+  return dedupeHeatmapEntries(entries).map(e => e.record);
+}
+
+function resolveLocalHostOriginInfo(options = {}) {
+  const platform = options.platform ?? process.platform;
+  if (platform === 'win32') return { host: 'windows', hostLabel: 'Windows' };
+  if (isWslEnvironment(options)) {
+    const distro = getWslDistroName(options);
+    return { host: 'wsl', hostLabel: distro ? `WSL (${distro})` : 'WSL' };
+  }
+  if (platform === 'darwin') return { host: 'macos', hostLabel: 'macOS' };
+  return { host: 'linux', hostLabel: 'Linux' };
+}
+
+function formatOriginLabel(origin, hostLabel) {
+  if (!origin || origin === 'local') return hostLabel;
+  const lower = String(origin).toLowerCase();
+  if (lower === 'windows') return 'Windows';
+  if (lower === 'wsl') return 'WSL';
+  if (lower.startsWith('wsl:')) return `WSL (${origin.slice(4)})`;
+  return String(origin);
+}
+
+function buildOriginSummary(dedupedEntries = [], { offlineOrigins = null, platform, env } = {}) {
+  const { host, hostLabel } = resolveLocalHostOriginInfo({ platform, env });
+  const byOrigin = new Map();
+  for (const item of dedupedEntries) {
+    const rec = item?.record;
+    if (!rec?.days || Object.keys(rec.days).length === 0) continue;
+    const origin = item.origin || 'local';
+    let acc = byOrigin.get(origin);
+    if (!acc) {
+      acc = {
+        id: origin,
+        label: formatOriginLabel(origin, hostLabel),
+        conversations: 0,
+        tokens: 0,
+        status: origin !== 'local' && offlineOrigins?.has(origin) ? 'cached' : 'live',
+      };
+      byOrigin.set(origin, acc);
+    }
+    acc.conversations += 1;
+    acc.tokens += recordTotalTokens(rec);
+  }
+  const items = [...byOrigin.values()].sort((a, b) => {
+    if (a.id === 'local' && b.id !== 'local') return -1;
+    if (a.id !== 'local' && b.id === 'local') return 1;
+    return a.label.localeCompare(b.label);
+  });
+  return {
+    host,
+    hostLabel,
+    crossBoundary: items.some(it => it.id !== 'local'),
+    items,
+  };
 }
 
 function yieldEventLoop() {
@@ -1239,6 +1299,7 @@ export function createHeatmapAggregator(options = {}) {
   let summaryStamp = '';
   let cachedSubagentIds = new Set();
   let lastSnapshot = null;
+  let progressiveSnapshot = null;
   let lastCacheModels = null;
   let lastBuildAt = 0;
   let warmupTimer = null;
@@ -1300,6 +1361,8 @@ export function createHeatmapAggregator(options = {}) {
           stamp: entry.stamp,
           summaryBased: Boolean(entry.summaryBased),
           origin: typeof entry.origin === 'string' && entry.origin ? entry.origin : 'local',
+          hdr: typeof entry.hdr === 'string' ? entry.hdr : '',
+          hdrTried: Boolean(entry.hdrTried || entry.hdr),
           record: entry.record,
         });
       }
@@ -1313,6 +1376,7 @@ export function createHeatmapAggregator(options = {}) {
         stamp: entry.stamp,
         summaryBased: Boolean(entry.summaryBased),
         origin: entry.origin || 'local',
+        ...(entry.hdr ? { hdr: entry.hdr } : entry.hdrTried ? { hdrTried: true } : {}),
         record: entry.record,
       };
     }
@@ -1410,15 +1474,20 @@ export function createHeatmapAggregator(options = {}) {
     if (parts.length < 2) return null;
     const mtimeMs = Number(parts[0]);
     const size = Number(parts[1]);
-    const hasWal = Boolean(parts[2] || parts[3]);
     if (!Number.isFinite(mtimeMs) || !Number.isFinite(size)) return null;
+    const hasWalPart = Boolean(parts[2] || parts[3]);
+    const walSize = parts[3] !== undefined && parts[3] !== '' ? Number(parts[3]) : 0;
+    // A 0-byte -wal file contains zero uncommitted WAL frames (e.g. truncated after checkpoint
+    // or left by read-only WAL opens), so main .db header + size remain authoritative.
+    const hasWal = hasWalPart && (!Number.isFinite(walSize) || walSize > 0);
     return { mtimeMs, size, hasWal };
   }
 
   function loadPeerCacheMap(roots = []) {
     // Seed cross-boundary records from peer heatmap-cache-v1.json (e.g. Windows
     // cache read from WSL) so unchanged DBs skip full SQLite parsing over DrvFs/9P.
-    const byOriginSourceId = new Map();
+    // Key includes root.rootDir so multiple profiles sharing an origin never collide.
+    const byOriginRootSourceId = new Map();
     for (const root of roots) {
       if (!root?.rootDir || !root?.origin) continue;
       const peerCacheFile = join(root.rootDir, 'config', 'agy-prism-ui', 'heatmap-cache-v1.json');
@@ -1432,12 +1501,12 @@ export function createHeatmapAggregator(options = {}) {
           if (!isValidCachedRecord(entry.record) || !entry.record) continue;
           const meta = parseStampMeta(entry.stamp);
           if (!meta || meta.hasWal) continue;
-          const mapKey = `${root.origin}|${entry.record.source}|${entry.record.id}`;
-          byOriginSourceId.set(mapKey, { meta, entry });
+          const mapKey = `${root.origin}|${root.rootDir}|${entry.record.source}|${entry.record.id}`;
+          byOriginRootSourceId.set(mapKey, { meta, entry });
         }
       } catch {}
     }
-    return byOriginSourceId;
+    return byOriginRootSourceId;
   }
 
   function extractSubagentIdsFromDb(db, ids) {
@@ -1555,7 +1624,7 @@ export function createHeatmapAggregator(options = {}) {
     const authoritativeDirs = new Set();
     const failedOrigins = new Set();
     const allSources = extraSources.length > 0 ? [...sources, ...extraSources] : sources;
-    for (const { key, dir, origin = 'local', crossBoundary = false } of allSources) {
+    for (const { key, dir, origin = 'local', crossBoundary = false, rootDir = '' } of allSources) {
       if (!dir) continue;
       let files;
       try {
@@ -1569,10 +1638,9 @@ export function createHeatmapAggregator(options = {}) {
         }
         continue;
       }
-      const fileSet = new Set(files);
       for (const name of files) {
         if (!name.endsWith('.db')) continue;
-        items.push({ key, full: join(dir, name), hasWal: fileSet.has(name + '-wal'), origin, crossBoundary });
+        items.push({ key, full: join(dir, name), origin, crossBoundary, rootDir });
       }
     }
     return { items, authoritativeDirs, failedOrigins };
@@ -1583,11 +1651,23 @@ export function createHeatmapAggregator(options = {}) {
     const curMeta = parseStampMeta(stamp);
     if (!curMeta || curMeta.hasWal) return false;
     const id = basename(item.full, '.db');
-    const hit = peerCache.get(`${item.origin}|${item.key}|${id}`);
+    const hit = peerCache.get(`${item.origin}|${item.rootDir || ''}|${item.key}|${id}`);
     if (!hit) return false;
-    // Require exact size and sub-millisecond mtime match (NTFS/9P float truncation only,
-    // never promoting a stale record modified seconds earlier).
-    if (hit.meta.size !== curMeta.size || Math.abs(hit.meta.mtimeMs - curMeta.mtimeMs) >= 1) return false;
+    if (hit.meta.size !== curMeta.size) return false;
+    // Exact stamp + header soundness:
+    // - Rollback-journal DBs (`v1:...`): always verify the 100-byte SQLite header even on mtime
+    //   matches (catches sub-ms mutations), and allow surviving cross-FS mtime drift when header matches.
+    // - WAL-mode DBs (`v2:...` or legacy entry without hdr): require exact bit-for-bit mtimeMs
+    //   equality + exact size + 0-byte/absent -wal (never bypassing mtime check with v2 header).
+    // - Always re-verify fileStamp after validation so a mid-check checkpoint cannot slip through.
+    const verifiedHdr = typeof hit.entry.hdr === 'string' ? hit.entry.hdr : '';
+    if (verifiedHdr.startsWith('v1:')) {
+      const curHdr = readSqliteHeaderFingerprint(item.full);
+      if (!curHdr || curHdr !== verifiedHdr) return false;
+    } else {
+      if (hit.meta.mtimeMs !== curMeta.mtimeMs) return false;
+    }
+    if (fileStamp(item.full) !== stamp) return false;
     let rec = hit.entry.record;
     const inSummaries = subagentIds.has(rec.id);
     let summaryBased = Boolean(hit.entry.summaryBased);
@@ -1597,28 +1677,44 @@ export function createHeatmapAggregator(options = {}) {
     } else if (!inSummaries && summaryBased) {
       return false;
     }
-    fileCache.set(item.full, { stamp, summaryBased, origin: item.origin, record: rec });
+    fileCache.set(item.full, { stamp, summaryBased, origin: item.origin, hdr: verifiedHdr, hdrTried: Boolean(verifiedHdr), record: rec });
     state.dirty = true;
     state.records.push({ record: rec, origin: item.origin });
     return true;
   }
 
-  function resolveCachedOrParse(item, subagentIds, state, didYield = false) {
-    const { key, full, hasWal, origin = 'local', crossBoundary = false } = item;
+  function maybeBackfillLocalHeader(full, stamp, cached, crossBoundary, state) {
+    if (crossBoundary || cached.hdr || cached.hdrTried) return cached.hdr || '';
+    const meta = parseStampMeta(stamp);
+    if (!meta || meta.hasWal) return '';
+    const hdr = readSqliteHeaderFingerprint(full);
+    if (fileStamp(full) !== stamp) return '';
+    fileCache.set(full, { ...cached, hdr: hdr || '', hdrTried: true });
+    state.dirty = true;
+    return hdr;
+  }
+
+  function resolveCachedOrParse(item, subagentIds, state) {
+    const { key, full, origin = 'local', crossBoundary = false } = item;
     state.seenPaths.add(full);
-    const stamp = fileStamp(full, didYield ? null : hasWal);
+    const stamp = fileStamp(full);
     const cached = fileCache.get(full);
     if (!stamp) {
-      if (cached?.record) state.records.push({ record: cached.record, origin: cached.origin || origin });
+      if (cached?.record) {
+        const effOrigin = cached.origin || origin;
+        if (effOrigin !== 'local') state.fallbackOrigins.add(effOrigin);
+        state.records.push({ record: cached.record, origin: effOrigin });
+      }
       return;
     }
     if (cached && cached.stamp === stamp) {
       const rec = cached.record;
       if (!rec) return;
+      const hdr = maybeBackfillLocalHeader(full, stamp, cached, crossBoundary, state);
       const inSummaries = subagentIds.has(rec.id);
       if (inSummaries && !rec.isSubagent) {
         const updated = { ...rec, isSubagent: true };
-        fileCache.set(full, { stamp, summaryBased: true, origin, record: updated });
+        fileCache.set(full, { stamp, summaryBased: true, origin, hdr, hdrTried: Boolean(cached.hdrTried || hdr), record: updated });
         state.dirty = true;
         state.records.push({ record: updated, origin });
         return;
@@ -1627,41 +1723,62 @@ export function createHeatmapAggregator(options = {}) {
         // Subagent status previously came from summaries DB and is no longer there; re-read DB once.
       } else {
         if (cached.origin !== origin) {
-          fileCache.set(full, { ...cached, origin });
+          fileCache.set(full, { ...cached, origin, hdr });
           state.dirty = true;
         }
         state.records.push({ record: rec, origin });
         return;
       }
     }
+    const metaBefore = parseStampMeta(stamp);
+    const hdrBefore = metaBefore && !metaBefore.hasWal ? readSqliteHeaderFingerprint(full) : '';
     const record = readConversationHeatmapRecord(full, key, subagentIds, { crossBoundary });
     if (record === undefined) {
-      if (cached?.record) state.records.push({ record: cached.record, origin: cached.origin || origin });
+      if (cached?.record) {
+        const effOrigin = cached.origin || origin;
+        if (effOrigin !== 'local') state.fallbackOrigins.add(effOrigin);
+        state.records.push({ record: cached.record, origin: effOrigin });
+      }
       return;
     }
+    const stableAfter = fileStamp(full) === stamp;
     const summaryBased = Boolean(record && record.isSubagent && subagentIds.has(record.id));
-    fileCache.set(full, { stamp, summaryBased, origin, record });
-    state.dirty = true;
+    if (stableAfter) {
+      fileCache.set(full, {
+        stamp,
+        summaryBased,
+        origin,
+        hdr: hdrBefore,
+        hdrTried: Boolean(metaBefore && !metaBefore.hasWal),
+        record,
+      });
+      state.dirty = true;
+    }
     if (record) state.records.push({ record, origin });
   }
 
-  async function resolveCachedOrParseAsync(item, subagentIds, state, didYield = false, peerCache = null, gen = scanGeneration) {
+  async function resolveCachedOrParseAsync(item, subagentIds, state, peerCache = null, gen = scanGeneration) {
     if (gen !== scanGeneration) return;
-    const { key, full, hasWal, origin = 'local', crossBoundary = false } = item;
+    const { key, full, origin = 'local', crossBoundary = false } = item;
     state.seenPaths.add(full);
-    const stamp = fileStamp(full, didYield ? null : hasWal);
+    const stamp = fileStamp(full);
     const cached = fileCache.get(full);
     if (!stamp) {
-      if (cached?.record) state.records.push({ record: cached.record, origin: cached.origin || origin });
+      if (cached?.record) {
+        const effOrigin = cached.origin || origin;
+        if (effOrigin !== 'local') state.fallbackOrigins.add(effOrigin);
+        state.records.push({ record: cached.record, origin: effOrigin });
+      }
       return;
     }
     if (cached && cached.stamp === stamp) {
       const rec = cached.record;
       if (!rec) return;
+      const hdr = maybeBackfillLocalHeader(full, stamp, cached, crossBoundary, state);
       const inSummaries = subagentIds.has(rec.id);
       if (inSummaries && !rec.isSubagent) {
         const updated = { ...rec, isSubagent: true };
-        fileCache.set(full, { stamp, summaryBased: true, origin, record: updated });
+        fileCache.set(full, { stamp, summaryBased: true, origin, hdr, hdrTried: Boolean(cached.hdrTried || hdr), record: updated });
         state.dirty = true;
         state.records.push({ record: updated, origin });
         return;
@@ -1670,7 +1787,7 @@ export function createHeatmapAggregator(options = {}) {
         // Subagent status previously came from summaries DB and is no longer there; re-read DB once.
       } else {
         if (cached.origin !== origin) {
-          fileCache.set(full, { ...cached, origin });
+          fileCache.set(full, { ...cached, origin, hdr });
           state.dirty = true;
         }
         state.records.push({ record: rec, origin });
@@ -1680,25 +1797,67 @@ export function createHeatmapAggregator(options = {}) {
     if (tryPeerCacheHit(item, stamp, subagentIds, peerCache, state)) {
       return;
     }
+    const metaBefore = parseStampMeta(stamp);
+    const hdrBefore = metaBefore && !metaBefore.hasWal ? readSqliteHeaderFingerprint(full) : '';
     const record = crossBoundary
       ? await readConversationHeatmapRecordAsync(full, key, subagentIds, { crossBoundary })
       : readConversationHeatmapRecord(full, key, subagentIds, { crossBoundary: false });
     // Revalidate generation after async I/O so clearCache() cannot be repopulated by stale reads.
     if (gen !== scanGeneration) return;
     if (record === undefined) {
-      if (cached?.record) state.records.push({ record: cached.record, origin: cached.origin || origin });
+      if (cached?.record) {
+        const effOrigin = cached.origin || origin;
+        if (effOrigin !== 'local') state.fallbackOrigins.add(effOrigin);
+        state.records.push({ record: cached.record, origin: effOrigin });
+      }
       return;
     }
+    const stableAfter = fileStamp(full) === stamp;
     const summaryBased = Boolean(record && record.isSubagent && subagentIds.has(record.id));
-    fileCache.set(full, { stamp, summaryBased, origin, record });
-    state.dirty = true;
+    if (stableAfter) {
+      fileCache.set(full, {
+        stamp,
+        summaryBased,
+        origin,
+        hdr: hdrBefore,
+        hdrTried: Boolean(metaBefore && !metaBefore.hasWal),
+        record,
+      });
+      state.dirty = true;
+    }
     if (record) state.records.push({ record, origin });
   }
 
-  function finalizeScan(state, nowMs, gen, rev, { asyncPersist = false, activeOrigins = null, authoritativeDirs = null, failedOrigins = null } = {}) {
+  function buildProgressiveSnapshot(state, nowMs, { activeOrigins = null, authoritativeDirs = null, failedOrigins = null } = {}) {
+    const combined = [...state.records];
+    const offlineOrigins = new Set(state.fallbackOrigins || []);
+    for (const [cachedPath, entry] of fileCache.entries()) {
+      if (state.seenPaths.has(cachedPath) || !entry?.record) continue;
+      const entryOrigin = entry.origin || 'local';
+      const parentDir = dirname(cachedPath);
+      const originOffline = entryOrigin !== 'local' && activeOrigins && !activeOrigins.has(entryOrigin);
+      const originFailed = Boolean(failedOrigins?.has(entryOrigin));
+      const dirNotEnumerated = Boolean(authoritativeDirs && !authoritativeDirs.has(parentDir));
+      if (entryOrigin !== 'local') offlineOrigins.add(entryOrigin);
+      if (originOffline || originFailed || dirNotEnumerated || entryOrigin !== 'local') {
+        combined.push({ record: entry.record, origin: entryOrigin });
+      }
+    }
+    const dedupedEntries = dedupeHeatmapEntries(combined);
+    const dedupedRecords = dedupedEntries.map(e => e.record);
+    const origins = buildOriginSummary(dedupedEntries, { offlineOrigins, platform: options.platform, env: options.env });
+    try {
+      return buildHeatmapData(dedupedRecords, nowMs, { origins, scanning: true });
+    } catch {
+      return buildHeatmapData([], nowMs, { origins, scanning: true });
+    }
+  }
+
+  function finalizeScan(state, nowMs, gen, rev, { asyncPersist = false, activeOrigins = null, authoritativeDirs = null, failedOrigins = null, completedAtMs = nowMs } = {}) {
     if (gen !== scanGeneration || rev < finalizedRevision) {
       return { snapshot: lastSnapshot, persistPromise: Promise.resolve() };
     }
+    const offlineOrigins = new Set(state.fallbackOrigins || []);
     for (const [cachedPath, entry] of fileCache.entries()) {
       if (state.seenPaths.has(cachedPath)) continue;
       const entryOrigin = entry?.origin || 'local';
@@ -1709,6 +1868,7 @@ export function createHeatmapAggregator(options = {}) {
       if (originOffline || originFailed || (dirNotEnumerated && entryOrigin !== 'local')) {
         // Cross-boundary distro is offline or encountered transient access errors:
         // retain cached records instead of erasing history.
+        if (entryOrigin !== 'local') offlineOrigins.add(entryOrigin);
         if (entry?.record) {
           state.records.push({ record: entry.record, origin: entryOrigin });
         }
@@ -1728,18 +1888,21 @@ export function createHeatmapAggregator(options = {}) {
       diskDirty = true;
     }
     finalizedRevision = rev;
-    const dedupedRecords = dedupeHeatmapRecords(state.records);
+    const dedupedEntries = dedupeHeatmapEntries(state.records);
+    const dedupedRecords = dedupedEntries.map(e => e.record);
+    const origins = buildOriginSummary(dedupedEntries, { offlineOrigins, platform: options.platform, env: options.env });
     try {
-      lastSnapshot = buildHeatmapData(dedupedRecords, nowMs);
+      lastSnapshot = buildHeatmapData(dedupedRecords, nowMs, { origins });
     } catch {
-      lastSnapshot = buildHeatmapData([], nowMs);
+      lastSnapshot = buildHeatmapData([], nowMs, { origins });
     }
+    progressiveSnapshot = null;
     try {
       lastCacheModels = buildCacheDecayModels(dedupedRecords, nowMs);
     } catch {
       lastCacheModels = Object.create(null);
     }
-    lastBuildAt = nowMs;
+    lastBuildAt = Math.max(nowMs, Number(completedAtMs) || nowMs);
     let persistPromise = Promise.resolve();
     if (diskDirty) {
       if (asyncPersist) persistPromise = persistDiskCacheAsync(gen, nowMs);
@@ -1755,9 +1918,9 @@ export function createHeatmapAggregator(options = {}) {
       if (!entry?.rootDir || !entry?.origin) continue;
       const crossBoundary = entry.crossBoundary !== false;
       extraSources.push(
-        { key: 'app', dir: join(entry.rootDir, 'antigravity', 'conversations'), origin: entry.origin, crossBoundary },
-        { key: 'ide', dir: join(entry.rootDir, 'antigravity-ide', 'conversations'), origin: entry.origin, crossBoundary },
-        { key: 'cli', dir: join(entry.rootDir, 'antigravity-cli', 'conversations'), origin: entry.origin, crossBoundary },
+        { key: 'app', dir: join(entry.rootDir, 'antigravity', 'conversations'), origin: entry.origin, crossBoundary, rootDir: entry.rootDir },
+        { key: 'ide', dir: join(entry.rootDir, 'antigravity-ide', 'conversations'), origin: entry.origin, crossBoundary, rootDir: entry.rootDir },
+        { key: 'cli', dir: join(entry.rootDir, 'antigravity-cli', 'conversations'), origin: entry.origin, crossBoundary, rootDir: entry.rootDir },
       );
       extraSummaries.push({
         path: join(entry.rootDir, 'antigravity', 'conversation_summaries.db'),
@@ -1774,29 +1937,36 @@ export function createHeatmapAggregator(options = {}) {
     }
     const gen = scanGeneration;
     const rev = ++scanRevision;
+    const scanStartPerf = performance.now();
     const subagentIds = loadSubagentIds();
     const { items, authoritativeDirs, failedOrigins } = collectDbWorkList();
-    const state = { seenPaths: new Set(), records: [], dirty: false };
+    const state = { seenPaths: new Set(), records: [], fallbackOrigins: new Set(), dirty: false };
     for (const item of items) {
-      resolveCachedOrParse(item, subagentIds, state, false);
+      resolveCachedOrParse(item, subagentIds, state);
     }
     // Sync scan never spawns wsl.exe; preserve any previously cached cross-boundary entries.
     const activeOrigins = enableCrossBoundary ? new Set(['local']) : null;
-    return finalizeScan(state, nowMs, gen, rev, { asyncPersist: false, activeOrigins, authoritativeDirs, failedOrigins }).snapshot;
+    const completedAtMs = nowMs + Math.max(0, performance.now() - scanStartPerf);
+    return finalizeScan(state, nowMs, gen, rev, { asyncPersist: false, activeOrigins, authoritativeDirs, failedOrigins, completedAtMs }).snapshot;
   }
 
   function getSnapshotAsync({ force = false, nowMs = Date.now(), sliceBudgetMs = defaultSliceBudgetMs } = {}) {
     loadDiskCache();
-    if (!force && lastSnapshot && nowMs - lastBuildAt < ttlMs) {
-      return Promise.resolve(lastSnapshot);
-    }
+    // Prioritize in-flight and queued scans ahead of TTL reuse so a forced refresh
+    // is never masked as completed by an ordinary poll arriving during the TTL window.
     if (inFlightScan) {
       if (!force) return inFlightScan;
+      const queuedGen = scanGeneration;
       pendingForceNowMs = nowMs;
       if (!pendingForceScan) {
         const queued = inFlightScan.then(() => {
           if (pendingForceScan === queued) pendingForceScan = null;
-          return getSnapshotAsync({ force: true, nowMs: pendingForceNowMs || Date.now(), sliceBudgetMs });
+          if (queuedGen !== scanGeneration) {
+            return inFlightScan || lastSnapshot || getSnapshotAsync({ force: true, nowMs: Date.now(), sliceBudgetMs });
+          }
+          const targetNow = pendingForceNowMs || Date.now();
+          pendingForceNowMs = 0;
+          return getSnapshotAsync({ force: true, nowMs: targetNow, sliceBudgetMs });
         });
         pendingForceScan = queued;
         const clearQueued = () => {
@@ -1806,9 +1976,18 @@ export function createHeatmapAggregator(options = {}) {
       }
       return pendingForceScan;
     }
+    if (!force && lastSnapshot && nowMs - lastBuildAt < ttlMs) {
+      return Promise.resolve(lastSnapshot);
+    }
     const gen = scanGeneration;
     const rev = ++scanRevision;
+    const scanStartPerf = performance.now();
     const budget = Math.max(2, Number(sliceBudgetMs) || defaultSliceBudgetMs);
+    const finishObsolete = async () => {
+      if (inFlightScan) return await inFlightScan;
+      if (lastSnapshot) return lastSnapshot;
+      return await getSnapshotAsync({ force: true, nowMs: Date.now(), sliceBudgetMs: budget });
+    };
     const run = (async () => {
       let extraSources = [];
       let extraSummaries = [];
@@ -1831,32 +2010,48 @@ export function createHeatmapAggregator(options = {}) {
           activeOrigins = new Set(['local']);
         }
       }
-      if (gen !== scanGeneration) {
-        return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
-      }
+      if (gen !== scanGeneration) return await finishObsolete();
       const subagentIds = await loadSubagentIdsAsync(extraSummaries, gen);
-      if (gen !== scanGeneration) {
-        return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
-      }
+      if (gen !== scanGeneration) return await finishObsolete();
       const { items, authoritativeDirs, failedOrigins } = collectDbWorkList(extraSources);
-      const state = { seenPaths: new Set(), records: [], dirty: false };
-      let sliceStart = performance.now();
-      let didYield = false;
-      for (let idx = 0; idx < items.length; idx++) {
-        if (gen !== scanGeneration) {
-          return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
+      // Fast-pass ordering: process local DBs, disk-cached DBs, and peer-cacheable DBs
+      // before uncached cross-boundary SQLite parses so progressive rendering shows
+      // cached/local history immediately while active -wal / uncached remote DBs scan.
+      const fastItems = [];
+      const slowItems = [];
+      for (const item of items) {
+        const id = basename(item.full, '.db');
+        const hasPeerCandidate = Boolean(item.crossBoundary && peerCache?.has(`${item.origin}|${item.rootDir || ''}|${item.key}|${id}`));
+        if (!item.crossBoundary || fileCache.has(item.full) || hasPeerCandidate) {
+          fastItems.push(item);
+        } else {
+          slowItems.push(item);
         }
-        await resolveCachedOrParseAsync(items[idx], subagentIds, state, didYield, peerCache, gen);
-        if (idx + 1 < items.length && performance.now() - sliceStart >= budget) {
+      }
+      const orderedItems = slowItems.length > 0 ? [...fastItems, ...slowItems] : fastItems;
+      const state = { seenPaths: new Set(), records: [], fallbackOrigins: new Set(), dirty: false };
+      let sliceStart = performance.now();
+      let lastProgressiveAt = 0;
+      for (let idx = 0; idx < orderedItems.length; idx++) {
+        if (gen !== scanGeneration) return await finishObsolete();
+        if (slowItems.length > 0 && idx === fastItems.length && (state.records.length > 0 || fileCache.size > 0) && rev >= finalizedRevision) {
+          progressiveSnapshot = { gen, rev, snap: buildProgressiveSnapshot(state, Date.now(), { activeOrigins, authoritativeDirs, failedOrigins }) };
+          lastProgressiveAt = performance.now();
+        }
+        await resolveCachedOrParseAsync(orderedItems[idx], subagentIds, state, peerCache, gen);
+        if (gen !== scanGeneration) return await finishObsolete();
+        if (slowItems.length > 0 && idx >= fastItems.length && rev >= finalizedRevision && performance.now() - lastProgressiveAt >= 3000) {
+          progressiveSnapshot = { gen, rev, snap: buildProgressiveSnapshot(state, Date.now(), { activeOrigins, authoritativeDirs, failedOrigins }) };
+          lastProgressiveAt = performance.now();
+        }
+        if (idx + 1 < orderedItems.length && performance.now() - sliceStart >= budget) {
           await yieldEventLoop();
-          didYield = true;
           sliceStart = performance.now();
         }
       }
-      if (gen !== scanGeneration) {
-        return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
-      }
-      const { snapshot, persistPromise } = finalizeScan(state, nowMs, gen, rev, { asyncPersist: true, activeOrigins, authoritativeDirs, failedOrigins });
+      if (gen !== scanGeneration) return await finishObsolete();
+      const completedAtMs = nowMs + Math.max(0, performance.now() - scanStartPerf);
+      const { snapshot, persistPromise } = finalizeScan(state, nowMs, gen, rev, { asyncPersist: true, activeOrigins, authoritativeDirs, failedOrigins, completedAtMs });
       await persistPromise;
       return snapshot;
     })();
@@ -1864,8 +2059,67 @@ export function createHeatmapAggregator(options = {}) {
     const clearInFlight = () => {
       if (inFlightScan === run) inFlightScan = null;
     };
-    run.then(clearInFlight, clearInFlight);
+    run.then(clearInFlight, () => {
+      clearInFlight();
+      if (progressiveSnapshot?.gen === gen && progressiveSnapshot?.rev === rev) progressiveSnapshot = null;
+    });
     return run;
+  }
+
+  function getValidProgressiveSnap() {
+    if (progressiveSnapshot && progressiveSnapshot.gen === scanGeneration && progressiveSnapshot.rev >= finalizedRevision) {
+      return progressiveSnapshot.snap;
+    }
+    return null;
+  }
+
+  async function getProgressiveSnapshotAsync({ force = false, nowMs = Date.now(), waitMs = 250, sliceBudgetMs = defaultSliceBudgetMs } = {}) {
+    loadDiskCache();
+    if (!force && !inFlightScan && lastSnapshot && nowMs - lastBuildAt < ttlMs) {
+      return lastSnapshot;
+    }
+    const scanPromise = getSnapshotAsync({ force, nowMs, sliceBudgetMs });
+    scanPromise.catch(() => {});
+    const budgetMs = Math.max(0, Number(waitMs) || 0);
+    const buildFallbackScanning = () => {
+      const validProg = getValidProgressiveSnap();
+      if (validProg) return validProg;
+      if (lastSnapshot) return { ...lastSnapshot, scanning: true };
+      if (fileCache.size > 0) {
+        const cachedOnly = [];
+        const offlineOrigins = new Set();
+        for (const entry of fileCache.values()) {
+          if (!entry?.record) continue;
+          const origin = entry.origin || 'local';
+          if (origin !== 'local') offlineOrigins.add(origin);
+          cachedOnly.push({ record: entry.record, origin });
+        }
+        const deduped = dedupeHeatmapEntries(cachedOnly);
+        const origins = buildOriginSummary(deduped, { offlineOrigins, platform: options.platform, env: options.env });
+        return buildHeatmapData(deduped.map(e => e.record), nowMs, { origins, scanning: true });
+      }
+      return buildHeatmapData([], nowMs, { scanning: true });
+    };
+    if (budgetMs <= 0) {
+      return buildFallbackScanning();
+    }
+    let timer = null;
+    try {
+      const raced = await Promise.race([
+        scanPromise.then(
+          snap => ({ done: true, snap }),
+          () => ({ done: true, snap: lastSnapshot || buildHeatmapData([], nowMs) }),
+        ),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve({ done: false }), budgetMs);
+          timer.unref?.();
+        }),
+      ]);
+      if (raced.done) return raced.snap;
+      return buildFallbackScanning();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   function scheduleWarmup() {
@@ -1889,6 +2143,7 @@ export function createHeatmapAggregator(options = {}) {
   return {
     getSnapshot,
     getSnapshotAsync,
+    getProgressiveSnapshotAsync,
     getCacheEstimate,
     clearCache: () => {
       scanGeneration++;
@@ -1896,6 +2151,7 @@ export function createHeatmapAggregator(options = {}) {
       finalizedRevision = scanRevision;
       inFlightScan = null;
       pendingForceScan = null;
+      pendingForceNowMs = 0;
       if (warmupTimer) {
         clearTimeout(warmupTimer);
         warmupTimer = null;
@@ -1910,6 +2166,7 @@ export function createHeatmapAggregator(options = {}) {
       summaryStamp = '';
       cachedSubagentIds = new Set();
       lastSnapshot = null;
+      progressiveSnapshot = null;
       lastCacheModels = null;
       lastBuildAt = 0;
       if (cachePath) {
