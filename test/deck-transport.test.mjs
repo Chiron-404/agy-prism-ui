@@ -248,7 +248,7 @@ test('toView renders --% for null quota remainingFraction, computes compactMarkP
 
 test('Overview turn & request history rows hide details until expanded, preserve tooltip, and reset across conversations', () => {
   const ui = createPresentation();
-  assert.equal(ui.version, 83);
+  assert.equal(ui.version, 84);
   assert.equal(ui.localeWidthClass('en'), 'wide');
   assert.equal(ui.localeWidthClass('ja'), 'wide');
   assert.equal(ui.localeWidthClass('zh-CN'), 'compact');
@@ -377,7 +377,7 @@ test('context overload coloring covers sidebar, overview (including collapsed), 
   assert.ok(UI_HTML.includes('body[data-context-tone="warning"] #used-pct'));
   assert.ok(UI_HTML.includes('body[data-context-tone="error"] #used-pct'));
   const uiVersionCheck = UI_HTML.match(/d\.uiVersion !== (\d+)/)?.[1];
-  assert.equal(uiVersionCheck, '117');
+  assert.equal(uiVersionCheck, '118');
   assert.ok(UI_HTML.includes('color-scheme: light;'));
   assert.ok(UI_HTML.includes('color-scheme: dark;'));
 

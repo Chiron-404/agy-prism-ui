@@ -6,6 +6,24 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.3.0-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.0-dev) — 2026-12-27 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v2.3.0` 的全部能力并完整保留 Dev Console 三标签页、`__agyPrismExt v3` 扩展接口与自定义 CSS 能力：
+  - **Connect to WSL 完整支持（`wsl_env.mjs` / `deck_injector.mjs` / `ui.mjs` v84 / `server.mjs` `uiVersion: 118`）**：WSL 下自动回退读取 Windows `%APPDATA%\Antigravity\DevToolsActivePort`（支持 `AGY_PRISM_CDP_PORT_FILE` 与 30s 负缓存）；引入 `scope`（`local` vs `wsl:<distro>`）多窗口作用域隔离、窗口切换前主动 `dispose()`、`other_scope` 30s 退避与 `navigateToConversation` 作用域复验；新增四语言 `wsl_nat` 引导提示与 `install.sh` / `manage-plugin.sh` Linux Node.js 24+ 运行时校验。
+  - **Windows ↔ WSL 双向热力图跨界统计（`heatmap.mjs` / `wsl_env.mjs`）**：双向聚合运行中 WSL 发行版与 Windows 宿主的 `app`/`ide`/`cli` 会话与 `conversation_summaries.db`，升级磁盘缓存至 `v3` 保留离线/瞬态异常发行版历史记录、支持对端缓存预热与顺序无关的跨源去重，并在 `\\wsl.localhost` 上采用异步预/后校验临时快照只读。
+  - **新增专项单测**：`test/wsl-compat.test.mjs`。
+
+### English
+
+- Ports all `v2.3.0` features while preserving the 3-tab Dev Console, `__agyPrismExt v3` extension API, and custom CSS support:
+  - **Full Connect to WSL Support (`wsl_env.mjs` / `deck_injector.mjs` / `ui.mjs` v84 / `server.mjs` `uiVersion: 118`)**: Automatic Windows `%APPDATA%\Antigravity\DevToolsActivePort` fallback inside WSL (with `AGY_PRISM_CDP_PORT_FILE` override and 30s negative caching); normalized `scope` (`local` vs `wsl:<distro>`) multi-window isolation with pre-retire `dispose()` on scope transitions, 30s `other_scope` backoff, and `navigateToConversation` scope revalidation; 4-locale `wsl_nat` sidebar guidance and Linux Node.js 24+ runtime verification in `install.sh` / `manage-plugin.sh`.
+  - **Bidirectional Windows ↔ WSL Cross-Boundary Insights Heatmap (`heatmap.mjs` / `wsl_env.mjs`)**: Unified `app`/`ide`/`cli` and `conversation_summaries.db` aggregation across Windows and running WSL distros, `v3` disk cache retaining offline/erroring distro history, peer cache seeding, order-independent cross-origin deduplication, and async pre/post-stamped SQLite snapshot reads over `\\wsl.localhost`.
+  - **Test Coverage**: Adds `test/wsl-compat.test.mjs`.
+
+---
+
 ## [v2.2.1-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.2.1-dev) — 2026-12-25 (Dev Channel)
 
 ### 中文

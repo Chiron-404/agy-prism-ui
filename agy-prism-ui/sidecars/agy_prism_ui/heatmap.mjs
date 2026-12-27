@@ -1,8 +1,8 @@
-import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { discoverCrossBoundaryGeminiRootsAsync, isCrossBoundaryPath, withReadOnlySqlite, withReadOnlySqliteAsync } from './wsl_env.mjs';
 
 function readVarint(buf, offset) {
   let val = 0n;
@@ -475,7 +475,11 @@ function fileStamp(path, walKnown = null) {
     const s = statSync(path);
     let w = null;
     if (walKnown !== false) {
-      try { w = statSync(path + '-wal'); } catch {}
+      try {
+        w = statSync(path + '-wal');
+      } catch (err) {
+        if (err?.code !== 'ENOENT') return '';
+      }
     }
     return `${s.mtimeMs}:${s.size}:${w ? `${w.mtimeMs}:${w.size}` : ''}`;
   } catch {
@@ -663,14 +667,7 @@ export function resolveCacheEstimate(cacheModels = null, modelId = '', modelName
   return finalizeCacheModel(key, label, family, emptyCounts, 'prior');
 }
 
-export function readConversationHeatmapRecord(dbPath, source = 'app', subagentIds = new Set()) {
-  const id = basename(dbPath, '.db');
-  let fallbackMs = 0;
-  try { fallbackMs = statSync(dbPath).mtimeMs; } catch { fallbackMs = Date.now(); }
-
-  let db;
-  try {
-    db = new DatabaseSync(dbPath, { readOnly: true, timeout: 1000 });
+function parseConversationHeatmapFromDb(db, id, source, fallbackMs, subagentIds) {
     const hasGen = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gen_metadata'").get();
     if (!hasGen) return null;
     const gens = db.prepare('SELECT idx, data FROM gen_metadata ORDER BY idx').all();
@@ -806,10 +803,31 @@ export function readConversationHeatmapRecord(dbPath, source = 'app', subagentId
 
     if (!hasUsage) return null;
     return { id, source, isSubagent, days, cacheStats };
+}
+
+export function readConversationHeatmapRecord(dbPath, source = 'app', subagentIds = new Set(), options = {}) {
+  const id = basename(dbPath, '.db');
+  let fallbackMs = 0;
+  try { fallbackMs = statSync(dbPath).mtimeMs; } catch { fallbackMs = Date.now(); }
+
+  const crossBoundary = options.crossBoundary ?? isCrossBoundaryPath(dbPath);
+  try {
+    return withReadOnlySqlite(dbPath, (db) => parseConversationHeatmapFromDb(db, id, source, fallbackMs, subagentIds), { crossBoundary });
   } catch {
     return undefined;
-  } finally {
-    try { db?.close(); } catch {}
+  }
+}
+
+export async function readConversationHeatmapRecordAsync(dbPath, source = 'app', subagentIds = new Set(), options = {}) {
+  const id = basename(dbPath, '.db');
+  let fallbackMs = 0;
+  try { fallbackMs = statSync(dbPath).mtimeMs; } catch { fallbackMs = Date.now(); }
+
+  const crossBoundary = options.crossBoundary ?? isCrossBoundaryPath(dbPath);
+  try {
+    return await withReadOnlySqliteAsync(dbPath, (db) => parseConversationHeatmapFromDb(db, id, source, fallbackMs, subagentIds), { crossBoundary });
+  } catch {
+    return undefined;
   }
 }
 
@@ -1108,7 +1126,69 @@ export function buildHeatmapData(records = [], nowMs = Date.now()) {
   };
 }
 
-const HEATMAP_DISK_CACHE_VERSION = 2;
+const HEATMAP_DISK_CACHE_VERSION = 3;
+
+function recordTotalTokens(rec) {
+  if (!rec || !rec.days) return 0;
+  let sum = 0;
+  for (const d of Object.values(rec.days)) {
+    const t = Number(d?.total ?? ((Number(d?.in) || 0) + (Number(d?.cache) || 0) + (Number(d?.out) || 0)));
+    if (Number.isFinite(t) && t > 0) sum += t;
+  }
+  return sum;
+}
+
+export function dedupeHeatmapRecords(entries = []) {
+  // Group by conversation UUID and origin so cross-origin deduplication is completely
+  // independent of enumeration order: pick one deterministic winning origin per UUID
+  // ('local' wins over remote; among remote origins, higher aggregate tokens wins,
+  // tie-breaking lexicographically by origin) and emit ALL same-origin records for that winner.
+  const groupsById = new Map();
+  const anonymous = [];
+  for (const item of entries) {
+    const rec = item?.record ?? item;
+    if (!rec) continue;
+    const origin = item?.origin || 'local';
+    if (!rec.id) {
+      anonymous.push(rec);
+      continue;
+    }
+    let originMap = groupsById.get(rec.id);
+    if (!originMap) {
+      originMap = new Map();
+      groupsById.set(rec.id, originMap);
+    }
+    let bucket = originMap.get(origin);
+    if (!bucket) {
+      bucket = { origin, records: [], total: 0 };
+      originMap.set(origin, bucket);
+    }
+    bucket.records.push(rec);
+    bucket.total += recordTotalTokens(rec);
+  }
+
+  const out = [];
+  for (const originMap of groupsById.values()) {
+    let winner = null;
+    for (const bucket of originMap.values()) {
+      if (!winner) {
+        winner = bucket;
+        continue;
+      }
+      const nextLocal = bucket.origin === 'local';
+      const winLocal = winner.origin === 'local';
+      if (nextLocal && !winLocal) {
+        winner = bucket;
+      } else if (nextLocal === winLocal) {
+        if (bucket.total > winner.total || (bucket.total === winner.total && bucket.origin < winner.origin)) {
+          winner = bucket;
+        }
+      }
+    }
+    if (winner) out.push(...winner.records);
+  }
+  return [...out, ...anonymous];
+}
 
 function yieldEventLoop() {
   return new Promise((resolve) => {
@@ -1127,11 +1207,18 @@ function resolveLocalTimeZoneKey() {
 
 export function createHeatmapAggregator(options = {}) {
   const rootGemini = join(homedir(), '.gemini');
-  const sources = options.sources || [
+  const sources = (options.sources || [
     { key: 'app', dir: join(rootGemini, 'antigravity', 'conversations') },
     { key: 'ide', dir: join(rootGemini, 'antigravity-ide', 'conversations') },
     { key: 'cli', dir: join(rootGemini, 'antigravity-cli', 'conversations') },
-  ];
+  ]).map(s => ({
+    key: s.key,
+    dir: s.dir,
+    origin: s.origin || 'local',
+    crossBoundary: Boolean(s.crossBoundary ?? isCrossBoundaryPath(s.dir)),
+  }));
+  const enableCrossBoundary = options.enableCrossBoundary ?? (!options.sources || typeof options.crossBoundaryDiscover === 'function');
+  const discoverCrossBoundary = options.crossBoundaryDiscover || discoverCrossBoundaryGeminiRootsAsync;
   const summariesPath = options.summariesPath ?? join(rootGemini, 'antigravity', 'conversation_summaries.db');
   const cachePath = options.cachePath !== undefined
     ? (options.cachePath || '')
@@ -1212,6 +1299,7 @@ export function createHeatmapAggregator(options = {}) {
         fileCache.set(full, {
           stamp: entry.stamp,
           summaryBased: Boolean(entry.summaryBased),
+          origin: typeof entry.origin === 'string' && entry.origin ? entry.origin : 'local',
           record: entry.record,
         });
       }
@@ -1224,6 +1312,7 @@ export function createHeatmapAggregator(options = {}) {
       entries[full] = {
         stamp: entry.stamp,
         summaryBased: Boolean(entry.summaryBased),
+        origin: entry.origin || 'local',
         record: entry.record,
       };
     }
@@ -1316,112 +1405,337 @@ export function createHeatmapAggregator(options = {}) {
     return next;
   }
 
-  function loadSubagentIds() {
-    if (!summariesPath || !existsSync(summariesPath)) return cachedSubagentIds;
-    const stamp = fileStamp(summariesPath);
-    if (stamp && stamp === summaryStamp) return cachedSubagentIds;
+  function parseStampMeta(stampStr) {
+    const parts = String(stampStr || '').split(':');
+    if (parts.length < 2) return null;
+    const mtimeMs = Number(parts[0]);
+    const size = Number(parts[1]);
+    const hasWal = Boolean(parts[2] || parts[3]);
+    if (!Number.isFinite(mtimeMs) || !Number.isFinite(size)) return null;
+    return { mtimeMs, size, hasWal };
+  }
+
+  function loadPeerCacheMap(roots = []) {
+    // Seed cross-boundary records from peer heatmap-cache-v1.json (e.g. Windows
+    // cache read from WSL) so unchanged DBs skip full SQLite parsing over DrvFs/9P.
+    const byOriginSourceId = new Map();
+    for (const root of roots) {
+      if (!root?.rootDir || !root?.origin) continue;
+      const peerCacheFile = join(root.rootDir, 'config', 'agy-prism-ui', 'heatmap-cache-v1.json');
+      if (!existsSync(peerCacheFile)) continue;
+      try {
+        const raw = JSON.parse(readFileSync(peerCacheFile, 'utf8'));
+        if (!isPlainObject(raw) || raw.version !== HEATMAP_DISK_CACHE_VERSION || !isPlainObject(raw.entries)) continue;
+        if (raw.tz && raw.tz !== cacheTimeZone) continue;
+        for (const entry of Object.values(raw.entries)) {
+          if (!isPlainObject(entry) || (entry.origin && entry.origin !== 'local')) continue;
+          if (!isValidCachedRecord(entry.record) || !entry.record) continue;
+          const meta = parseStampMeta(entry.stamp);
+          if (!meta || meta.hasWal) continue;
+          const mapKey = `${root.origin}|${entry.record.source}|${entry.record.id}`;
+          byOriginSourceId.set(mapKey, { meta, entry });
+        }
+      } catch {}
+    }
+    return byOriginSourceId;
+  }
+
+  function extractSubagentIdsFromDb(db, ids) {
+    const hasSummaries = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_summaries'").get());
+    if (hasSummaries) {
+      for (const r of db.prepare("SELECT conversation_id FROM conversation_summaries WHERE (parent_conversation_id != '' AND parent_conversation_id != conversation_id) OR nesting_depth > 0").all()) {
+        if (r.conversation_id) ids.add(r.conversation_id);
+      }
+    }
+    const hasParents = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversation_parents'").get());
+    if (hasParents) {
+      const cols = db.prepare('PRAGMA table_info(conversation_parents)').all();
+      const hasParentCol = cols.some(c => c.name === 'parent_id');
+      const rows = hasParentCol
+        ? db.prepare("SELECT conversation_id FROM conversation_parents WHERE parent_id != '' AND parent_id != conversation_id").all()
+        : db.prepare('SELECT conversation_id FROM conversation_parents').all();
+      for (const r of rows) {
+        if (r.conversation_id) ids.add(r.conversation_id);
+      }
+    }
+  }
+
+  function collectExistingSummaryTargets(extraSummaries = []) {
+    const summaryTargets = [];
+    if (summariesPath) {
+      summaryTargets.push({ path: summariesPath, crossBoundary: isCrossBoundaryPath(summariesPath) });
+    }
+    for (const s of extraSummaries) {
+      if (s?.path) summaryTargets.push({ path: s.path, crossBoundary: Boolean(s.crossBoundary) });
+    }
+    const existing = [];
+    const stampParts = [];
+    let allProbesAuthoritative = true;
+    for (const target of summaryTargets) {
+      let stExists = false;
+      try {
+        statSync(target.path);
+        stExists = true;
+      } catch (err) {
+        if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') {
+          allProbesAuthoritative = false;
+        }
+      }
+      if (!stExists) continue;
+      const st = fileStamp(target.path);
+      if (!st) {
+        allProbesAuthoritative = false;
+        continue;
+      }
+      existing.push(target);
+      stampParts.push(`${target.path}=${st}`);
+    }
+    return { existing, jointStamp: stampParts.join('|'), allProbesAuthoritative };
+  }
+
+  function loadSubagentIds(extraSummaries = []) {
+    const { existing, jointStamp, allProbesAuthoritative } = collectExistingSummaryTargets(extraSummaries);
+    if (existing.length === 0) {
+      if (allProbesAuthoritative) {
+        cachedSubagentIds = new Set();
+        summaryStamp = '';
+      }
+      return cachedSubagentIds;
+    }
+    if (allProbesAuthoritative && jointStamp && jointStamp === summaryStamp) return cachedSubagentIds;
     const ids = new Set();
-    let db;
-    try {
-      db = new DatabaseSync(summariesPath, { readOnly: true, timeout: 1000 });
+    let allReadOk = allProbesAuthoritative;
+    for (const target of existing) {
       try {
-        for (const r of db.prepare("SELECT conversation_id FROM conversation_summaries WHERE (parent_conversation_id != '' AND parent_conversation_id != conversation_id) OR nesting_depth > 0").all()) {
-          if (r.conversation_id) ids.add(r.conversation_id);
-        }
-      } catch {}
-      try {
-        const cols = db.prepare('PRAGMA table_info(conversation_parents)').all();
-        const hasParentCol = cols.some(c => c.name === 'parent_id');
-        const rows = hasParentCol
-          ? db.prepare("SELECT conversation_id FROM conversation_parents WHERE parent_id != '' AND parent_id != conversation_id").all()
-          : db.prepare('SELECT conversation_id FROM conversation_parents').all();
-        for (const r of rows) {
-          if (r.conversation_id) ids.add(r.conversation_id);
-        }
-      } catch {}
+        withReadOnlySqlite(target.path, (db) => {
+          extractSubagentIdsFromDb(db, ids);
+        }, { crossBoundary: target.crossBoundary });
+      } catch {
+        allReadOk = false;
+      }
+    }
+    if (allReadOk) {
       cachedSubagentIds = ids;
-      summaryStamp = stamp;
-    } catch {}
-    finally { try { db?.close(); } catch {} }
+      summaryStamp = jointStamp;
+    }
     return cachedSubagentIds;
   }
 
-  function collectDbWorkList() {
+  async function loadSubagentIdsAsync(extraSummaries = [], gen = scanGeneration) {
+    const { existing, jointStamp, allProbesAuthoritative } = collectExistingSummaryTargets(extraSummaries);
+    if (existing.length === 0) {
+      if (allProbesAuthoritative && gen === scanGeneration) {
+        cachedSubagentIds = new Set();
+        summaryStamp = '';
+      }
+      return cachedSubagentIds;
+    }
+    if (allProbesAuthoritative && jointStamp && jointStamp === summaryStamp) return cachedSubagentIds;
+    const ids = new Set();
+    let allReadOk = allProbesAuthoritative;
+    for (const target of existing) {
+      if (gen !== scanGeneration) return cachedSubagentIds;
+      try {
+        await withReadOnlySqliteAsync(target.path, (db) => {
+          extractSubagentIdsFromDb(db, ids);
+        }, { crossBoundary: target.crossBoundary });
+      } catch {
+        allReadOk = false;
+      }
+    }
+    if (allReadOk && gen === scanGeneration) {
+      cachedSubagentIds = ids;
+      summaryStamp = jointStamp;
+    }
+    return cachedSubagentIds;
+  }
+
+  function collectDbWorkList(extraSources = []) {
     const items = [];
-    for (const { key, dir } of sources) {
-      if (!dir || !existsSync(dir)) continue;
+    const authoritativeDirs = new Set();
+    const failedOrigins = new Set();
+    const allSources = extraSources.length > 0 ? [...sources, ...extraSources] : sources;
+    for (const { key, dir, origin = 'local', crossBoundary = false } of allSources) {
+      if (!dir) continue;
       let files;
       try {
         files = readdirSync(dir);
-      } catch {
+        authoritativeDirs.add(dir);
+      } catch (err) {
+        if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') {
+          authoritativeDirs.add(dir);
+        } else {
+          failedOrigins.add(origin);
+        }
         continue;
       }
       const fileSet = new Set(files);
       for (const name of files) {
         if (!name.endsWith('.db')) continue;
-        items.push({ key, full: join(dir, name), hasWal: fileSet.has(name + '-wal') });
+        items.push({ key, full: join(dir, name), hasWal: fileSet.has(name + '-wal'), origin, crossBoundary });
       }
     }
-    return items;
+    return { items, authoritativeDirs, failedOrigins };
+  }
+
+  function tryPeerCacheHit(item, stamp, subagentIds, peerCache, state) {
+    if (!peerCache || !item.crossBoundary) return false;
+    const curMeta = parseStampMeta(stamp);
+    if (!curMeta || curMeta.hasWal) return false;
+    const id = basename(item.full, '.db');
+    const hit = peerCache.get(`${item.origin}|${item.key}|${id}`);
+    if (!hit) return false;
+    // Require exact size and sub-millisecond mtime match (NTFS/9P float truncation only,
+    // never promoting a stale record modified seconds earlier).
+    if (hit.meta.size !== curMeta.size || Math.abs(hit.meta.mtimeMs - curMeta.mtimeMs) >= 1) return false;
+    let rec = hit.entry.record;
+    const inSummaries = subagentIds.has(rec.id);
+    let summaryBased = Boolean(hit.entry.summaryBased);
+    if (inSummaries && !rec.isSubagent) {
+      rec = { ...rec, isSubagent: true };
+      summaryBased = true;
+    } else if (!inSummaries && summaryBased) {
+      return false;
+    }
+    fileCache.set(item.full, { stamp, summaryBased, origin: item.origin, record: rec });
+    state.dirty = true;
+    state.records.push({ record: rec, origin: item.origin });
+    return true;
   }
 
   function resolveCachedOrParse(item, subagentIds, state, didYield = false) {
-    const { key, full, hasWal } = item;
+    const { key, full, hasWal, origin = 'local', crossBoundary = false } = item;
     state.seenPaths.add(full);
     const stamp = fileStamp(full, didYield ? null : hasWal);
-    if (!stamp) return;
     const cached = fileCache.get(full);
+    if (!stamp) {
+      if (cached?.record) state.records.push({ record: cached.record, origin: cached.origin || origin });
+      return;
+    }
     if (cached && cached.stamp === stamp) {
       const rec = cached.record;
       if (!rec) return;
       const inSummaries = subagentIds.has(rec.id);
       if (inSummaries && !rec.isSubagent) {
         const updated = { ...rec, isSubagent: true };
-        fileCache.set(full, { stamp, summaryBased: true, record: updated });
+        fileCache.set(full, { stamp, summaryBased: true, origin, record: updated });
         state.dirty = true;
-        state.records.push(updated);
+        state.records.push({ record: updated, origin });
         return;
       }
       if (!inSummaries && cached.summaryBased) {
         // Subagent status previously came from summaries DB and is no longer there; re-read DB once.
       } else {
-        state.records.push(rec);
+        if (cached.origin !== origin) {
+          fileCache.set(full, { ...cached, origin });
+          state.dirty = true;
+        }
+        state.records.push({ record: rec, origin });
         return;
       }
     }
-    const record = readConversationHeatmapRecord(full, key, subagentIds);
+    const record = readConversationHeatmapRecord(full, key, subagentIds, { crossBoundary });
     if (record === undefined) {
-      if (cached?.record) state.records.push(cached.record);
+      if (cached?.record) state.records.push({ record: cached.record, origin: cached.origin || origin });
       return;
     }
     const summaryBased = Boolean(record && record.isSubagent && subagentIds.has(record.id));
-    fileCache.set(full, { stamp, summaryBased, record });
+    fileCache.set(full, { stamp, summaryBased, origin, record });
     state.dirty = true;
-    if (record) state.records.push(record);
+    if (record) state.records.push({ record, origin });
   }
 
-  function finalizeScan(state, nowMs, gen, rev, { asyncPersist = false } = {}) {
+  async function resolveCachedOrParseAsync(item, subagentIds, state, didYield = false, peerCache = null, gen = scanGeneration) {
+    if (gen !== scanGeneration) return;
+    const { key, full, hasWal, origin = 'local', crossBoundary = false } = item;
+    state.seenPaths.add(full);
+    const stamp = fileStamp(full, didYield ? null : hasWal);
+    const cached = fileCache.get(full);
+    if (!stamp) {
+      if (cached?.record) state.records.push({ record: cached.record, origin: cached.origin || origin });
+      return;
+    }
+    if (cached && cached.stamp === stamp) {
+      const rec = cached.record;
+      if (!rec) return;
+      const inSummaries = subagentIds.has(rec.id);
+      if (inSummaries && !rec.isSubagent) {
+        const updated = { ...rec, isSubagent: true };
+        fileCache.set(full, { stamp, summaryBased: true, origin, record: updated });
+        state.dirty = true;
+        state.records.push({ record: updated, origin });
+        return;
+      }
+      if (!inSummaries && cached.summaryBased) {
+        // Subagent status previously came from summaries DB and is no longer there; re-read DB once.
+      } else {
+        if (cached.origin !== origin) {
+          fileCache.set(full, { ...cached, origin });
+          state.dirty = true;
+        }
+        state.records.push({ record: rec, origin });
+        return;
+      }
+    }
+    if (tryPeerCacheHit(item, stamp, subagentIds, peerCache, state)) {
+      return;
+    }
+    const record = crossBoundary
+      ? await readConversationHeatmapRecordAsync(full, key, subagentIds, { crossBoundary })
+      : readConversationHeatmapRecord(full, key, subagentIds, { crossBoundary: false });
+    // Revalidate generation after async I/O so clearCache() cannot be repopulated by stale reads.
+    if (gen !== scanGeneration) return;
+    if (record === undefined) {
+      if (cached?.record) state.records.push({ record: cached.record, origin: cached.origin || origin });
+      return;
+    }
+    const summaryBased = Boolean(record && record.isSubagent && subagentIds.has(record.id));
+    fileCache.set(full, { stamp, summaryBased, origin, record });
+    state.dirty = true;
+    if (record) state.records.push({ record, origin });
+  }
+
+  function finalizeScan(state, nowMs, gen, rev, { asyncPersist = false, activeOrigins = null, authoritativeDirs = null, failedOrigins = null } = {}) {
     if (gen !== scanGeneration || rev < finalizedRevision) {
       return { snapshot: lastSnapshot, persistPromise: Promise.resolve() };
     }
-    for (const cachedPath of fileCache.keys()) {
-      if (!state.seenPaths.has(cachedPath)) {
-        fileCache.delete(cachedPath);
-        state.dirty = true;
+    for (const [cachedPath, entry] of fileCache.entries()) {
+      if (state.seenPaths.has(cachedPath)) continue;
+      const entryOrigin = entry?.origin || 'local';
+      const parentDir = dirname(cachedPath);
+      const originOffline = entryOrigin !== 'local' && activeOrigins && !activeOrigins.has(entryOrigin);
+      const originFailed = Boolean(failedOrigins?.has(entryOrigin));
+      const dirNotEnumerated = Boolean(authoritativeDirs && !authoritativeDirs.has(parentDir));
+      if (originOffline || originFailed || (dirNotEnumerated && entryOrigin !== 'local')) {
+        // Cross-boundary distro is offline or encountered transient access errors:
+        // retain cached records instead of erasing history.
+        if (entry?.record) {
+          state.records.push({ record: entry.record, origin: entryOrigin });
+        }
+        continue;
       }
+      if (entryOrigin === 'local' && dirNotEnumerated && failedOrigins?.has('local')) {
+        if (entry?.record) {
+          state.records.push({ record: entry.record, origin: entryOrigin });
+        }
+        continue;
+      }
+      fileCache.delete(cachedPath);
+      state.dirty = true;
     }
     if (state.dirty) {
       cacheRevision++;
       diskDirty = true;
     }
     finalizedRevision = rev;
+    const dedupedRecords = dedupeHeatmapRecords(state.records);
     try {
-      lastSnapshot = buildHeatmapData(state.records, nowMs);
+      lastSnapshot = buildHeatmapData(dedupedRecords, nowMs);
     } catch {
       lastSnapshot = buildHeatmapData([], nowMs);
     }
     try {
-      lastCacheModels = buildCacheDecayModels(state.records, nowMs);
+      lastCacheModels = buildCacheDecayModels(dedupedRecords, nowMs);
     } catch {
       lastCacheModels = Object.create(null);
     }
@@ -1434,6 +1748,25 @@ export function createHeatmapAggregator(options = {}) {
     return { snapshot: lastSnapshot, persistPromise };
   }
 
+  function expandCrossBoundaryRoots(roots = []) {
+    const extraSources = [];
+    const extraSummaries = [];
+    for (const entry of roots) {
+      if (!entry?.rootDir || !entry?.origin) continue;
+      const crossBoundary = entry.crossBoundary !== false;
+      extraSources.push(
+        { key: 'app', dir: join(entry.rootDir, 'antigravity', 'conversations'), origin: entry.origin, crossBoundary },
+        { key: 'ide', dir: join(entry.rootDir, 'antigravity-ide', 'conversations'), origin: entry.origin, crossBoundary },
+        { key: 'cli', dir: join(entry.rootDir, 'antigravity-cli', 'conversations'), origin: entry.origin, crossBoundary },
+      );
+      extraSummaries.push({
+        path: join(entry.rootDir, 'antigravity', 'conversation_summaries.db'),
+        crossBoundary,
+      });
+    }
+    return { extraSources, extraSummaries };
+  }
+
   function getSnapshot({ force = false, nowMs = Date.now() } = {}) {
     loadDiskCache();
     if (!force && lastSnapshot && nowMs - lastBuildAt < ttlMs) {
@@ -1442,12 +1775,14 @@ export function createHeatmapAggregator(options = {}) {
     const gen = scanGeneration;
     const rev = ++scanRevision;
     const subagentIds = loadSubagentIds();
-    const items = collectDbWorkList();
+    const { items, authoritativeDirs, failedOrigins } = collectDbWorkList();
     const state = { seenPaths: new Set(), records: [], dirty: false };
     for (const item of items) {
       resolveCachedOrParse(item, subagentIds, state, false);
     }
-    return finalizeScan(state, nowMs, gen, rev, { asyncPersist: false }).snapshot;
+    // Sync scan never spawns wsl.exe; preserve any previously cached cross-boundary entries.
+    const activeOrigins = enableCrossBoundary ? new Set(['local']) : null;
+    return finalizeScan(state, nowMs, gen, rev, { asyncPersist: false, activeOrigins, authoritativeDirs, failedOrigins }).snapshot;
   }
 
   function getSnapshotAsync({ force = false, nowMs = Date.now(), sliceBudgetMs = defaultSliceBudgetMs } = {}) {
@@ -1475,8 +1810,35 @@ export function createHeatmapAggregator(options = {}) {
     const rev = ++scanRevision;
     const budget = Math.max(2, Number(sliceBudgetMs) || defaultSliceBudgetMs);
     const run = (async () => {
-      const subagentIds = loadSubagentIds();
-      const items = collectDbWorkList();
+      let extraSources = [];
+      let extraSummaries = [];
+      let activeOrigins = null;
+      let peerCache = null;
+      if (enableCrossBoundary) {
+        try {
+          const discovered = await discoverCrossBoundary();
+          if (discovered?.scannedCrossBoundary) {
+            const roots = discovered.roots || [];
+            const expanded = expandCrossBoundaryRoots(roots);
+            extraSources = expanded.extraSources;
+            extraSummaries = expanded.extraSummaries;
+            activeOrigins = new Set(['local', ...(discovered.activeOrigins || [])]);
+            peerCache = loadPeerCacheMap(roots);
+          } else {
+            activeOrigins = new Set(['local']);
+          }
+        } catch {
+          activeOrigins = new Set(['local']);
+        }
+      }
+      if (gen !== scanGeneration) {
+        return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
+      }
+      const subagentIds = await loadSubagentIdsAsync(extraSummaries, gen);
+      if (gen !== scanGeneration) {
+        return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
+      }
+      const { items, authoritativeDirs, failedOrigins } = collectDbWorkList(extraSources);
       const state = { seenPaths: new Set(), records: [], dirty: false };
       let sliceStart = performance.now();
       let didYield = false;
@@ -1484,7 +1846,7 @@ export function createHeatmapAggregator(options = {}) {
         if (gen !== scanGeneration) {
           return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
         }
-        resolveCachedOrParse(items[idx], subagentIds, state, didYield);
+        await resolveCachedOrParseAsync(items[idx], subagentIds, state, didYield, peerCache, gen);
         if (idx + 1 < items.length && performance.now() - sliceStart >= budget) {
           await yieldEventLoop();
           didYield = true;
@@ -1494,7 +1856,7 @@ export function createHeatmapAggregator(options = {}) {
       if (gen !== scanGeneration) {
         return await (inFlightScan || getSnapshotAsync({ force: true, nowMs, sliceBudgetMs: budget }));
       }
-      const { snapshot, persistPromise } = finalizeScan(state, nowMs, gen, rev, { asyncPersist: true });
+      const { snapshot, persistPromise } = finalizeScan(state, nowMs, gen, rev, { asyncPersist: true, activeOrigins, authoritativeDirs, failedOrigins });
       await persistPromise;
       return snapshot;
     })();

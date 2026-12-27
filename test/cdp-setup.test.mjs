@@ -39,12 +39,13 @@ test('sidebar ships the CDP notice on both tabs with the script command and tran
   assert.match(UI_HTML, /id="cdp-notice"[^>]*hidden/);
   assert.ok(UI_HTML.includes('-File scripts\\enable-cdp.ps1'), 'backslash must survive the template literal');
   assert.ok(UI_HTML.includes('--remote-debugging-port=0'));
-  assert.match(UI_HTML, /\['missing', 'unreachable'\]\.includes\(lastData\?\.deckCdp\)/);
+  assert.match(UI_HTML, /\['missing', 'unreachable', 'wsl_nat'\]\.includes\(lastData\?\.deckCdp\)/);
+  assert.match(UI_HTML, /<pre><code>\[wsl2\]\r?\nnetworkingMode=mirrored<\/code><\/pre>/);
   const notice = UI_HTML.indexOf('id="cdp-notice"');
   assert.ok(notice > 0 && notice < UI_HTML.indexOf('id="sidebar-stats"'), 'notice sits above both tabs, so settings shows it too');
   const { dictionaries } = createPresentation();
-  for (const language of ['en', 'zh-CN', 'zh-TW']) {
-    for (const key of ['cdpTitle', 'cdpBody', 'cdpHow', 'cdpScript', 'cdpManual', 'cdpRestart']) {
+  for (const language of ['en', 'zh-CN', 'zh-TW', 'ja']) {
+    for (const key of ['cdpTitle', 'cdpBody', 'cdpHow', 'cdpScript', 'cdpManual', 'cdpRestart', 'cdpWslNatTitle', 'cdpWslNatBody', 'cdpWslNatStep']) {
       assert.ok(dictionaries[language][key], `${language}.${key}`);
     }
   }
