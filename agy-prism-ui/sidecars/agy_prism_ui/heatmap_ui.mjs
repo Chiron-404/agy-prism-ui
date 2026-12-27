@@ -103,6 +103,10 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
   const HM_I18N = {
     'zh-CN': {
       readonlyBadge: '只读 · 本地会话日志',
+      readonlyBadgeCross: '只读 · Windows + WSL',
+      originsTooltipHead: '跨端聚合来源（只读）',
+      originCachedSuffix: '（离线缓存）',
+      scanningPill: '扫描中…',
       refresh: '刷新',
       close: '关闭',
       appearance: '外观',
@@ -202,6 +206,10 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
     },
     'zh-TW': {
       readonlyBadge: '唯讀 · 本機工作階段日誌',
+      readonlyBadgeCross: '唯讀 · Windows + WSL',
+      originsTooltipHead: '跨端聚合來源（唯讀）',
+      originCachedSuffix: '（離線快取）',
+      scanningPill: '掃描中…',
       refresh: '重新整理',
       close: '關閉',
       appearance: '外觀',
@@ -301,6 +309,10 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
     },
     en: {
       readonlyBadge: 'Read-only · Local logs',
+      readonlyBadgeCross: 'Read-only · Windows + WSL',
+      originsTooltipHead: 'Cross-boundary sources (read-only)',
+      originCachedSuffix: ' (offline cache)',
+      scanningPill: 'Scanning…',
       refresh: 'Refresh',
       close: 'Close',
       appearance: 'Appearance',
@@ -400,6 +412,10 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
     },
     ja: {
       readonlyBadge: '読取専用 · ローカルログ',
+      readonlyBadgeCross: '読取専用 · Windows + WSL',
+      originsTooltipHead: 'クロス環境ソース（読取専用）',
+      originCachedSuffix: '（オフラインキャッシュ）',
+      scanningPill: 'スキャン中…',
       refresh: '再読込',
       close: '閉じる',
       appearance: '外観',
@@ -613,6 +629,31 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
       upd.lastCheckedAt || 0,
       upd.error || '',
     ].join('|');
+  }
+
+  function getOriginsSignature(origins) {
+    if (!origins?.crossBoundary || !Array.isArray(origins.items)) return '';
+    return origins.items
+      .map(it => `${it.id}:${it.label}:${it.conversations}:${it.tokens}:${it.status}`)
+      .join('|');
+  }
+
+  function buildOriginsBadgeInfo(origins, lang = 'zh-CN') {
+    if (!origins?.crossBoundary || !Array.isArray(origins.items) || origins.items.length === 0) {
+      return { text: hmT(lang, 'readonlyBadge'), title: '', cross: false };
+    }
+    const cachedSuffix = hmT(lang, 'originCachedSuffix');
+    const lines = [hmT(lang, 'originsTooltipHead')];
+    for (const it of origins.items) {
+      const convStr = fmtCountUnit(it.conversations, 'convsUnit', lang);
+      const suffix = it.status === 'cached' ? cachedSuffix : '';
+      lines.push(`${it.label} · ${convStr} · ${fmtTok(it.tokens)}${suffix}`);
+    }
+    return {
+      text: hmT(lang, 'readonlyBadgeCross'),
+      title: lines.join('\n'),
+      cross: true,
+    };
   }
 
   function fmtCheckTime(ms, lang = 'zh-CN') {
@@ -1521,6 +1562,10 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
           color: var(--muted-foreground, ${dark ? '#94a3b8' : '#64748b'});
           border: 1px solid var(--border, ${dark ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.08)'});
         }
+        .hm-badge[data-hm-origins="cross"] {
+          cursor: help;
+          border-color: color-mix(in srgb, ${accent} 32%, transparent);
+        }
         .hm-actions {
           display: inline-flex;
           align-items: center;
@@ -1982,11 +2027,17 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
       : '<div class="hm-wrap">';
     const wrapClose = showClose ? '</div></div></div>' : '</div>';
 
+    const originsBadge = buildOriginsBadgeInfo(data?.origins, lang);
+    const badgeAttrs = originsBadge.title
+      ? ` class="hm-badge" data-hm-origins="cross" title="${esc(originsBadge.title)}"`
+      : ' class="hm-badge"';
+    const livePillLabel = data?.scanning ? hmT(lang, 'scanningPill') : 'Live';
+
     return `${style}${wrapOpen}<div class="hm-container">`
       + `<div class="hm-topbar">`
-      + `  <div class="hm-brand"><span class="hm-logo">${iconSvg}</span><span class="hm-title">Insights</span><span class="hm-badge">${esc(hmT(lang, 'readonlyBadge'))}</span></div>`
+      + `  <div class="hm-brand"><span class="hm-logo">${iconSvg}</span><span class="hm-title">Insights</span><span${badgeAttrs}>${esc(originsBadge.text)}</span></div>`
       + `  <div class="hm-actions">`
-      + `    <span class="hm-live-pill"><span class="hm-live-dot"></span>Live</span>`
+      + `    <span class="hm-live-pill"><span class="hm-live-dot"></span>${esc(livePillLabel)}</span>`
       + updPanel
       + optPanel
       + `    <button type="button" class="hm-btn" data-hm-action="refresh">${esc(hmT(lang, 'refresh'))}</button>`
@@ -2358,7 +2409,8 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
     const scaleSig = getScaleSignature(bucket?.weeks52?.scale);
     const updSig = getUpdateSignature(callbacks.updateStatus);
     const themeSig = Object.keys(THEMES).sort().join(',');
-    const renderKey = JSON.stringify([40, data?.generatedAt || 0, state.source, state.theme, dark, callbacks.showClose !== false, hasOpticalControl, hasUpdateControl, prefSig, scaleSig, updSig, themeSig]);
+    const originsSig = getOriginsSignature(data?.origins);
+    const renderKey = JSON.stringify([41, data?.generatedAt || 0, Boolean(data?.scanning), originsSig, state.source, state.theme, dark, callbacks.showClose !== false, hasOpticalControl, hasUpdateControl, prefSig, scaleSig, updSig, themeSig]);
     if (root._hmRenderKey === renderKey) {
       const uPop = root.querySelector('.hm-upd-pop');
       const uBtn = root.querySelector('[data-hm-action="update-toggle"]');
@@ -2883,7 +2935,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   } catch {}
 
   return {
-    version: 42,
+    version: 43,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2904,4 +2956,4 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 42) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})(${JSON.stringify(PLUGIN_VERSION)});`;
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 43) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})(${JSON.stringify(PLUGIN_VERSION)});`;

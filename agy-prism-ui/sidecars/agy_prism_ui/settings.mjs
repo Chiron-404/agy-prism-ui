@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { findWindowsSettingsFileInWslSync } from './wsl_env.mjs';
 
 export const DEFAULT_SETTINGS = Object.freeze({ language: 'en', settingsLanguage: 'zh-CN', panelLayout: 'natural', density: 'compact', quotaIndicator: 'ring', labelCase: 'lowercase', resetFormat: 'compact', contextLayout: 'columns', turnLayout: 'columns', contextMarker: 'square', turnMarker: 'square', showContextBreakdown: true, columnLabel: true, columnValue: true, columnPercent: false, columnOrder: 'label,value,percent', highlightActiveModel: false, hideUnavailableQuota: true, showCacheWarnings: true, showContextWarnings: true, showRequestErrors: true, showSpeed: true, speedAnimation: false, showRequestMetrics: true, showTurnMetrics: false, opticalLightTheme: 'crystal', opticalDarkTheme: 'obsidian', opticalPrismRim: true, opticalGlass: true, opticalMotion: true, opticalCodeTools: true, updateChannel: 'dev', autoCheckUpdates: true });
 const choices = {
@@ -60,10 +61,16 @@ export function normalizeSettings(raw = {}) {
 export function createSettingsStore(
   filePath,
   legacyFilePath = filePath === undefined ? join(homedir(), '.gemini', 'config', 'agy-capsule', 'settings.json') : null,
+  options = {},
 ) {
   const targetPath = filePath || join(homedir(), '.gemini', 'config', 'agy-prism-ui', 'settings.json');
+  const allowWinWslMigration = options.windowsSettingsPath !== undefined
+    ? Boolean(options.windowsSettingsPath)
+    : (options.enableWslMigration ?? filePath === undefined);
   let cached = { ...DEFAULT_SETTINGS };
   let lastRaw = null;
+  let winMigrationChecked = false;
+  let pendingMigrated = null;
   function writeAtomically(next) {
     mkdirSync(dirname(targetPath), { recursive: true });
     const text = JSON.stringify(next, null, 2) + '\n';
@@ -72,30 +79,71 @@ export function createSettingsStore(
     renameSync(tmp, targetPath);
     return text;
   }
+  function writeInitialExclusive(next) {
+    mkdirSync(dirname(targetPath), { recursive: true });
+    const text = JSON.stringify(next, null, 2) + '\n';
+    writeFileSync(targetPath, text, { encoding: 'utf8', flag: 'wx' });
+    return text;
+  }
+  function tryPersistMigrated(next) {
+    try {
+      const text = writeInitialExclusive(next);
+      lastRaw = text;
+      pendingMigrated = null;
+      return 'persisted';
+    } catch (err) {
+      if (err?.code === 'EEXIST') {
+        pendingMigrated = null;
+        return 'exists';
+      }
+      pendingMigrated = { ...next };
+      lastRaw = null;
+      return 'failed';
+    }
+  }
+  function tryMigrateFromFile(sourcePath) {
+    if (!sourcePath) return null;
+    try {
+      const raw = JSON.parse(readFileSync(sourcePath, 'utf8'));
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+      cached = normalizeSettings(raw);
+      return tryPersistMigrated(cached);
+    } catch {
+      return null;
+    }
+  }
+  function readExistingTarget() {
+    const text = readFileSync(targetPath, 'utf8');
+    if (text !== lastRaw) {
+      const raw = JSON.parse(text);
+      cached = normalizeSettings(raw);
+      lastRaw = text;
+    }
+    pendingMigrated = null;
+  }
   function read() {
     try {
-      const text = readFileSync(targetPath, 'utf8');
-      if (text !== lastRaw) {
-        const raw = JSON.parse(text);
-        cached = normalizeSettings(raw);
-        lastRaw = text;
-      }
+      readExistingTarget();
     } catch (err) {
       if (err?.code === 'ENOENT') {
-        let migrated = false;
-        if (legacyFilePath) {
-          try {
-            const raw = JSON.parse(readFileSync(legacyFilePath, 'utf8'));
-            cached = normalizeSettings(raw);
-            try {
-              lastRaw = writeAtomically(cached);
-            } catch {
-              lastRaw = null;
-            }
-            migrated = true;
-          } catch {}
+        if (pendingMigrated) {
+          cached = { ...pendingMigrated };
+          if (tryPersistMigrated(cached) === 'exists') {
+            try { readExistingTarget(); } catch { lastRaw = null; }
+          }
+          return { ...cached };
         }
-        if (!migrated) {
+        let status = tryMigrateFromFile(legacyFilePath);
+        if (!status && allowWinWslMigration && !winMigrationChecked) {
+          winMigrationChecked = true;
+          const winPath = typeof options.windowsSettingsPath === 'string'
+            ? options.windowsSettingsPath
+            : findWindowsSettingsFileInWslSync(options);
+          status = tryMigrateFromFile(winPath);
+        }
+        if (status === 'exists') {
+          try { readExistingTarget(); } catch { lastRaw = null; }
+        } else if (!status) {
           cached = { ...DEFAULT_SETTINGS };
           lastRaw = null;
         }
@@ -109,6 +157,7 @@ export function createSettingsStore(
     const valid = validateSettings(patch);
     const next = normalizeSettings({ ...read(), ...valid });
     writeAtomically(next);
+    pendingMigrated = null;
     lastRaw = null;
     return read();
   }

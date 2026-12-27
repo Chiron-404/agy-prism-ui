@@ -6,6 +6,28 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.3.1-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.1-dev) — 2026-12-27 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v2.3.1` 的全部能力并完整保留 Dev Console 三标签页、`__agyPrismExt v3` 扩展接口与自定义 CSS 能力：
+  - **WSL 热力图冷扫描提速（~34×）与渐进式非阻塞渲染**：放行 0 字节 `-wal` 闲置库命中 Peer Cache，新增 100 字节只读 SQLite 头指纹校验（`v1:` 回滚日志漂移支持、`v2:` WAL 严格一致）、`getProgressiveSnapshotAsync()` 快通道渐进快照与指数退避轮询。
+  - **Windows → WSL 首次 `settings.json` 自动迁移**：权威配置目录一次性独占迁移（`flag: 'wx'`），绝不覆盖本地已有文件。
+  - **Insights 跨端聚合轻提示（`heatmap_ui.mjs` v43）**：跨端会话存在时自动显示 `只读 · Windows + WSL` 徽章与来源/缓存状态提示，扫描期间显示 `扫描中…`。
+  - **Windows 安装脚本 `-SyncWsl` 开关**：支持 `install.bat -SyncWsl` / `update.bat -SyncWsl` 联动同步已安装且运行中的 WSL 发行版（兼容 PowerShell 5.1、全祖先链接防护、逐发行版错误隔离）。
+  - **无界面 `Connect over SSH` 诊断与作用域加固（`ui.mjs` v85 / `server.mjs` `uiVersion: 119`）**：独立 `ssh` 作用域与四语 `ssh_headless` 提示。
+
+### English
+
+- Ports all `v2.3.1` improvements while preserving the 3-tab Dev Console, `__agyPrismExt v3` extension API, and custom CSS support:
+  - **~34× Faster WSL Cold Scans & Progressive Non-Blocking Rendering**: Enables 0-byte `-wal` peer-cache hits, read-only 100-byte SQLite header verification (`v1:` drift support, strict `v2:` WAL stamp stability), `getProgressiveSnapshotAsync()` fast-pass progressive snapshots, and exponential backoff polling.
+  - **One-Time Windows → WSL Initial `settings.json` Migration**: Exclusive atomic creation (`flag: 'wx'`) from the authoritative Windows profile without overwriting local files.
+  - **Subtle Cross-Boundary Insights Indicator (`heatmap_ui.mjs` v43)**: Shows `Read-only · Windows + WSL` badge + origin breakdown tooltip when cross-boundary records exist, plus `Scanning…` live pill during scans.
+  - **Optional `-SyncWsl` Switch**: `install.bat -SyncWsl` / `update.bat -SyncWsl` mirrors updates to already-installed running WSL distros safely on PowerShell 5.1.
+  - **Headless `Connect over SSH` Diagnostics & Scope Isolation (`ui.mjs` v85 / `server.mjs` `uiVersion: 119`)**: Isolated `ssh` scope and 4-locale `ssh_headless` sidebar notice.
+
+---
+
 ## [v2.3.0-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.0-dev) — 2026-12-27 (Dev Channel)
 
 ### 中文

@@ -327,7 +327,7 @@ function resolveLatestConvId() {
 
 async function makeEmptyContextResult() {
   return {
-    uiVersion: 118,
+    uiVersion: 119,
     conversationId: '',
     turnSpeed: null,
     turnMetrics: null,
@@ -389,7 +389,7 @@ async function inspectConversation(convId, exact = false, options = {}) {
   const { _spawnedSubagentRefs, ...publicSnapshot } = snapshot;
   const subagents = readMemoizedSubagentTree(targetId, _spawnedSubagentRefs);
   return {
-    uiVersion: 118,
+    uiVersion: 119,
     conversationId: targetId,
     ...publicSnapshot,
     subagents,
@@ -1600,6 +1600,13 @@ networkingMode=mirrored</code></pre></li>
         <li data-cdp-i18n="cdpRestart"></li>
       </ol>
     </details>
+    <details id="cdp-notice-ssh-steps" hidden>
+      <summary data-cdp-i18n="cdpHow">设置方法</summary>
+      <ol>
+        <li data-cdp-i18n="cdpSshStep1"></li>
+        <li data-cdp-i18n="cdpSshStep2"></li>
+      </ol>
+    </details>
   </aside>
   <div class="panel sidebar-view" id="sidebar-stats" role="tabpanel" aria-labelledby="sidebar-tab-stats" tabindex="0">
     <div class="stats-layout">
@@ -2181,7 +2188,7 @@ networkingMode=mirrored</code></pre></li>
         const res = await fetch('/api/context' + qStr, { method: 'GET', headers });
         const d = await res.json();
         if (d.error) return;
-        if (d.uiVersion && d.uiVersion !== 118) {
+        if (d.uiVersion && d.uiVersion !== 119) {
           window.location.reload();
           return;
         }
@@ -2301,17 +2308,20 @@ networkingMode=mirrored</code></pre></li>
     // Shown on all tabs; Settings & Dev follow settingsLanguage, Statistics follows display language.
     function renderCdpNotice() {
       const notice = document.getElementById('cdp-notice');
-      notice.hidden = !['missing', 'unreachable', 'wsl_nat'].includes(lastData?.deckCdp);
+      notice.hidden = !['missing', 'unreachable', 'wsl_nat', 'ssh_headless'].includes(lastData?.deckCdp);
       if (notice.hidden) return;
       const isWslNat = lastData?.deckCdp === 'wsl_nat';
+      const isSshHeadless = lastData?.deckCdp === 'ssh_headless';
       const titleEl = document.getElementById('cdp-notice-title');
       const bodyEl = document.getElementById('cdp-notice-body');
       const defaultSteps = document.getElementById('cdp-notice-default-steps');
       const wslSteps = document.getElementById('cdp-notice-wsl-steps');
-      if (titleEl) titleEl.dataset.cdpI18n = isWslNat ? 'cdpWslNatTitle' : 'cdpTitle';
-      if (bodyEl) bodyEl.dataset.cdpI18n = isWslNat ? 'cdpWslNatBody' : 'cdpBody';
-      if (defaultSteps) defaultSteps.hidden = isWslNat;
+      const sshSteps = document.getElementById('cdp-notice-ssh-steps');
+      if (titleEl) titleEl.dataset.cdpI18n = isWslNat ? 'cdpWslNatTitle' : isSshHeadless ? 'cdpSshHeadlessTitle' : 'cdpTitle';
+      if (bodyEl) bodyEl.dataset.cdpI18n = isWslNat ? 'cdpWslNatBody' : isSshHeadless ? 'cdpSshHeadlessBody' : 'cdpBody';
+      if (defaultSteps) defaultSteps.hidden = isWslNat || isSshHeadless;
       if (wslSteps) wslSteps.hidden = !isWslNat;
+      if (sshSteps) sshSteps.hidden = !isSshHeadless;
       const useSettingsLang = sidebarView === 'settings' || sidebarView === 'dev';
       const dict = useSettingsLang ? settingsLabels : labels;
       notice.lang = useSettingsLang ? prefs.settingsLanguage : document.body.dataset.language;
@@ -2360,7 +2370,22 @@ const HEATMAP_HTML = `<!DOCTYPE html>
     const token = urlParams.get('token') || '';
     let latestData = null;
 
+    let pollTimer = null;
+    let scanPolls = 0;
+    let lastHmSig = '';
+    let reqSeq = 0;
+    let appliedSeq = 0;
+    function scheduleNextPoll() {
+      if (pollTimer) clearTimeout(pollTimer);
+      const delay = latestData?.scanning
+        ? Math.min(15000, 2000 * Math.pow(2, Math.min(3, scanPolls)))
+        : 15000;
+      pollTimer = setTimeout(() => { void loadHeatmap(false); }, delay);
+    }
+
     async function loadHeatmap(force = false) {
+      const mySeq = ++reqSeq;
+      if (force) scanPolls = 0;
       const qs = new URLSearchParams();
       if (force) qs.set('force', '1');
       if (token) qs.set('token', token);
@@ -2368,13 +2393,23 @@ const HEATMAP_HTML = `<!DOCTYPE html>
       const headers = token ? { 'X-Sidecar-Token': token } : {};
       try {
         const res = await fetch('/api/heatmap' + qStr, { method: 'GET', headers });
-        latestData = await res.json();
-        globalThis.__agyPrismHeatmapUI.renderFullHeatmap(root, latestData, {
-          showClose: false,
-          onRefresh: () => loadHeatmap(true),
-        });
+        const nextData = await res.json();
+        if (mySeq < appliedSeq) return;
+        appliedSeq = mySeq;
+        latestData = nextData;
+        scanPolls = latestData?.scanning ? Math.min(4, scanPolls + 1) : 0;
+        const nextSig = String(latestData?.generatedAt || 0) + ':' + (latestData?.scanning ? '1' : '0');
+        if (force || nextSig !== lastHmSig) {
+          lastHmSig = nextSig;
+          globalThis.__agyPrismHeatmapUI.renderFullHeatmap(root, latestData, {
+            showClose: false,
+            onRefresh: () => loadHeatmap(true),
+          });
+        }
       } catch (e) {
         console.error(e);
+      } finally {
+        if (mySeq >= appliedSeq) scheduleNextPoll();
       }
     }
 
@@ -2383,7 +2418,6 @@ const HEATMAP_HTML = `<!DOCTYPE html>
       onRefresh: () => loadHeatmap(true),
     });
     loadHeatmap(false);
-    setInterval(() => loadHeatmap(false), 15000);
   </script>
 </body>
 </html>`;
@@ -2421,7 +2455,7 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
       composerModelText: deckInjector?.selectedModelText?.() || '',
     };
   }, 'GET');
-  app.api('/api/heatmap', async (data) => await heatmapAggregator.getSnapshotAsync({ force: data?.force === '1' || data?.force === true }), 'GET');
+  app.api('/api/heatmap', async (data) => await heatmapAggregator.getProgressiveSnapshotAsync({ force: data?.force === '1' || data?.force === true, waitMs: 400 }), 'GET');
   app.api('/api/settings', () => settingsStore.read(), 'GET');
   app.api('/api/settings', (data) => settingsStore.update(data), 'POST');
   app.api('/api/navigate', async (data) => {
@@ -2509,7 +2543,7 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
 }
 if (hasSidecarRuntime) {
   const injector = deckInjector = startDeckInjector(inspectConversation, {
-    getHeatmap: (force) => heatmapAggregator.getSnapshotAsync({ force }),
+    getHeatmap: (force) => heatmapAggregator.getProgressiveSnapshotAsync({ force, waitMs: 250 }),
     getPrefs: () => settingsStore.read(),
     updateSettings: (patch) => settingsStore.update(patch),
     getDevState: () => ({ config: devStore.readConfig(), customCss: devStore.readCustomCss() }),

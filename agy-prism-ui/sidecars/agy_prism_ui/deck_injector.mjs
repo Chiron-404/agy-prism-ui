@@ -2154,8 +2154,10 @@ function installRuntime(owner, hash, scope = 'local') {
   let heatmapOpen = false;
   let heatmapOpenUpdate = false;
   let heatmapOpenedPath = '';
-  let heatmapForceRefresh = false;
+  let heatmapForceSeq = 0;
+  let heatmapAckForceSeq = 0;
   let heatmapLastFetchAt = 0;
+  let heatmapScanPolls = 0;
   let opticalPrefs = null;
   let pendingSettingsPatch = null;
   let settingsPatchSeq = 0;
@@ -2479,7 +2481,7 @@ function installRuntime(owner, hash, scope = 'local') {
           pendingUpdateAction = { type: 'apply', channel: channel || opticalPrefs?.updateChannel, seq: ++updateActionSeq };
         },
         onRefresh: () => {
-          heatmapForceRefresh = true;
+          heatmapForceSeq++;
         },
         onThemeChange: () => {
           const hh = document.getElementById('agy-heatmap-home-host')?.shadowRoot;
@@ -2594,7 +2596,7 @@ function installRuntime(owner, hash, scope = 'local') {
           heatmapOpen = !heatmapOpen;
           heatmapOpenedPath = location.pathname;
           if (heatmapOpen && (!heatmapData || Date.now() - heatmapLastFetchAt > 30000)) {
-            heatmapForceRefresh = true;
+            heatmapForceSeq++;
           }
           ensureHeatmapChrome();
         });
@@ -2814,7 +2816,9 @@ function installRuntime(owner, hash, scope = 'local') {
         : null;
       const footerModelText = readFooterModelText();
       const heatmapOnHome = isHomeRoute() && !!document.getElementById('agy-heatmap-home-host');
-      const wantInterval = (heatmapOpen || heatmapOnHome) ? 30000 : 60000;
+      const scanBackoff = Math.min(15000, 2000 * Math.pow(2, Math.min(3, heatmapScanPolls)));
+      const wantInterval = heatmapData?.scanning ? scanBackoff : ((heatmapOpen || heatmapOnHome) ? 30000 : 60000);
+      const heatmapForceRefresh = heatmapForceSeq > heatmapAckForceSeq;
       const heatmapWantData = !heatmapData || heatmapForceRefresh || Date.now() - heatmapLastFetchAt > wantInterval;
       return {
         owner,
@@ -2831,6 +2835,8 @@ function installRuntime(owner, hash, scope = 'local') {
         heatmapOnHome,
         heatmapWantData,
         heatmapForceRefresh,
+        heatmapForceSeq,
+        heatmapNeedsInitial: !heatmapData,
         pendingSettingsPatch,
         settingsPatchSeq,
         needOpticalPrefs: !opticalPrefs,
@@ -2903,14 +2909,26 @@ function installRuntime(owner, hash, scope = 'local') {
       ensureHeatmapChrome();
       return true;
     },
-    applyHeatmap(next, caller, callerScope = null) {
+    ackHeatmapPoll(caller, ackForceSeq = 0, scanning = false, callerScope = null) {
+      if (callerScope && callerScope !== scope) return 'other_scope';
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      if (Number(ackForceSeq) > heatmapAckForceSeq) heatmapAckForceSeq = Number(ackForceSeq);
+      heatmapLastFetchAt = Date.now();
+      heatmapScanPolls = scanning ? Math.min(4, heatmapScanPolls + 1) : 0;
+      return true;
+    },
+    applyHeatmap(next, caller, callerScope = null, ackForceSeq = 0) {
       if (callerScope && callerScope !== scope) return 'other_scope';
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
       heatmapData = next;
-      heatmapForceRefresh = false;
+      if (Number(ackForceSeq) > heatmapAckForceSeq) heatmapAckForceSeq = Number(ackForceSeq);
       heatmapLastFetchAt = Date.now();
-      try { localStorage.setItem('agyPrismUi.hmCacheV1', JSON.stringify(next)); } catch {}
+      heatmapScanPolls = next?.scanning ? Math.min(4, heatmapScanPolls + 1) : 0;
+      if (!next?.scanning) {
+        try { localStorage.setItem('agyPrismUi.hmCacheV1', JSON.stringify(next)); } catch {}
+      }
       if (devConfig?.enableUserExtensions !== false) {
         try { globalThis.__agyPrismExt?.emitHeatmap?.(next); } catch {}
       }
@@ -3214,11 +3232,15 @@ export function startDeckInjector(inspect, options = {}) {
     let port;
     try { port = readFileSync(portInfo.path || PORT_FILE, 'utf8').split(/\r?\n/)[0].trim(); latestPort = port; }
     catch {
-      // Keep the 30s negative-cache TTL on cachedPortInfo.at so WSL doesn't rescan
-      // cmd.exe / /mnt/c/Users every second while CDP is disabled.
-      cdpState = 'missing';
+      // Keep the 30s negative-cache TTL on cachedPortInfo.at so WSL/SSH doesn't rescan
+      // every second while CDP is unavailable.
+      cdpState = portInfo.source === 'ssh-headless' ? 'ssh_headless' : 'missing';
       latestPort = '';
-      logOnce('DevToolsActivePort not found');
+      logOnce(
+        cdpState === 'ssh_headless'
+          ? 'Headless SSH session detected; desktop CDP port is on the local client machine'
+          : 'DevToolsActivePort not found',
+      );
       return [];
     }
     let response;
@@ -3255,7 +3277,7 @@ export function startDeckInjector(inspect, options = {}) {
     const rawIds = new Set(rawTargets.map(t => t?.id).filter(Boolean));
     cachedPages = filterTargetsForScope(rawTargets, scope);
     lastListAt = Date.now();
-    cdpState = 'ok';
+    cdpState = (portInfo.source === 'ssh-headless' && cachedPages.length === 0) ? 'ssh_headless' : 'ok';
     const ids = new Set(cachedPages.map(t => t.id));
     const departing = [];
     for (const [id, entry] of [...sockets]) {
@@ -3321,6 +3343,7 @@ export function startDeckInjector(inspect, options = {}) {
               if (installed === 'superseded') return await supersede();
               if (!installed || stopped) continue;
               entry.lastPayload = '';
+              entry.lastHeatmapSig = '';
               state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner},${scopeArg})??null`, target.id);
             }
             if (state === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
@@ -3402,11 +3425,20 @@ export function startDeckInjector(inspect, options = {}) {
               }
             }
             if (typeof options.getHeatmap === 'function' && state?.owner === owner && state.heatmapWantData) {
+              const reqForceSeq = Number(state.heatmapForceSeq) || 0;
               const hm = await options.getHeatmap(!!state.heatmapForceRefresh);
               if (hm && !stopped) {
-                const appliedHm = await evaluate(entry, `globalThis.__agyPrismDeck?.applyHeatmap(${JSON.stringify(hm)},${owner},${scopeArg})??false`, target.id);
-                if (appliedHm === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
-                if (appliedHm === 'superseded') return await supersede();
+                const hmSig = `${hm.generatedAt || 0}:${hm.scanning ? 1 : 0}`;
+                if (state.heatmapNeedsInitial || entry.lastHeatmapSig !== hmSig) {
+                  const appliedHm = await evaluate(entry, `globalThis.__agyPrismDeck?.applyHeatmap(${JSON.stringify(hm)},${owner},${scopeArg},${reqForceSeq})??false`, target.id);
+                  if (appliedHm === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+                  if (appliedHm === 'superseded') return await supersede();
+                  if (appliedHm) entry.lastHeatmapSig = hmSig;
+                } else {
+                  const ackedHm = await evaluate(entry, `globalThis.__agyPrismDeck?.ackHeatmapPoll(${owner},${reqForceSeq},${Boolean(hm.scanning)},${scopeArg})??false`, target.id);
+                  if (ackedHm === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+                  if (ackedHm === 'superseded') return await supersede();
+                }
               }
             }
             if (state?.owner !== owner || !state.path) continue;

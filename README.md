@@ -114,7 +114,7 @@
   powershell -ExecutionPolicy Bypass -File scripts\enable-cdp.ps1
   ```
 - **手动设置**：Windows 在 Antigravity 快捷方式「属性 → 目标」末尾追加 ` --remote-debugging-port=0`；macOS 使用 `open -a Antigravity --args --remote-debugging-port=0` 启动；Linux 使用 `antigravity --remote-debugging-port=0` 启动（或在桌面 `.desktop` 文件的 `Exec=` 行末尾追加该参数）。
-- **Windows Antigravity 的 Connect to WSL 模式**：在 WSL 发行版内安装 **Linux 版 Node.js 24+** 并运行 `sh install.sh`（不能复用 Windows 的 `node.exe`），在 Windows 侧为 Antigravity 启用 `--remote-debugging-port=0`，并在 Windows 的 `%USERPROFILE%\.wslconfig` 的 `[wsl2]` 下配置 `networkingMode=mirrored`（执行 `wsl --shutdown` 后生效），即可在 Connect to WSL 窗口内完整使用 Prism Lens、Optical UI 与 Windows ↔ WSL 双向跨界 Insights 热力图。
+- **Windows Antigravity 的 Connect to WSL 模式**：在 WSL 发行版内安装 **Linux 版 Node.js 24+** 并运行 `sh install.sh`（不能复用 Windows 的 `node.exe`；后续在 Windows 更新时可附带 `.\update.bat -SyncWsl` 联动同步已安装且运行中的 WSL 发行版），在 Windows 侧为 Antigravity 启用 `--remote-debugging-port=0`，并在 Windows 的 `%USERPROFILE%\.wslconfig` 的 `[wsl2]` 下配置 `networkingMode=mirrored`（执行 `wsl --shutdown` 后生效），即可在 Connect to WSL 窗口内完整使用 Prism Lens、Optical UI 与 Windows ↔ WSL 双向跨界 Insights 热力图。
 
 > **安全说明**：该端口仅监听本机回环地址（`127.0.0.1`），不会暴露至局域网或公网；开启期间，本机其他程序也可通过它调试或控制 Antigravity 窗口。
 
