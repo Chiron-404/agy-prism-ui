@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
+import { debugCatch } from './debug.mjs';
 
 const DEFAULT_REPO = 'Chiron-404/agy-prism-ui';
 const DEFAULT_ALLOWED_HOSTS = new Set([
@@ -399,7 +400,9 @@ export function applyWindowsNonAsciiSidecarFix(manifestPath, installedManifestPa
       manifest.env = { ...(manifest.env || {}), ELECTRON_RUN_AS_NODE: '1' };
       applied = true;
     }
-  } catch {}
+  } catch (err) {
+    if (err?.code !== 'ENOENT') debugCatch('updater', 'read_win_wrapper', err);
+  }
 
   if (!applied && installedManifestPath && existsSync(installedManifestPath)) {
     try {
@@ -412,7 +415,9 @@ export function applyWindowsNonAsciiSidecarFix(manifestPath, installedManifestPa
         manifest.env = { ...(manifest.env || {}), ELECTRON_RUN_AS_NODE: '1' };
         applied = true;
       }
-    } catch {}
+    } catch (err) {
+      debugCatch('updater', 'read_installed_manifest', err);
+    }
   }
 
   if (applied) {
@@ -495,7 +500,9 @@ export function createUpdater(options = {}) {
         };
       }
     }
-  } catch {}
+  } catch (err) {
+    debugCatch('updater', 'load_state', err, statePath);
+  }
 
   function savePersisted() {
     try {
@@ -503,7 +510,9 @@ export function createUpdater(options = {}) {
       const tmp = `${statePath}.${process.pid}.${Date.now()}.tmp`;
       writeFileSync(tmp, JSON.stringify(persisted, null, 2) + '\n', 'utf8');
       renameSync(tmp, statePath);
-    } catch {}
+    } catch (err) {
+      debugCatch('updater', 'save_state', err, statePath);
+    }
   }
 
   let checking = false;

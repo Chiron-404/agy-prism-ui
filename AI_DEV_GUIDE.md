@@ -30,6 +30,7 @@ agy-prism-ui/
     ├── host_bridge.mjs                      # Async /_sidecar/* wrapper & EPIPE guard
     ├── wsl_env.mjs                          # WSL detection, Windows CDP fallback, live-distro discovery & snapshot SQLite
     ├── sqlite_cache.mjs                     # Read-only .db + -wal joint stat cache
+    ├── debug.mjs                            # Opt-in AGY_PRISM_DEBUG logger & bounded error counters
     └── reload.mjs                           # Self-reload watcher (.update-in-progress aware)
 ```
 
@@ -40,7 +41,7 @@ agy-prism-ui/
 1. **Browser-Serialized Functions (`toString()`)**:
    - `getPresentationScript()`, `getOpticalThemeScript()`, `getOverviewRendererScript()`, and `getHeatmapRendererScript()` serialize factory functions via `.toString()` into the Electron renderer.
    - Keep all helpers strictly inside each factory body (`createPresentation`, `createOpticalThemeEngine`, `createOverviewRenderer`, `createHeatmapRenderer`) without module-scope imports or variables.
-   - When modifying a serialized renderer, bump its `version` integer consistently in both the factory return object and its `get*Script()` guard (along with `data-deck-ver` in `deck_injector.mjs`, `uiVersion` in `server.mjs`, and any version assertions in `test/`).
+   - Serialized version guards (`HOST_SELECTORS_VERSION`, `PRESENTATION_VERSION`, `OPTICAL_THEME_VERSION`, `OVERVIEW_UI_VERSION`, `HEATMAP_UI_VERSION`, `DECK_DOM_VERSION`, `UI_VERSION`) are derived automatically as 12-char SHA-256 content hashes via `node:crypto` and checked with strict `!==` (no manual integer bumping).
 2. **Shadow DOM, Performance & Host Lifecycle**:
    - All injected panels (`#agy-prism-host`, `#agy-prism-subagent-host`, `#agy-heatmap-home-host`, `#agy-heatmap-page-host`, `#agy-overview-telemetry-host`) use Shadow DOM (`mode: 'open'`).
    - Always detach `document`/`window` listeners and observers when `host.isConnected === false` or `dispose()` runs, and pause animations/observers on `visibilitychange` when hidden.
@@ -84,6 +85,9 @@ git diff --check
 # Sync local edits into ~/.gemini/config/plugins/agy-prism-ui (auto hot-reloads Antigravity)
 .\install.bat          # Windows
 # sh install.sh        # macOS / Linux
+
+# Check live Antigravity host DOM selector matches via CDP
+node scripts/check-host-selectors.mjs
 
 # Optional Playwright browser regressions (requires Playwright + Chromium)
 node test/browser-regressions.mjs

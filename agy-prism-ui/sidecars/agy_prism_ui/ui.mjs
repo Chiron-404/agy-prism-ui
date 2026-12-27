@@ -1,7 +1,11 @@
 // Shared presentation only. Token counts and breakdown arithmetic stay unchanged.
+import { createHash } from 'node:crypto';
 import { createTurnPresentation } from './turn_ui.mjs';
 
-export function createPresentation(turnFactory = createTurnPresentation) {
+export function createPresentation(
+  turnFactory = createTurnPresentation,
+  version = typeof PRESENTATION_VERSION === 'string' ? PRESENTATION_VERSION : '',
+) {
   const dictionaries = {
     en: {
       cache: 'Cache', turn0: 'Turn0', read: 'Read', think: 'Think', write: 'Write',
@@ -724,6 +728,46 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     return t;
   }
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const SAFE_HTML = Symbol.for('agyPrism.safeHtml');
+  const rawHtml = (value) => Object.freeze({ [SAFE_HTML]: true, value: value == null ? '' : String(value) });
+  const isSafeHtml = (value) => Boolean(value && typeof value === 'object' && value[SAFE_HTML] === true);
+  const safeSvg = (svgStr) => {
+    if (typeof svgStr !== 'string') return rawHtml('');
+    const trimmed = svgStr.trim();
+    if (!trimmed) return rawHtml('');
+    if (!/^<svg[\s>][\s\S]*<\/svg>$/i.test(trimmed)) return rawHtml('');
+    if ((trimmed.match(/<\/svg>/gi) || []).length !== 1) return rawHtml('');
+    if (/<(?:script|foreignObject|iframe|object|embed)\b|(?:javascript|vbscript):|data:text\/html|\bon[a-z]+\s*=|\b(?:url|expression)\s*\(/i.test(trimmed)) return rawHtml('');
+    return rawHtml(trimmed);
+  };
+  function html(strings, ...values) {
+    let out = '';
+    for (let i = 0; i < strings.length; i++) {
+      out += strings[i];
+      if (i >= values.length) continue;
+      const v = values[i];
+      if (v == null || v === false) continue;
+      if (Array.isArray(v)) {
+        for (const item of v) {
+          if (item == null || item === false) continue;
+          out += isSafeHtml(item) ? item.value : escapeHtml(item);
+        }
+      } else {
+        out += isSafeHtml(v) ? v.value : escapeHtml(v);
+      }
+    }
+    return rawHtml(out);
+  }
+  function setSafeHtml(el, content) {
+    if (!el) return;
+    const markup = isSafeHtml(content) ? content.value : escapeHtml(content ?? '');
+    if (!markup) {
+      if (typeof el.replaceChildren === 'function') el.replaceChildren();
+      else el.textContent = '';
+      return;
+    }
+    el.innerHTML = markup;
+  }
   function formatSessionSeconds(value) {
     if (!Number.isFinite(value) || value < 0) return '—';
     const seconds = Math.floor(value);
@@ -840,9 +884,9 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       if (block.dataset.sparkKey !== sparkKey) {
         block.dataset.sparkKey = sparkKey;
         const cCell = block.querySelector('[data-history="ctxSpark"]');
-        if (cCell) cCell.innerHTML = buildContextSvg(requests, maxLimit, { width: 100, height: 24, showDots: false, compactionLimit: summary.compactionThresholdTokens });
+        if (cCell) setSafeHtml(cCell, safeSvg(buildContextSvg(requests, maxLimit, { width: 100, height: 24, showDots: false, compactionLimit: summary.compactionThresholdTokens })));
         const tCell = block.querySelector('[data-history="tpsSpark"]');
-        if (tCell) tCell.innerHTML = buildTpsSvg(requests, summary.avgTps, { width: 100, height: 24, maxBars: 16 });
+        if (tCell) setSafeHtml(tCell, safeSvg(buildTpsSvg(requests, summary.avgTps, { width: 100, height: 24, maxBars: 16 })));
       }
     }
   }
@@ -931,7 +975,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     const hitRateStr = Number.isFinite(summary.overallCacheHitRate) && summary.totalPromptTokens > 0 ? Math.round(summary.overallCacheHitRate) + '%' : '';
 
     const compBadge = summary.compactionCount > 0
-      ? `<span class="hist-badge">${escapeHtml(labels.compactedBadge.replace('{n}', summary.compactionCount))}</span>`
+      ? html`<span class="hist-badge">${labels.compactedBadge.replace('{n}', summary.compactionCount)}</span>`
       : '';
 
     const ctxSvg = buildContextSvg(requests, maxLimit, { width: 290, height: 66, showDots: true, compactionLimit: compactAt });
@@ -953,55 +997,32 @@ export function createPresentation(turnFactory = createTurnPresentation) {
           const tipParts = [thinkWrite];
           if (usedTags) tipParts.unshift(`${labels.routingSummary}: ${usedTags}`);
           if (Number.isFinite(turn.avgStreamTps)) tipParts.push(`${labels.streamSpeed}: ${turn.avgStreamTps.toFixed(1)} tok/s · ${labels.avgSpeed}: ${tps}`);
-          const streamTip = ` title="${escapeHtml(tipParts.join('\n'))}"`;
-          const liveAttr = idx === 0 ? ' data-hist-live="turn0Dur"' : '';
+          const liveAttr = idx === 0 ? rawHtml(' data-hist-live="turn0Dur"') : '';
           const isExpanded = expandedTurns.has(turn.turnNumber);
-          return `<div class="hist-turn-item">`
-            + `<button type="button" class="hist-row hist-row-turn" data-hist-turn="${turn.turnNumber}" aria-expanded="${isExpanded ? 'true' : 'false'}"${streamTip}>`
-            + `<span class="hist-id">#${turn.turnNumber}</span>`
-            + `<span class="hist-cell"${liveAttr}>${escapeHtml(turnDur)} · ${turn.requestCount ?? 0} ${escapeHtml(labels.reqsUnit)}</span>`
-            + `<span class="hist-right">${escapeHtml(tps)}<span class="hist-turn-chev" aria-hidden="true">▾</span></span>`
-            + `</button>`
-            + `<div class="hist-turn-detail" data-hist-turn-detail="${turn.turnNumber}"${isExpanded ? '' : ' hidden'}>`
-            + `<div class="hist-turn-detail-line"><span>${escapeHtml(thinkWrite)}</span>${Number.isFinite(turn.avgStreamTps) ? `<span>${escapeHtml(labels.streamSpeed)} ${turn.avgStreamTps.toFixed(1)} tok/s</span>` : ''}</div>`
-            + (usedTags ? `<div class="hist-turn-detail-sub">${escapeHtml(usedTags)}</div>` : '')
-            + `</div>`
-            + `</div>`;
-        }).join('')
+          return html`<div class="hist-turn-item"><button type="button" class="hist-row hist-row-turn" data-hist-turn="${turn.turnNumber}" aria-expanded="${isExpanded ? 'true' : 'false'}" title="${tipParts.join('\n')}"><span class="hist-id">#${turn.turnNumber}</span><span class="hist-cell"${liveAttr}>${turnDur} · ${turn.requestCount ?? 0} ${labels.reqsUnit}</span><span class="hist-right">${tps}<span class="hist-turn-chev" aria-hidden="true">▾</span></span></button><div class="hist-turn-detail" data-hist-turn-detail="${turn.turnNumber}"${isExpanded ? '' : rawHtml(' hidden')}><div class="hist-turn-detail-line"><span>${thinkWrite}</span>${Number.isFinite(turn.avgStreamTps) ? html`<span>${labels.streamSpeed} ${turn.avgStreamTps.toFixed(1)} tok/s</span>` : ''}</div>${usedTags ? html`<div class="hist-turn-detail-sub">${usedTags}</div>` : ''}</div></div>`;
+        })
       : [...requests].reverse().slice(0, 40).map(req => {
           const tps = Number.isFinite(req.tps) ? req.tps.toFixed(1) + ' tok/s' : '—';
           const color = speedTierColor(req.tps);
           const timing = Number.isFinite(req.ttft) && Number.isFinite(req.duration) ? `${req.ttft.toFixed(1)}s–${req.duration.toFixed(1)}s` : '—';
           const mBadge = req.modelShort
-            ? `<span class="hist-mtag" data-phase="${escapeHtml(req.modelPhase || 'direct')}">${escapeHtml(`${req.modelShort}${req.modelEffort && req.modelEffort !== 'auto' ? '·' + effortLabelOf(req.modelEffort) : ''}`)}</span>`
+            ? html`<span class="hist-mtag" data-phase="${req.modelPhase || 'direct'}">${`${req.modelShort}${req.modelEffort && req.modelEffort !== 'auto' ? '·' + effortLabelOf(req.modelEffort) : ''}`}</span>`
             : '';
           const tipLines = [];
           if (req.modelName) tipLines.push(`${labels.stepModel}: ${req.modelName}${req.modelEffort ? ' · ' + labels.effortLabel + ': ' + effortLabelOf(req.modelEffort) : ''}`);
           if (Number.isFinite(req.streamTps)) tipLines.push(`${labels.streamSpeed}: ${req.streamTps.toFixed(1)} tok/s · TTFT ${timing}`);
           else tipLines.push(`TTFT ${timing}`);
           if (Number.isFinite(req.thinking)) tipLines.push(`${labels.think}: ${formatTokens(req.thinking)} · ${labels.reply}: ${formatTokens(req.reply)}`);
-          const streamTip = ` title="${escapeHtml(tipLines.join('\n'))}"`;
           const isExpanded = expandedReqs.has(req.requestIndex);
           const hasReplyOrThink = Number.isFinite(req.thinking) || Number.isFinite(req.reply);
           const detailLeft = hasReplyOrThink
-            ? `<span>${escapeHtml(labels.think)} ${formatTokens(req.thinking)} · ${escapeHtml(labels.reply)} ${formatTokens(req.reply)}</span><span>TTFT ${escapeHtml(timing)}</span>`
-            : `<span>TTFT ${escapeHtml(timing)}</span>`;
+            ? html`<span>${labels.think} ${formatTokens(req.thinking)} · ${labels.reply} ${formatTokens(req.reply)}</span><span>TTFT ${timing}</span>`
+            : html`<span>TTFT ${timing}</span>`;
           const subParts = [];
           if (req.modelName) subParts.push(req.modelName);
           if (Number.isFinite(req.streamTps)) subParts.push(`${labels.streamSpeed} ${req.streamTps.toFixed(1)} tok/s`);
-          return `<div class="hist-turn-item">`
-            + `<button type="button" class="hist-row hist-row-req" data-hist-req="${req.requestIndex}" aria-expanded="${isExpanded ? 'true' : 'false'}"${streamTip}>`
-            + `<span class="hist-id">#${req.requestIndex + 1}</span>`
-            + `<span class="hist-cell">${mBadge || `TTFT ${escapeHtml(timing)}`}</span>`
-            + `<span class="hist-ctx">${formatTokens(req.contextTokens)}</span>`
-            + `<span class="hist-right" style="color:${color}">${escapeHtml(tps)}<span class="hist-turn-chev" aria-hidden="true">▾</span></span>`
-            + `</button>`
-            + `<div class="hist-turn-detail" data-hist-req-detail="${req.requestIndex}"${isExpanded ? '' : ' hidden'}>`
-            + `<div class="hist-turn-detail-line">${detailLeft}</div>`
-            + (subParts.length ? `<div class="hist-turn-detail-sub">${escapeHtml(subParts.join(' · '))}</div>` : '')
-            + `</div>`
-            + `</div>`;
-        }).join('');
+          return html`<div class="hist-turn-item"><button type="button" class="hist-row hist-row-req" data-hist-req="${req.requestIndex}" aria-expanded="${isExpanded ? 'true' : 'false'}" title="${tipLines.join('\n')}"><span class="hist-id">#${req.requestIndex + 1}</span><span class="hist-cell">${mBadge || html`TTFT ${timing}`}</span><span class="hist-ctx">${formatTokens(req.contextTokens)}</span><span class="hist-right" style="color:${color}">${tps}<span class="hist-turn-chev" aria-hidden="true">▾</span></span></button><div class="hist-turn-detail" data-hist-req-detail="${req.requestIndex}"${isExpanded ? '' : rawHtml(' hidden')}><div class="hist-turn-detail-line">${detailLeft}</div>${subParts.length ? html`<div class="hist-turn-detail-sub">${subParts.join(' · ')}</div>` : ''}</div></div>`;
+        });
 
     const sessionVal = `${summary.turnCount || 0} / ${summary.requestCount || requests.length}${totalSessionStr ? ' · ' + totalSessionStr : ''}`;
     const sessionTip = `${summary.turnCount || 0} ${labels.turnsUnit} / ${summary.requestCount || requests.length} ${labels.reqsUnit}${totalSessionStr ? `\n${labels.totalUsage}: ${totalSessionStr} tokens` : ''}${hitRateStr ? ` · ${labels.cache}: ${hitRateStr}` : ''}`;
@@ -1015,22 +1036,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       ? `${labels.streamSpeed} ${streamStr} · ${labels.peakSpeed} ${peakTpsStr}`
       : `${labels.peakSpeed} ${peakTpsStr}`;
 
-    container.innerHTML = `<div class="hist-head"><span class="quota-group-title">${escapeHtml(labels.trendsSection)}</span>${compBadge}</div>`
-      + `<div class="hist-kpi-grid">`
-      + `<div class="hist-kpi-item" data-hist-live="sessionItem" title="${escapeHtml(`${labels.sessionTime}: ${durStr}\n${labels.modelTime}: ${modelDurStr}`)}"><span class="hist-kpi-line"></span><div class="hist-kpi-body"><span class="hist-kpi-label">${escapeHtml(labels.sessionTime)}</span><span class="hist-kpi-val" data-hist-live="sessionDur">${escapeHtml(durStr)}</span></div></div>`
-      + `<div class="hist-kpi-item" title="${escapeHtml(sessionTip)}"><span class="hist-kpi-line"></span><div class="hist-kpi-body"><span class="hist-kpi-label">${escapeHtml(labels.sessionTotal)}</span><span class="hist-kpi-val">${escapeHtml(sessionVal)}</span></div></div>`
-      + `<div class="hist-kpi-item" title="${escapeHtml(speedTip)}"><span class="hist-kpi-line"></span><div class="hist-kpi-body"><span class="hist-kpi-label">${escapeHtml(labels.avgSpeed)} / ${escapeHtml(labels.streamSpeed)}</span><span class="hist-kpi-val">${escapeHtml(avgStr)}${streamStr !== '—' ? ' · ' + escapeHtml(streamStr.replace(' tok/s', '')) : ''}</span></div></div>`
-      + `<div class="hist-kpi-item" title="${escapeHtml(peakCtxTip)}"><span class="hist-kpi-line"></span><div class="hist-kpi-body"><span class="hist-kpi-label">${escapeHtml(labels.peakCtx)}</span><span class="hist-kpi-val">${escapeHtml(peakCtxVal)}</span></div></div>`
-      + `</div>`
-      + `<div class="hist-charts-grid">`
-      + `<div class="hist-chart-card"><div class="hist-chart-top"><span>${escapeHtml(labels.contextTrend)}</span><span class="hist-chart-meta">${escapeHtml(ctxMeta)}</span></div>${ctxSvg || `<div class="hist-empty">${escapeHtml(labels.noHistory)}</div>`}</div>`
-      + `<div class="hist-chart-card"><div class="hist-chart-top"><span>${escapeHtml(labels.speedTrend)}</span><span class="hist-chart-meta">${escapeHtml(speedMeta)}</span></div>${tpsSvg || `<div class="hist-empty">${escapeHtml(labels.noHistory)}</div>`}</div>`
-      + `</div>`
-      + `<div class="hist-tabs">`
-      + `<button type="button" class="hist-tab" data-hist-tab="turns" data-active="${activeTab === 'turns'}">${escapeHtml(labels.turnHistoryTab)} (${turns.length})</button>`
-      + `<button type="button" class="hist-tab" data-hist-tab="requests" data-active="${activeTab === 'requests'}">${escapeHtml(labels.reqHistoryTab)} (${requests.length})</button>`
-      + `</div>`
-      + `<div class="hist-list">${listRows || `<div class="hist-empty">${escapeHtml(labels.noHistory)}</div>`}</div>`;
+    setSafeHtml(container, html`<div class="hist-head"><span class="quota-group-title">${labels.trendsSection}</span>${compBadge}</div><div class="hist-kpi-grid"><div class="hist-kpi-item" data-hist-live="sessionItem" title="${`${labels.sessionTime}: ${durStr}\n${labels.modelTime}: ${modelDurStr}`}"><span class="hist-kpi-line"></span><div class="hist-kpi-body"><span class="hist-kpi-label">${labels.sessionTime}</span><span class="hist-kpi-val" data-hist-live="sessionDur">${durStr}</span></div></div><div class="hist-kpi-item" title="${sessionTip}"><span class="hist-kpi-line"></span><div class="hist-kpi-body"><span class="hist-kpi-label">${labels.sessionTotal}</span><span class="hist-kpi-val">${sessionVal}</span></div></div><div class="hist-kpi-item" title="${speedTip}"><span class="hist-kpi-line"></span><div class="hist-kpi-body"><span class="hist-kpi-label">${labels.avgSpeed} / ${labels.streamSpeed}</span><span class="hist-kpi-val">${avgStr}${streamStr !== '—' ? ' · ' + streamStr.replace(' tok/s', '') : ''}</span></div></div><div class="hist-kpi-item" title="${peakCtxTip}"><span class="hist-kpi-line"></span><div class="hist-kpi-body"><span class="hist-kpi-label">${labels.peakCtx}</span><span class="hist-kpi-val">${peakCtxVal}</span></div></div></div><div class="hist-charts-grid"><div class="hist-chart-card"><div class="hist-chart-top"><span>${labels.contextTrend}</span><span class="hist-chart-meta">${ctxMeta}</span></div>${ctxSvg ? safeSvg(ctxSvg) : html`<div class="hist-empty">${labels.noHistory}</div>`}</div><div class="hist-chart-card"><div class="hist-chart-top"><span>${labels.speedTrend}</span><span class="hist-chart-meta">${speedMeta}</span></div>${tpsSvg ? safeSvg(tpsSvg) : html`<div class="hist-empty">${labels.noHistory}</div>`}</div></div><div class="hist-tabs"><button type="button" class="hist-tab" data-hist-tab="turns" data-active="${activeTab === 'turns'}">${labels.turnHistoryTab} (${turns.length})</button><button type="button" class="hist-tab" data-hist-tab="requests" data-active="${activeTab === 'requests'}">${labels.reqHistoryTab} (${requests.length})</button></div><div class="hist-list">${listRows.length ? listRows : html`<div class="hist-empty">${labels.noHistory}</div>`}</div>`);
 
     const listEl = container.querySelector('.hist-list');
     if (listEl && prevScroll > 0) listEl.scrollTop = prevScroll;
@@ -1241,42 +1247,23 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       ? `${v.thinkVal}${Number.isFinite(v.thinkingRatio) ? ` (${v.thinkingRatio}%)` : ''}${v.thinkDur ? ` · ${v.thinkDur}` : ''}`
       : (v.readyPending ? t.readyNextTurn : v.liveRunning ? '…' : '—');
     const effortNote = v.effort === 'auto'
-      ? `<div class="dk-model-note">${escapeHtml(t.effortAutoTip)}</div>`
+      ? html`<div class="dk-model-note">${t.effortAutoTip}</div>`
       : '';
     const subagentRows = sm?.isSubagent
-      ? `<div class="dk-model-sep"></div>`
-        + (sm.role ? `<div class="dk-model-kv"><span>${escapeHtml(t.subagentRole || 'Role')}</span><span class="dk-model-val dk-model-trunc" title="${escapeHtml(sm.role)}">${escapeHtml(sm.role)}</span></div>` : '')
-        + (sm.typeName ? `<div class="dk-model-kv"><span>${escapeHtml(t.subagentType || 'Type')}</span><span class="dk-model-val">${escapeHtml(sm.typeName)}</span></div>` : '')
-        + (sm.requestedModel ? `<div class="dk-model-kv"><span>${escapeHtml(t.requestedModel || 'Requested')}</span><span class="dk-model-val">${escapeHtml(sm.requestedModel)} → ${escapeHtml(v.shortName)}${v.effortLabel ? ' · ' + escapeHtml(v.effortLabel) : ''}</span></div>` : '')
+      ? html`<div class="dk-model-sep"></div>${sm.role ? html`<div class="dk-model-kv"><span>${t.subagentRole || 'Role'}</span><span class="dk-model-val dk-model-trunc" title="${sm.role}">${sm.role}</span></div>` : ''}${sm.typeName ? html`<div class="dk-model-kv"><span>${t.subagentType || 'Type'}</span><span class="dk-model-val">${sm.typeName}</span></div>` : ''}${sm.requestedModel ? html`<div class="dk-model-kv"><span>${t.requestedModel || 'Requested'}</span><span class="dk-model-val">${sm.requestedModel} → ${v.shortName}${v.effortLabel ? ' · ' + v.effortLabel : ''}</span></div>` : ''}`
       : '';
     const breakdownRows = v.breakdown.length > 0
-      ? `<div class="dk-model-sep"></div><div class="dk-model-sec">${escapeHtml(t.routingSummary)}</div>`
-        + v.breakdown.map(b => {
+      ? html`<div class="dk-model-sep"></div><div class="dk-model-sec">${t.routingSummary}</div>${v.breakdown.map(b => {
             const eLbl = b.effort === 'auto' ? t.effortAuto : (b.effort || '');
             const tag = `${b.shortName}${eLbl && b.effort !== 'auto' ? ' · ' + eLbl : ''}`;
-            return `<div class="dk-model-brow">`
-              + `<span class="dk-model-btag" data-phase="${escapeHtml(b.phase)}">${escapeHtml(tag)}</span>`
-              + `<span class="dk-model-bmeta">${b.requests}${escapeHtml(t.stepsUnit)} · ${escapeHtml(t.thinkShort)}${formatTokens(b.thinkingTokens)}</span>`
-              + `</div>`;
-          }).join('')
+            return html`<div class="dk-model-brow"><span class="dk-model-btag" data-phase="${b.phase}">${tag}</span><span class="dk-model-bmeta">${b.requests}${t.stepsUnit} · ${t.thinkShort}${formatTokens(b.thinkingTokens)}</span></div>`;
+          })}`
       : '';
     const parentAction = sm?.isSubagent && sm.parentConversationId
-      ? `<div class="dk-model-sep"></div><button type="button" class="dk-model-nav-btn" data-nav-conv="${escapeHtml(sm.parentConversationId)}"><span>← ${escapeHtml(t.backToParent || 'Back to parent')}</span></button>`
+      ? html`<div class="dk-model-sep"></div><button type="button" class="dk-model-nav-btn" data-nav-conv="${sm.parentConversationId}"><span>← ${t.backToParent || 'Back to parent'}</span></button>`
       : '';
 
-    container.innerHTML = `<div class="dk-panel-content">`
-      + `<div class="dk-model-head"><span class="dk-model-phase" data-phase="${escapeHtml(v.phase)}">${escapeHtml(v.phaseLabel)}</span><span class="dk-model-name">${escapeHtml(v.displayName)}</span></div>`
-      + (v.modelId ? `<div class="dk-model-slug">${escapeHtml(v.modelId)}</div>` : '')
-      + `<div class="dk-model-kv"><span>${escapeHtml(t.effortLabel)}</span><span class="dk-model-val" data-effort="${escapeHtml(v.effort)}">${escapeHtml(v.effortLabel || '—')}</span></div>`
-      + `<div class="dk-model-kv"><span>${escapeHtml(t.stepThinking)}</span><span class="dk-model-val">${escapeHtml(thinkSummary)}</span></div>`
-      + (v.thinkVal && Number.isFinite(v.thinkingRatio)
-          ? `<div class="dk-model-bar"><span style="width:${ratioPct}%"></span></div>`
-          : '')
-      + effortNote
-      + subagentRows
-      + breakdownRows
-      + parentAction
-      + `</div>`;
+    setSafeHtml(container, html`<div class="dk-panel-content"><div class="dk-model-head"><span class="dk-model-phase" data-phase="${v.phase}">${v.phaseLabel}</span><span class="dk-model-name">${v.displayName}</span></div>${v.modelId ? html`<div class="dk-model-slug">${v.modelId}</div>` : ''}<div class="dk-model-kv"><span>${t.effortLabel}</span><span class="dk-model-val" data-effort="${v.effort}">${v.effortLabel || '—'}</span></div><div class="dk-model-kv"><span>${t.stepThinking}</span><span class="dk-model-val">${thinkSummary}</span></div>${v.thinkVal && Number.isFinite(v.thinkingRatio) ? html`<div class="dk-model-bar"><span style="width:${ratioPct}%"></span></div>` : ''}${effortNote}${subagentRows}${breakdownRows}${parentAction}</div>`);
   }
   function renderSidebarStepModel(container, stepModel, t = dictionaries.en, footerModelText = '', subagentMeta = null, onNavigate = null) {
     if (!container) return;
@@ -1300,20 +1287,20 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       ? `${t.thinkShort} ${v.thinkVal}${Number.isFinite(v.thinkingRatio) ? ` (${v.thinkingRatio}%)` : ''}${v.thinkDur ? ` · ${v.thinkDur}` : ''}`
       : (v.readyPending ? t.readyNextTurn : '');
     const breakdownHtml = v.breakdown.length > 0
-      ? `<div class="model-routing-row">${v.breakdown.map(b => {
+      ? html`<div class="model-routing-row">${v.breakdown.map(b => {
           const eLbl = b.effort === 'auto' ? t.effortAuto : (b.effort || '');
           const label = `${b.shortName}${eLbl && b.effort !== 'auto' ? '·' + eLbl : ''}`;
-          return `<span class="model-route-chip" data-phase="${escapeHtml(b.phase)}" title="${escapeHtml(`${b.displayName}: ${b.requests} ${t.stepsUnit} · ${t.think} ${formatTokens(b.thinkingTokens)} · ${t.reply} ${formatTokens(b.replyTokens)}`)}">${escapeHtml(label)} <b>${b.requests}${escapeHtml(t.stepsUnit)}</b></span>`;
-        }).join('')}</div>`
+          return html`<span class="model-route-chip" data-phase="${b.phase}" title="${`${b.displayName}: ${b.requests} ${t.stepsUnit} · ${t.think} ${formatTokens(b.thinkingTokens)} · ${t.reply} ${formatTokens(b.replyTokens)}`}">${label} <b>${b.requests}${t.stepsUnit}</b></span>`;
+        })}</div>`
       : '';
     let subMetaHtml = '';
     if (sm?.isSubagent) {
       const metaParts = [sm.role, sm.typeName && sm.typeName !== sm.role ? sm.typeName : '', sm.requestedModel ? `${sm.requestedModel}→${v.shortName}` : ''].filter(Boolean);
       const backBtn = sm.parentConversationId && typeof onNavigate === 'function'
-        ? `<button type="button" class="model-parent-link" data-nav-conv="${escapeHtml(sm.parentConversationId)}">← ${escapeHtml(t.backToParent || 'Back to parent')}</button>`
+        ? html`<button type="button" class="model-parent-link" data-nav-conv="${sm.parentConversationId}">← ${t.backToParent || 'Back to parent'}</button>`
         : '';
       if (metaParts.length > 0 || backBtn) {
-        subMetaHtml = `<div class="model-subagent-row"><span class="model-subagent-meta" title="${escapeHtml(metaParts.join(' · '))}">${escapeHtml(metaParts.join(' · '))}</span>${backBtn}</div>`;
+        subMetaHtml = html`<div class="model-subagent-row"><span class="model-subagent-meta" title="${metaParts.join(' · ')}">${metaParts.join(' · ')}</span>${backBtn}</div>`;
       }
     }
 
@@ -1328,12 +1315,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     }
     if (thinkMeta) tipParts.push(`${t.stepThinking}: ${thinkMeta}`);
     setTooltip(container, tipParts.join('\n'));
-    container.innerHTML = `<div class="model-step-top">`
-      + `<div class="model-step-left"><span class="model-phase-pill" data-phase="${escapeHtml(v.phase)}">${escapeHtml(v.phaseLabel)}</span><span class="model-step-name">${escapeHtml(v.shortName)}</span>${v.effortLabel ? `<span class="model-effort-pill" data-effort="${escapeHtml(v.effort)}">${escapeHtml(v.effortLabel)}</span>` : ''}</div>`
-      + (thinkMeta ? `<span class="model-step-think">${escapeHtml(thinkMeta)}</span>` : '')
-      + `</div>`
-      + subMetaHtml
-      + breakdownHtml;
+    setSafeHtml(container, html`<div class="model-step-top"><div class="model-step-left"><span class="model-phase-pill" data-phase="${v.phase}">${v.phaseLabel}</span><span class="model-step-name">${v.shortName}</span>${v.effortLabel ? html`<span class="model-effort-pill" data-effort="${v.effort}">${v.effortLabel}</span>` : ''}</div>${thinkMeta ? html`<span class="model-step-think">${thinkMeta}</span>` : ''}</div>${subMetaHtml}${breakdownHtml}`);
     const navBtn = container.querySelector('[data-nav-conv]');
     if (navBtn && typeof onNavigate === 'function') {
       navBtn.addEventListener('click', (ev) => {
@@ -1486,62 +1468,54 @@ export function createPresentation(turnFactory = createTurnPresentation) {
 
       const detailLines = [];
       if (!agent.exists) {
-        detailLines.push(`<div class="sub-detail-note">${escapeHtml(labels.subagentMissingDb || 'Session log not available locally.')}</div>`);
+        detailLines.push(html`<div class="sub-detail-note">${labels.subagentMissingDb || 'Session log not available locally.'}</div>`);
       } else if (agent.readable === false) {
-        detailLines.push(`<div class="sub-detail-note">${escapeHtml(statusLabel(agent.status))}</div>`);
+        detailLines.push(html`<div class="sub-detail-note">${statusLabel(agent.status)}</div>`);
       } else {
         const modelFull = agent.model?.displayName || modelChipText;
         const reqPrefix = agent.requestedModel ? `${agent.requestedModel} → ` : '';
         detailLines.push(
-          `<div class="sub-detail-kv"><span>${escapeHtml(labels.stepModel)}</span><span class="sub-detail-val" title="${escapeHtml(agent.model?.modelId || modelFull)}">${escapeHtml(reqPrefix + modelFull)}</span></div>`
+          html`<div class="sub-detail-kv"><span>${labels.stepModel}</span><span class="sub-detail-val" title="${agent.model?.modelId || modelFull}">${reqPrefix + modelFull}</span></div>`
         );
         if (agent.model?.modelId && agent.model.modelId !== modelFull) {
-          detailLines.push(`<div class="sub-detail-slug">${escapeHtml(agent.model.modelId)}</div>`);
+          detailLines.push(html`<div class="sub-detail-slug">${agent.model.modelId}</div>`);
         }
         detailLines.push(
-          `<div class="sub-detail-kv"><span>${escapeHtml(labels.subagentType)} · ${escapeHtml(labels.subagentElapsed)}</span><span class="sub-detail-val" data-sub-live-meta="${escapeHtml(id)}">${escapeHtml(agent.typeName)} · ${escapeHtml(statusLabel(agent.status))}${Number.isFinite(agent.durationSec) ? ' · ' + escapeHtml(fmtSubDur(agent.durationSec)) : ''}</span></div>`
+          html`<div class="sub-detail-kv"><span>${labels.subagentType} · ${labels.subagentElapsed}</span><span class="sub-detail-val" data-sub-live-meta="${id}">${agent.typeName} · ${statusLabel(agent.status)}${Number.isFinite(agent.durationSec) ? ' · ' + fmtSubDur(agent.durationSec) : ''}</span></div>`
         );
         const ctxStr = agent.contextTokens > 0
           ? `${formatTokens(agent.contextTokens)}${hasMax ? ' / ' + formatTokens(agent.maxContextTokens) : ''}${ctxPct !== null ? ` (${ctxPct}%)` : ''}`
           : '—';
         const cacheStr = agent.cacheHitPct !== null ? `${labels.cache} ${agent.cacheHitPct}%` : '';
         detailLines.push(
-          `<div class="sub-detail-kv"><span>${escapeHtml(labels.subagentCtx)}</span><span class="sub-detail-val">${escapeHtml([ctxStr, cacheStr].filter(Boolean).join(' · '))}</span></div>`
+          html`<div class="sub-detail-kv"><span>${labels.subagentCtx}</span><span class="sub-detail-val">${[ctxStr, cacheStr].filter(Boolean).join(' · ')}</span></div>`
         );
         const speedStr = Number.isFinite(agent.avgTps) && agent.avgTps > 0 ? `${agent.avgTps.toFixed(1)} tok/s` : '';
         const reqStr = `${agent.requestCount || 0} ${labels.reqsUnit}`;
         detailLines.push(
-          `<div class="sub-detail-kv"><span>${escapeHtml(labels.avgSpeed)} · ${escapeHtml(labels.reqHistoryTab)}</span><span class="sub-detail-val" data-sub-live-speed="${escapeHtml(id)}">${escapeHtml([speedStr, reqStr].filter(Boolean).join(' · '))}</span></div>`
+          html`<div class="sub-detail-kv"><span>${labels.avgSpeed} · ${labels.reqHistoryTab}</span><span class="sub-detail-val" data-sub-live-speed="${id}">${[speedStr, reqStr].filter(Boolean).join(' · ')}</span></div>`
         );
         if (agent.totalTokens > 0) {
           const tokSummary = `${labels.read} ${formatTokens(agent.totalReadTokens)} · ${labels.think} ${formatTokens(agent.totalThinkTokens)} · ${labels.write} ${formatTokens(agent.totalWriteTokens)}`;
           detailLines.push(
-            `<div class="sub-detail-kv"><span>${escapeHtml(labels.subagentTokens)}</span><span class="sub-detail-val">${escapeHtml(tokSummary)}</span></div>`
+            html`<div class="sub-detail-kv"><span>${labels.subagentTokens}</span><span class="sub-detail-val">${tokSummary}</span></div>`
           );
         }
         if (agent.requestError && agent.requestError.kind && agent.requestError.kind !== 'none') {
           const errLabel = labels[`error_${agent.requestError.kind}`] || agent.requestError.kind;
-          detailLines.push(`<div class="sub-detail-err">${escapeHtml(labels.requestFailure)}: ${escapeHtml(errLabel)}</div>`);
+          detailLines.push(html`<div class="sub-detail-err">${labels.requestFailure}: ${errLabel}</div>`);
         }
       }
 
       const nestedHtml = Array.isArray(agent.children) && agent.children.length > 0
-        ? `<div class="sub-nested"><div class="sub-nested-title">${escapeHtml(labels.subagentNested)} (${agent.children.length})</div>${agent.children.map(c => renderAgentItem(c, depth + 1)).join('')}</div>`
+        ? html`<div class="sub-nested"><div class="sub-nested-title">${labels.subagentNested} (${agent.children.length})</div>${agent.children.map(c => renderAgentItem(c, depth + 1))}</div>`
         : '';
 
       const navAction = onNavigate
-        ? `<div class="sub-detail-actions"><button type="button" class="sub-open-btn" data-nav-conv="${escapeHtml(id)}"><span>${escapeHtml(labels.openSubagent || 'Open session')}</span><span aria-hidden="true">↗</span></button></div>`
+        ? html`<div class="sub-detail-actions"><button type="button" class="sub-open-btn" data-nav-conv="${id}"><span>${labels.openSubagent || 'Open session'}</span><span aria-hidden="true">↗</span></button></div>`
         : '';
 
-      return `<div class="sub-item${depth > 0 ? ' sub-item-nested' : ''}">`
-        + `<button type="button" class="sub-row" data-sub-toggle="${escapeHtml(id)}" aria-expanded="${isOpen ? 'true' : 'false'}" title="${escapeHtml(rowTip)}">`
-        + `<span class="sub-dot" data-status="${escapeHtml(agent.status)}" aria-hidden="true"></span>`
-        + `<span class="sub-role">${escapeHtml(agent.role)}</span>`
-        + `<span class="sub-mtag" data-phase="${escapeHtml(modelPhase)}">${escapeHtml(modelChipText)}</span>`
-        + `<span class="sub-stat"><span data-sub-live-stat="${escapeHtml(id)}">${escapeHtml(rightStat)}</span><span class="sub-chev" aria-hidden="true">▾</span></span>`
-        + `</button>`
-        + `<div class="sub-detail" data-sub-detail="${escapeHtml(id)}"${isOpen ? '' : ' hidden'}>${detailLines.join('')}${nestedHtml}${navAction}</div>`
-        + `</div>`;
+      return html`<div class="sub-item${depth > 0 ? ' sub-item-nested' : ''}"><button type="button" class="sub-row" data-sub-toggle="${id}" aria-expanded="${isOpen ? 'true' : 'false'}" title="${rowTip}"><span class="sub-dot" data-status="${agent.status}" aria-hidden="true"></span><span class="sub-role">${agent.role}</span><span class="sub-mtag" data-phase="${modelPhase}">${modelChipText}</span><span class="sub-stat"><span data-sub-live-stat="${id}">${rightStat}</span><span class="sub-chev" aria-hidden="true">▾</span></span></button><div class="sub-detail" data-sub-detail="${id}"${isOpen ? '' : rawHtml(' hidden')}>${detailLines}${nestedHtml}${navAction}</div></div>`;
     };
 
     const renderWorkflowGroup = (wf) => {
@@ -1557,31 +1531,20 @@ export function createPresentation(turnFactory = createTurnPresentation) {
         modelChips ? `${labels.stepModel}: ${modelChips}` : '',
       ].filter(Boolean).join('\n');
 
-      return `<div class="sub-item sub-wf-group">`
-        + `<button type="button" class="sub-row sub-wf-row" data-wf-toggle="${escapeHtml(wf.id)}" aria-expanded="${isOpen ? 'true' : 'false'}" title="${escapeHtml(wfTip)}">`
-        + `<span class="sub-dot" data-status="${escapeHtml(wf.status)}" aria-hidden="true"></span>`
-        + `<span class="sub-role">${escapeHtml(wf.title)}</span>`
-        + `<span class="sub-mtag" data-phase="workflow">${escapeHtml(modelChips || countText)}</span>`
-        + `<span class="sub-stat">${escapeHtml(String(wf.totalCount))}<span class="sub-chev" aria-hidden="true">▾</span></span>`
-        + `</button>`
-        + `<div class="sub-wf-body" data-wf-body="${escapeHtml(wf.id)}"${isOpen ? '' : ' hidden'}>`
-        + (wf.agents || []).map(a => renderAgentItem(a, 1)).join('')
-        + `</div>`
-        + `</div>`;
+      return html`<div class="sub-item sub-wf-group"><button type="button" class="sub-row sub-wf-row" data-wf-toggle="${wf.id}" aria-expanded="${isOpen ? 'true' : 'false'}" title="${wfTip}"><span class="sub-dot" data-status="${wf.status}" aria-hidden="true"></span><span class="sub-role">${wf.title}</span><span class="sub-mtag" data-phase="workflow">${modelChips || countText}</span><span class="sub-stat">${String(wf.totalCount)}<span class="sub-chev" aria-hidden="true">▾</span></span></button><div class="sub-wf-body" data-wf-body="${wf.id}"${isOpen ? '' : rawHtml(' hidden')}>${(wf.agents || []).map(a => renderAgentItem(a, 1))}</div></div>`;
     };
 
     const runningBadge = subagents.runningCount > 0
-      ? `<span class="sub-running-badge">${escapeHtml((labels.subagentsRunning || '{n} running').replace('{n}', String(subagents.runningCount)))}</span>`
+      ? html`<span class="sub-running-badge">${(labels.subagentsRunning || '{n} running').replace('{n}', String(subagents.runningCount))}</span>`
       : '';
     const countLabel = `${subagents.totalCount || 0}${subagents.truncated ? '+' : ''}`;
-    const headCount = `<span class="sub-count-badge">${escapeHtml(countLabel)}</span>`;
-    const bodyHtml = [
+    const headCount = html`<span class="sub-count-badge">${countLabel}</span>`;
+    const bodyItems = [
       ...items.map(item => renderAgentItem(item, 0)),
       ...workflows.map(wf => renderWorkflowGroup(wf)),
-    ].join('');
+    ];
 
-    container.innerHTML = `<div class="sub-head"><div class="sub-head-left"><span class="quota-group-title">${escapeHtml(labels.subagentsSection || 'Subagents')}</span>${headCount}</div>${runningBadge}</div>`
-      + `<div class="sub-list">${bodyHtml}</div>`;
+    setSafeHtml(container, html`<div class="sub-head"><div class="sub-head-left"><span class="quota-group-title">${labels.subagentsSection || 'Subagents'}</span>${headCount}</div>${runningBadge}</div><div class="sub-list">${bodyItems}</div>`);
 
     const listEl = container.querySelector('.sub-list');
     if (listEl && prevScroll > 0) listEl.scrollTop = prevScroll;
@@ -1862,7 +1825,12 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     };
   }
 
-  return { version: 85, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, resolveActiveStepModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, renderSubagentsSection, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
+  return { version, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, html, rawHtml, safeSvg, setSafeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, resolveActiveStepModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, renderSubagentsSection, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 85) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const PRESENTATION_VERSION = createHash('sha256')
+  .update(`${createPresentation.toString()}\n${createTurnPresentation.toString()}`)
+  .digest('hex')
+  .slice(0, 12);
+
+export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== ${JSON.stringify(PRESENTATION_VERSION)}) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()}, ${JSON.stringify(PRESENTATION_VERSION)});`;

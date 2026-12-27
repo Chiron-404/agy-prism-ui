@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const PLUGIN_VERSION = (() => {
   try {
@@ -8,7 +9,10 @@ const PLUGIN_VERSION = (() => {
   }
 })();
 
-export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION === 'string' ? PLUGIN_VERSION : '') {
+export function createHeatmapRenderer(
+  defaultVersion = typeof PLUGIN_VERSION === 'string' ? PLUGIN_VERSION : '',
+  version = typeof HEATMAP_UI_VERSION === 'string' ? HEATMAP_UI_VERSION : '',
+) {
   const fallbackVer = String(defaultVersion || '').replace(/^v/i, '');
   const THEMES = {
     blue: {
@@ -536,6 +540,48 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
       .replaceAll("'", '&#39;');
   }
 
+  const SAFE_HTML = Symbol.for('agyPrism.safeHtml');
+  const rawHtml = (v) => Object.freeze({ [SAFE_HTML]: true, value: v == null ? '' : String(v) });
+  const isSafeHtml = (v) => Boolean(v && typeof v === 'object' && v[SAFE_HTML] === true);
+  function safeCssColor(color, fallback = 'transparent') {
+    const s = String(color || '').trim();
+    return /^(?:#[0-9a-fA-F]{3,8}|(?:rgb|rgba|hsl|hsla)\([0-9.,%\s/+-]+\)|var\(--[a-zA-Z0-9_-]+(?:,\s*#[0-9a-fA-F]{3,8})?\)|transparent|currentColor)$/.test(s)
+      ? s
+      : fallback;
+  }
+  function html(strings, ...values) {
+    let out = '';
+    for (let i = 0; i < strings.length; i++) {
+      out += strings[i];
+      if (i >= values.length) continue;
+      const v = values[i];
+      if (v == null || v === false) continue;
+      if (Array.isArray(v)) {
+        for (const item of v) {
+          if (item == null || item === false) continue;
+          out += isSafeHtml(item) ? item.value : esc(item);
+        }
+      } else {
+        out += isSafeHtml(v) ? v.value : esc(v);
+      }
+    }
+    return rawHtml(out);
+  }
+  function clearEl(el) {
+    if (!el) return;
+    if (typeof el.replaceChildren === 'function') el.replaceChildren();
+    else el.textContent = '';
+  }
+  function setSafeHtml(el, content) {
+    if (!el) return;
+    const markup = isSafeHtml(content) ? content.value : esc(content ?? '');
+    if (!markup) {
+      clearEl(el);
+      return;
+    }
+    el.innerHTML = markup;
+  }
+
   function fmtTok(n) {
     const v = Number(n) || 0;
     if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
@@ -1040,14 +1086,14 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
         }`;
   }
 
-  function buildDayPopInner(day, palette, lang = 'zh-CN') {
+  function buildDayPopSafe(day, palette, lang = 'zh-CN') {
     const t = Math.max(0, Number(day.t) || 0);
     const i = Math.max(0, Number(day.i) || 0);
     const c = Math.max(0, Number(day.c) || 0);
     const o = Math.max(0, Number(day.o) || 0);
     const sum = Math.max(1, i + c + o);
     const hitPct = i + c > 0 ? ((c / (i + c)) * 100).toFixed(1) : '0.0';
-    const dotColor = palette[Math.max(0, Math.min(palette.length - 1, day.l || 0))] || palette[0];
+    const dotColor = safeCssColor(palette[Math.max(0, Math.min(palette.length - 1, day.l || 0))] || palette[0]);
     const wk = getWeekdayLabel(day.d, lang);
     const convCount = Math.max(0, Number(day.n) || 0);
     const reqs = Math.max(0, Number(day.r ?? day.reqs) || 0);
@@ -1062,22 +1108,18 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
 
     const cells = t > 0
       ? [
-          `<div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpInput'))}</span><span class="hm-dp-v">${esc(fmtTok(i))}</span></div>`,
-          ...(c > 0 ? [`<div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpCache'))}</span><span class="hm-dp-v">${esc(cacheText)}</span></div>`] : []),
-          `<div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpOutput'))}</span><span class="hm-dp-v">${esc(outText)}</span></div>`,
-          ...(costLabel ? [`<div class="hm-dp-cell"><span class="hm-dp-k">${esc(hmT(lang, 'dpEstCost'))}</span><span class="hm-dp-v">${esc(costLabel)}</span></div>`] : []),
+          html`<div class="hm-dp-cell"><span class="hm-dp-k">${hmT(lang, 'dpInput')}</span><span class="hm-dp-v">${fmtTok(i)}</span></div>`,
+          ...(c > 0 ? [html`<div class="hm-dp-cell"><span class="hm-dp-k">${hmT(lang, 'dpCache')}</span><span class="hm-dp-v">${cacheText}</span></div>`] : []),
+          html`<div class="hm-dp-cell"><span class="hm-dp-k">${hmT(lang, 'dpOutput')}</span><span class="hm-dp-v">${outText}</span></div>`,
+          ...(costLabel ? [html`<div class="hm-dp-cell"><span class="hm-dp-k">${hmT(lang, 'dpEstCost')}</span><span class="hm-dp-v">${costLabel}</span></div>`] : []),
         ]
       : [];
 
-    return `<div class="hm-dp-head">`
-      + `  <div class="hm-dp-date-wrap"><span class="hm-dp-dot" style="background:${dotColor}"></span><span class="hm-dp-date">${esc(day.d)}</span>${wk ? `<span class="hm-dp-wk">${esc(wk)}</span>` : ''}</div>`
-      + `  <button type="button" class="hm-dp-close" data-hm-dp-close aria-label="${esc(hmT(lang, 'close'))}">×</button>`
-      + `</div>`
-      + `<div class="hm-dp-hero"><span class="hm-dp-total">${esc(fmtTok(t))}</span><span class="hm-dp-sub">${esc(subParts.join(' · '))}</span></div>`
-      + (t > 0
-          ? `<div class="hm-dp-bar"><span class="hm-dp-seg-in" style="width:${(i / sum * 100).toFixed(1)}%"></span><span class="hm-dp-seg-ca" style="width:${(c / sum * 100).toFixed(1)}%"></span><span class="hm-dp-seg-out" style="width:${(o / sum * 100).toFixed(1)}%"></span></div>`
-          : '')
-      + (cells.length ? `<div class="hm-dp-grid">${cells.join('')}</div>` : '');
+    return html`<div class="hm-dp-head">  <div class="hm-dp-date-wrap"><span class="hm-dp-dot" style="background:${dotColor}"></span><span class="hm-dp-date">${day.d}</span>${wk ? html`<span class="hm-dp-wk">${wk}</span>` : ''}</div>  <button type="button" class="hm-dp-close" data-hm-dp-close aria-label="${hmT(lang, 'close')}">×</button></div><div class="hm-dp-hero"><span class="hm-dp-total">${fmtTok(t)}</span><span class="hm-dp-sub">${subParts.join(' · ')}</span></div>${t > 0 ? html`<div class="hm-dp-bar"><span class="hm-dp-seg-in" style="width:${(i / sum * 100).toFixed(1)}%"></span><span class="hm-dp-seg-ca" style="width:${(c / sum * 100).toFixed(1)}%"></span><span class="hm-dp-seg-out" style="width:${(o / sum * 100).toFixed(1)}%"></span></div>` : ''}${cells.length ? html`<div class="hm-dp-grid">${cells}</div>` : ''}`;
+  }
+
+  function buildDayPopInner(day, palette, lang = 'zh-CN') {
+    return buildDayPopSafe(day, palette, lang).value;
   }
 
   function bindDayPopover(root, containerEl, cells, attrName, palette, onHover, lang = 'zh-CN') {
@@ -1105,7 +1147,7 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
     const hideTip = () => {
       if (tip) {
         tip.hidden = true;
-        tip.innerHTML = '';
+        clearEl(tip);
       }
       if (pop.hidden) restoreHostZ();
     };
@@ -1113,14 +1155,10 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
     const showTipForCell = (cell, day) => {
       if (!tip || !pop.hidden) return;
       raiseHostZ(20);
-      const dotColor = palette[Math.max(0, Math.min(palette.length - 1, day.l || 0))] || palette[0];
+      const dotColor = safeCssColor(palette[Math.max(0, Math.min(palette.length - 1, day.l || 0))] || palette[0]);
       const convCount = Math.max(0, Number(day.n) || 0);
       const convText = fmtCountUnit(convCount, 'convsUnit', lang);
-      tip.innerHTML = `<span class="hm-ht-dot" style="background:${dotColor}"></span>`
-        + `<span>${esc(day.d)}</span>`
-        + `<span class="hm-ht-sep">·</span>`
-        + `<span class="hm-ht-val">${esc(fmtTok(day.t))}</span>`
-        + `<span class="hm-ht-sub">· ${esc(convText)}</span>`;
+      setSafeHtml(tip, html`<span class="hm-ht-dot" style="background:${dotColor}"></span><span>${day.d}</span><span class="hm-ht-sep">·</span><span class="hm-ht-val">${fmtTok(day.t)}</span><span class="hm-ht-sub">· ${convText}</span>`);
       tip.hidden = false;
       const cRect = containerEl.getBoundingClientRect();
       const sRect = cell.getBoundingClientRect();
@@ -1138,7 +1176,7 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
 
     const closePop = () => {
       pop.hidden = true;
-      pop.innerHTML = '';
+      clearEl(pop);
       restoreHostZ();
       if (openCell) {
         openCell.removeAttribute('data-selected');
@@ -1156,7 +1194,7 @@ export function createHeatmapRenderer(defaultVersion = typeof PLUGIN_VERSION ===
       openCell = cell;
       cell.setAttribute('data-selected', 'true');
       raiseHostZ(30);
-      pop.innerHTML = buildDayPopInner(day, palette, lang);
+      setSafeHtml(pop, buildDayPopSafe(day, palette, lang));
       pop.hidden = false;
 
       const cRect = containerEl.getBoundingClientRect();
@@ -2045,7 +2083,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
       + `</div>`
       + `<div class="hm-controls">`
       + `  <div class="hm-seg" role="tablist">${sources.map(([k, lbl]) => {
-          const cnt = data?.counts?.[k] ?? 0;
+          const cnt = Math.max(0, Number(data?.counts?.[k]) || 0);
           return `<button type="button" class="hm-src-btn" data-hm-src="${k}" data-active="${activeSource === k}">${esc(lbl)}${cnt > 0 && k !== 'all' ? ` (${cnt})` : ''}</button>`;
         }).join('')}</div>`
       + `  <div class="hm-palettes"><span>${esc(hmT(lang, 'palette'))}</span>${Object.entries(THEMES).map(([k, th]) => `<button type="button" class="hm-swatch" data-hm-theme="${k}" data-active="${themeName === k}" style="background-image:${th.swatch}" title="${esc(th.label)}"></button>`).join('')}</div>`
@@ -2062,7 +2100,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
       + `    </div>`
       + `  </div>`
       + `  <div class="hm-card" title="${esc(hmFmt(lang, 'kpiLongestTitle', { max: activity.longestStreak || 0 }))}"><div class="hm-kpi-label">${esc(hmT(lang, 'kpiActiveStreak'))}</div><div class="hm-kpi-val">${esc(activeDaysVal)}</div><div class="hm-kpi-sub">${esc(hmFmt(lang, 'kpiCurStreak', { cur: activity.currentStreak || 0, max: activity.longestStreak || 0 }))}</div></div>`
-      + `  <div class="hm-card"><div class="hm-kpi-label">${esc(hmT(lang, 'kpiTotalConvs'))}</div><div class="hm-kpi-val">${totals.conversationCount || 0}</div><div class="hm-kpi-sub">${esc(hmFmt(lang, 'kpiMainConvs', { main: totals.mainCount || 0, sub: totals.subagentCount || 0 }))}</div></div>`
+      + `  <div class="hm-card"><div class="hm-kpi-label">${esc(hmT(lang, 'kpiTotalConvs'))}</div><div class="hm-kpi-val">${Math.max(0, Number(totals.conversationCount) || 0)}</div><div class="hm-kpi-sub">${esc(hmFmt(lang, 'kpiMainConvs', { main: Math.max(0, Number(totals.mainCount) || 0), sub: Math.max(0, Number(totals.subagentCount) || 0) }))}</div></div>`
       + `  <div class="hm-card"><div class="hm-kpi-label">${esc(hmT(lang, 'kpiPeakDay'))}</div><div class="hm-kpi-val">${esc(activity.peakDay ? fmtTok(activity.peakDay.t) : '0')}</div><div class="hm-kpi-sub">${esc(hmFmt(lang, 'kpiCacheHit', { pct: (Number(totals.cacheHitRate) || 0).toFixed(1), day: peakDaySuffix }))}</div></div>`
       + `</div>`
       + `<div class="hm-card" data-hm-full-card style="position:relative">`
@@ -2430,7 +2468,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
     root._tipDispose?.();
     root._tipDispose = null;
 
-    root.innerHTML = buildFullHtml(data, {
+    setSafeHtml(root, rawHtml(buildFullHtml(data, {
       source: state.source,
       themeName: state.theme,
       dark,
@@ -2441,7 +2479,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
       updateStatus: callbacks.updateStatus || null,
       updOpen: state.updOpen,
       hasUpdateControl,
-    });
+    })));
 
     const fullCard = root.querySelector('[data-hm-full-card]');
     const themeObj = THEMES[state.theme] || THEMES[DEFAULT_THEME];
@@ -2619,7 +2657,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
     root._tipDispose?.();
     root._tipDispose = null;
 
-    root.innerHTML = buildHomeHtml(data, { themeName, dark, collapsed: curCollapsed, updateStatus: callbacks.updateStatus || null, prefs: callbacks.prefs || null });
+    setSafeHtml(root, rawHtml(buildHomeHtml(data, { themeName, dark, collapsed: curCollapsed, updateStatus: callbacks.updateStatus || null, prefs: callbacks.prefs || null })));
     root._tipDispose = globalThis.__agyPrismPresentation?.bindOpticalTooltips?.(root) || null;
 
     let curData = data;
@@ -2764,7 +2802,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
         toggleBtn.title = nextCollapsed ? hmT(activeLang, 'homeExpandTitle') : hmT(activeLang, 'homeCollapseTitle');
         toggleBtn.setAttribute('aria-expanded', String(!nextCollapsed));
       }
-      bodyEl.innerHTML = buildHomeBodyHtml(nextBucket, { themeName, dark, collapsed: nextCollapsed, lang: activeLang });
+      setSafeHtml(bodyEl, rawHtml(buildHomeBodyHtml(nextBucket, { themeName, dark, collapsed: nextCollapsed, lang: activeLang })));
       bindHomeCells(getHomeCells(nextBucket, nextCollapsed), nextBucket);
       const updSt = curCallbacks?.updateStatus;
       const showUpd = Boolean(updSt?.updateAvailable && updSt?.actionKind === 'upgrade' && updSt?.latest?.tag);
@@ -2897,7 +2935,7 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   }
 
   return {
-    version: 41,
+    version,
     SUPPORTED_HM_LOCALES,
     HM_I18N,
     resolveHmLang,
@@ -2916,4 +2954,9 @@ ${globalThis.__agyPrismPresentation?.OPTICAL_TOOLTIP_CSS || ''}
   };
 }
 
-export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== 41) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})(${JSON.stringify(PLUGIN_VERSION)});`;
+export const HEATMAP_UI_VERSION = createHash('sha256')
+  .update(`${createHeatmapRenderer.toString()}\n${PLUGIN_VERSION}`)
+  .digest('hex')
+  .slice(0, 12);
+
+export const getHeatmapRendererScript = () => `if (globalThis.__agyPrismHeatmapUI?.version !== ${JSON.stringify(HEATMAP_UI_VERSION)}) globalThis.__agyPrismHeatmapUI = (${createHeatmapRenderer.toString()})(${JSON.stringify(PLUGIN_VERSION)}, ${JSON.stringify(HEATMAP_UI_VERSION)});`;

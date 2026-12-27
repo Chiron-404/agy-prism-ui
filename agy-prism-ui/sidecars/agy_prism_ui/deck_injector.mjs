@@ -10,8 +10,9 @@ import { getOpticalThemeScript } from './optical_theme.mjs';
 import { getOverviewRendererScript } from './overview_ui.mjs';
 import { getHostSelectorsScript } from './host_selectors.mjs';
 import { getRuntimeScope, normalizeScope, resolveCdpPortFile } from './wsl_env.mjs';
+import { debugCatch } from './debug.mjs';
 
-const { escapeHtml, formatTokens, appearance, formatReset, cacheView } = createPresentation();
+const { escapeHtml, html, rawHtml, safeSvg, setSafeHtml, formatTokens, appearance, formatReset, cacheView } = createPresentation();
 
 const INTERVAL_MS = 1000;
 const SCOPE_LEASE_MS = 15000;
@@ -366,11 +367,11 @@ function pageMount(d, mountOpts = {}) {
   }
 
   // Upgrade or initialize DOM structure in-place
-  if (root.getAttribute('data-deck-ver') !== '135') {
+  if (root.getAttribute('data-deck-ver') !== DECK_DOM_VERSION) {
     release(root);
     root._pinnedGroup = null;
     root.removeAttribute('data-pinned');
-    root.setAttribute('data-deck-ver', '135');
+    root.setAttribute('data-deck-ver', DECK_DOM_VERSION);
     root._speedActivity = null;
     root._motionPrev = null;
     root._layoutSig = '';
@@ -396,7 +397,7 @@ function pageMount(d, mountOpts = {}) {
       '-webkit-font-smoothing: antialiased',
     ].join(';');
 
-    root.innerHTML = `
+    setSafeHtml(root, rawHtml(`
       <style>
         #deck-metrics-strip, #deck-metrics-strip * { box-sizing: border-box; }
         #deck-metrics-strip .dk-grp {
@@ -1052,7 +1053,7 @@ function pageMount(d, mountOpts = {}) {
           <div class="dk-error-diagnostic" data-request-error="diagnostic"></div>
         </div>
       </div>
-    `;
+    `));
 
     // Only native layout integration stays outside the shadow boundary.
     let nativeStyle = document.getElementById('agy-prism-native-layout');
@@ -1856,7 +1857,7 @@ function pageMount(d, mountOpts = {}) {
   setStyle(ctxIconSvg, 'color', d.ctxIconColor || '');
   if (dotCached && dotCached._agyLastSvg !== d.cacheIconSvg) {
     dotCached._agyLastSvg = d.cacheIconSvg;
-    dotCached.innerHTML = d.cacheIconSvg;
+    setSafeHtml(dotCached, safeSvg(d.cacheIconSvg));
   }
   const valCacheHitEl = root.querySelector('[data-el="valCacheHitEl"]');
   if (valCacheHitEl) {
@@ -1876,7 +1877,7 @@ function pageMount(d, mountOpts = {}) {
   const quotaPop = root.querySelector('[data-el="quotaPop"]');
   if (quotaPop && quotaPop._agyLastHtml !== d.quotaHtml) {
     quotaPop._agyLastHtml = d.quotaHtml;
-    quotaPop.innerHTML = d.quotaHtml;
+    setSafeHtml(quotaPop, rawHtml(d.quotaHtml));
   }
   presentation.apply(root, d.prefs);
   applyModelQuota();
@@ -2001,8 +2002,7 @@ function toView(d, options = {}) {
     const activeColor = activeBucket
       ? quotaColor(activeFraction)
       : 'var(--muted-foreground, #8e8e93)';
-    quotaHtml += '<div class="dk-q-group" data-pool="' + escapeHtml(rawName) + '">';
-    quotaHtml += '<div class="dk-q-title">' + escapeHtml(title) + '<span class="dk-q-active" style="color:' + activeColor + '" aria-hidden="true"></span></div>';
+    const quotaRows = [];
     const buckets = [...(g.buckets || [])].sort(
       (a, b) => (windowOrder[a.window] ?? 2) - (windowOrder[b.window] ?? 2)
     );
@@ -2024,22 +2024,19 @@ function toView(d, options = {}) {
       if (hasFrac && b.window === '5h') q5h = pctStr;
       if (hasFrac && b.window === 'weekly') qWk = pctStr;
 
-      quotaHtml += '<div class="dk-q-row" data-quota-tooltip="' + escapeHtml(JSON.stringify({ pool: title, window: b.window, displayName: b.displayName, remainingFraction: b.remainingFraction, resetTime: b.resetTime })) + '">';
       const labelKey = b.window === 'weekly' ? 'weekly' : b.window === '5h' ? 'fiveHours' : '';
       const color = hasFrac ? quotaColor(pctLeft / 100) : 'var(--muted-foreground, #8e8e93)';
       const indicator = !hasFrac
         ? (appearance(d.prefs).quotaIndicator === 'bar'
-            ? '<span class="dk-q-meter"><span style="width:0%;background:' + color + '"></span></span>'
-            : makeRingSvg(null))
+            ? html`<span class="dk-q-meter"><span style="width:0%;background:${color}"></span></span>`
+            : safeSvg(makeRingSvg(null)))
         : appearance(d.prefs).quotaIndicator === 'bar'
-          ? '<span class="dk-q-meter"><span style="width:' + Math.max(0, Math.min(100, pctLeft)) + '%;background:' + color + '"></span></span>'
-          : makeRingSvg(b.remainingFraction);
-      quotaHtml += '  <span class="dk-q-label"' + (labelKey ? ' data-i18n="' + labelKey + '"' : '') + '>' + escapeHtml(baseLabel) + '</span>';
-      quotaHtml += '  <span class="dk-q-right"><span class="dk-q-pct notranslate" translate="no">' + pctStr + '</span>' + indicator + '</span>';
-      quotaHtml += '  <span class="dk-q-mid notranslate" translate="no">' + escapeHtml(resetShort) + '</span>';
-      quotaHtml += '</div>';
+          ? html`<span class="dk-q-meter"><span style="width:${Math.max(0, Math.min(100, pctLeft))}%;background:${color}"></span></span>`
+          : safeSvg(makeRingSvg(b.remainingFraction));
+      const tipJson = JSON.stringify({ pool: title, window: b.window, displayName: b.displayName, remainingFraction: b.remainingFraction, resetTime: b.resetTime });
+      quotaRows.push(html`<div class="dk-q-row" data-quota-tooltip="${tipJson}">  <span class="dk-q-label"${labelKey ? html` data-i18n="${labelKey}"` : ''}>${baseLabel}</span>  <span class="dk-q-right"><span class="dk-q-pct notranslate" translate="no">${pctStr}</span>${indicator}</span>  <span class="dk-q-mid notranslate" translate="no">${resetShort}</span></div>`);
     }
-    quotaHtml += '</div>';
+    quotaHtml += html`<div class="dk-q-group" data-pool="${rawName}"><div class="dk-q-title">${title}<span class="dk-q-active" style="color:${activeColor}" aria-hidden="true"></span></div>${quotaRows}</div>`.value;
     quotaSummaryGroups.push({ title, rawName, modelsInGroup, q5h, qWk });
   }
 
@@ -2356,15 +2353,41 @@ function installRuntime(owner, hash, scope = 'local', webPort = 0, forceTakeover
     const row = existing || document.createElement('div');
     row.className = 'flex items-center gap-1 text-sm text-muted-foreground';
     row.setAttribute('data-agy-conv-tokens', cid);
-    row.innerHTML =
-      '<span class="shrink-0 flex items-center">' +
-      '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<ellipse cx="8" cy="4.2" rx="5" ry="2.1"/>' +
-      '<path d="M3 4.2v3.6c0 1.16 2.24 2.1 5 2.1s5-.94 5-2.1V4.2"/>' +
-      '<path d="M3 7.8v3.8c0 1.16 2.24 2.1 5 2.1s5-.94 5-2.1V7.8"/>' +
-      '</svg></span>' +
-      '<span class="truncate">' + escapeHtml(label) + '</span>';
-    if (!existing) metaList.appendChild(row);
+    const existingText = existing ? row.querySelector('.truncate') : null;
+    const existingSvg = existing ? row.querySelector('svg') : null;
+    if (existingText && existingSvg) {
+      existingText.textContent = label;
+    } else {
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'shrink-0 flex items-center';
+      const svgNs = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNs, 'svg');
+      svg.setAttribute('width', '14');
+      svg.setAttribute('height', '14');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.3');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      const ell = document.createElementNS(svgNs, 'ellipse');
+      ell.setAttribute('cx', '8');
+      ell.setAttribute('cy', '4.2');
+      ell.setAttribute('rx', '5');
+      ell.setAttribute('ry', '2.1');
+      const p1 = document.createElementNS(svgNs, 'path');
+      p1.setAttribute('d', 'M3 4.2v3.6c0 1.16 2.24 2.1 5 2.1s5-.94 5-2.1V4.2');
+      const p2 = document.createElementNS(svgNs, 'path');
+      p2.setAttribute('d', 'M3 7.8v3.8c0 1.16 2.24 2.1 5 2.1s5-.94 5-2.1V7.8');
+      svg.append(ell, p1, p2);
+      iconWrap.appendChild(svg);
+      const textSpan = document.createElement('span');
+      textSpan.className = 'truncate';
+      textSpan.textContent = label;
+      row.replaceChildren(iconWrap, textSpan);
+      if (!existing) metaList.appendChild(row);
+    }
   };
 
   const renderHeatmapViews = () => {
@@ -2552,13 +2575,7 @@ function installRuntime(owner, hash, scope = 'local', webPort = 0, forceTakeover
       }
       if (navBtn.dataset.iconVer !== HM_NAV_ICON_VER) {
         navBtn.dataset.iconVer = HM_NAV_ICON_VER;
-        navBtn.innerHTML =
-          '<span class="shrink-0 flex items-center"><span class="flex shrink-0 [&amp;_svg]:size-4">' +
-          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-          '<rect x="3.5" y="3.5" width="17" height="17" rx="2.75"/>' +
-          '<path d="M8.5 16v-4.5M12 16V8.5M15.5 16v-3"/>' +
-          '</svg></span></span>' +
-          '<span class="truncate">Insights</span>';
+        setSafeHtml(navBtn, html`<span class="shrink-0 flex items-center"><span class="flex shrink-0 [&_svg]:size-4">${safeSvg('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2.75"/><path d="M8.5 16v-4.5M12 16V8.5M15.5 16v-3"/></svg>')}</span></span><span class="truncate">Insights</span>`);
       }
       const nextCls = heatmapOpen ? HM_NAV_ACTIVE_CLS : HM_NAV_IDLE_CLS;
       if (navBtn.className !== nextCls) navBtn.className = nextCls;
@@ -3186,6 +3203,11 @@ export function evaluatePageOwnership(probe, {
   return { action: 'claim', reason: 'eligible', convId, myConvOwned, foreignPort };
 }
 
+export const DECK_DOM_VERSION = createHash('sha256')
+  .update(pageMount.toString())
+  .digest('hex')
+  .slice(0, 12);
+
 export function buildRuntimeBundle(owner = INSTANCE_TS, scope = 'local', options = {}) {
   const normScope = normalizeScope(scope);
   const webPort = Number(options?.webPort) || 0;
@@ -3195,9 +3217,9 @@ export function buildRuntimeBundle(owner = INSTANCE_TS, scope = 'local', options
   const expectedPath = typeof options?.expectedPath === 'string' ? options.expectedPath : '';
   const scopeLeaseMs = Number.isFinite(options?.scopeLeaseMs) ? options.scopeLeaseMs : SCOPE_LEASE_MS;
   const functions = [fmtK, fmtColK, quotaColor, makeRingSvg, formatGroupTitle, resolveHeatmapNavPlacement, flattenSubagentsList, isSubagentComposerEl, resolveSubagentPaneInfo, synthesizeSubagentSnapshotFromNode, toView, pageMount, installRuntime].map(fn => fn.toString()).join('\n');
-  const source = getHostSelectorsScript() + '\n' + getPresentationScript() + '\n' + getHeatmapRendererScript() + '\n' + getOpticalThemeScript() + '\n' + getOverviewRendererScript() + '\n' + functions;
+  const source = getHostSelectorsScript() + '\n' + getPresentationScript() + '\n' + getHeatmapRendererScript() + '\n' + getOpticalThemeScript() + '\n' + getOverviewRendererScript() + '\n' + DECK_DOM_VERSION + '\n' + functions;
   const hash = createHash('sha256').update(source).digest('hex').slice(0, 16);
-  const code = `(()=>{const INSTANCE_TS=${Number(owner)};const SCOPE=${JSON.stringify(normScope)};const WEB_PORT=${webPort};const FORCE_TAKEOVER=${forceTakeover};const TAKEOVER_REASON=${JSON.stringify(takeoverReason)};const EXPECTED_PREV_OWNER=${expectedPrevOwner};const EXPECTED_PATH=${JSON.stringify(expectedPath)};const _d=globalThis.__agyPrismDeck;if(_d){if(_d.scope&&_d.scope!==SCOPE){const _ts=typeof _d.lastPingAt==='number'?_d.lastPingAt:(_d.__agyLegacyWatch?Math.max(_d.__agyLegacyObservedAt||0,_d.__agyLegacyPingAt||0):null);const _stale=typeof _ts==='number'&&(Date.now()-_ts>${scopeLeaseMs});let _allow=_stale;if(!_allow&&FORCE_TAKEOVER){if(EXPECTED_PREV_OWNER&&_d.owner!==EXPECTED_PREV_OWNER){_allow=false;}else if(TAKEOVER_REASON==='authoritative_conv'){_allow=!_d.ownsActiveConv&&(!EXPECTED_PATH||String(location.pathname||'').toLowerCase()===EXPECTED_PATH.toLowerCase());}else if(TAKEOVER_REASON==='authoritative_iframe'){const _vp=[],_ap=[];for(const _f of document.querySelectorAll('iframe[src^="plugin://agy-prism-ui--agy_prism_ui-"]')){const _m=/^plugin:\\/\\/agy-prism-ui--agy_prism_ui-(\\d+)\\//i.exec(_f.getAttribute('src')||_f.src||'');if(!_m)continue;const _p=Number(_m[1]);if(!_ap.includes(_p))_ap.push(_p);const _h=Boolean(_f.hidden||_f.getAttribute?.('aria-hidden')==='true'||_f.style?.display==='none'||_f.closest?.('[hidden],[aria-hidden="true"]'));if(!_h&&!_vp.includes(_p))_vp.push(_p);}const _ps=_vp.length?_vp:_ap;_allow=!_d.ownsActiveConv&&WEB_PORT>0&&_ps.length===1&&_ps[0]===WEB_PORT;}else if(!TAKEOVER_REASON){_allow=true;}}if(!_allow)return 'other_scope';}else if(_d.owner>INSTANCE_TS){return 'superseded';}}if(globalThis.__agyPrismDeck){try{globalThis.__agyPrismDeck.dispose();}catch{}}${getHostSelectorsScript()}\n${getPresentationScript()}\n${getHeatmapRendererScript()}\n${getOpticalThemeScript()}\n${getOverviewRendererScript()}\nconst {escapeHtml,formatTokens,appearance,formatReset,cacheView}=globalThis.__agyPrismPresentation;\n${functions}\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)},SCOPE,WEB_PORT,FORCE_TAKEOVER,${scopeLeaseMs});})()`;
+  const code = `(()=>{const INSTANCE_TS=${Number(owner)};const SCOPE=${JSON.stringify(normScope)};const WEB_PORT=${webPort};const FORCE_TAKEOVER=${forceTakeover};const TAKEOVER_REASON=${JSON.stringify(takeoverReason)};const EXPECTED_PREV_OWNER=${expectedPrevOwner};const EXPECTED_PATH=${JSON.stringify(expectedPath)};const _d=globalThis.__agyPrismDeck;if(_d){if(_d.scope&&_d.scope!==SCOPE){const _ts=typeof _d.lastPingAt==='number'?_d.lastPingAt:(_d.__agyLegacyWatch?Math.max(_d.__agyLegacyObservedAt||0,_d.__agyLegacyPingAt||0):null);const _stale=typeof _ts==='number'&&(Date.now()-_ts>${scopeLeaseMs});let _allow=_stale;if(!_allow&&FORCE_TAKEOVER){if(EXPECTED_PREV_OWNER&&_d.owner!==EXPECTED_PREV_OWNER){_allow=false;}else if(TAKEOVER_REASON==='authoritative_conv'){_allow=!_d.ownsActiveConv&&(!EXPECTED_PATH||String(location.pathname||'').toLowerCase()===EXPECTED_PATH.toLowerCase());}else if(TAKEOVER_REASON==='authoritative_iframe'){const _vp=[],_ap=[];for(const _f of document.querySelectorAll('iframe[src^="plugin://agy-prism-ui--agy_prism_ui-"]')){const _m=/^plugin:\\/\\/agy-prism-ui--agy_prism_ui-(\\d+)\\//i.exec(_f.getAttribute('src')||_f.src||'');if(!_m)continue;const _p=Number(_m[1]);if(!_ap.includes(_p))_ap.push(_p);const _h=Boolean(_f.hidden||_f.getAttribute?.('aria-hidden')==='true'||_f.style?.display==='none'||_f.closest?.('[hidden],[aria-hidden="true"]'));if(!_h&&!_vp.includes(_p))_vp.push(_p);}const _ps=_vp.length?_vp:_ap;_allow=!_d.ownsActiveConv&&WEB_PORT>0&&_ps.length===1&&_ps[0]===WEB_PORT;}else if(!TAKEOVER_REASON){_allow=true;}}if(!_allow)return 'other_scope';}else if(_d.owner>INSTANCE_TS){return 'superseded';}}if(globalThis.__agyPrismDeck){try{globalThis.__agyPrismDeck.dispose();}catch{}}${getHostSelectorsScript()}\n${getPresentationScript()}\n${getHeatmapRendererScript()}\n${getOpticalThemeScript()}\n${getOverviewRendererScript()}\nconst {escapeHtml,html,rawHtml,safeSvg,setSafeHtml,formatTokens,appearance,formatReset,cacheView}=globalThis.__agyPrismPresentation;\nconst DECK_DOM_VERSION=${JSON.stringify(DECK_DOM_VERSION)};\n${functions}\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)},SCOPE,WEB_PORT,FORCE_TAKEOVER,${scopeLeaseMs});})()`;
   return { code, hash };
 }
 
@@ -3255,7 +3277,9 @@ export function startDeckInjector(inspect, options = {}) {
         entry.timeouts = 0;
         const callback = entry.pending.get(message.id);
         if (callback) { entry.pending.delete(message.id); callback(message); }
-      } catch {}
+      } catch (err) {
+        debugCatch('deck', 'ws_onmessage_parse', err, target.id);
+      }
     };
     ws.onclose = () => retire(entry, target.id);
     sockets.set(target.id, entry);
@@ -3276,7 +3300,7 @@ export function startDeckInjector(inspect, options = {}) {
       resolve(message?.result?.result?.value);
     });
     try { entry.ws.send(JSON.stringify({ id: msgId, method: 'Runtime.evaluate', params: { expression, returnByValue: true } })); }
-    catch { clearTimeout(timer); entry.pending.delete(msgId); resolve(undefined); }
+    catch (err) { debugCatch('deck', 'ws_send', err, id); clearTimeout(timer); entry.pending.delete(msgId); resolve(undefined); }
   });
   const resolveActivePortInfo = async () => {
     if (options.portFile) return cachedPortInfo;
@@ -3290,7 +3314,9 @@ export function startDeckInjector(inspect, options = {}) {
         cachedPortInfo = { path: info.path, source: info.source || 'native', at: now };
         return cachedPortInfo;
       }
-    } catch {}
+    } catch (err) {
+      debugCatch('deck', 'resolve_port_file', err);
+    }
     cachedPortInfo = { path: PORT_FILE, source: 'native', at: now };
     return cachedPortInfo;
   };
@@ -3405,7 +3431,9 @@ export function startDeckInjector(inspect, options = {}) {
   const disposeOwnedRuntime = async (entry, id) => {
     try {
       await evaluate(entry, `globalThis.__agyPrismDeck?.owner===${owner}&&(!globalThis.__agyPrismDeck.scope||globalThis.__agyPrismDeck.scope===${scopeArg})&&globalThis.__agyPrismDeck.dispose()`, id);
-    } catch {}
+    } catch (err) {
+      debugCatch('deck', 'dispose_owned_runtime', err, id);
+    }
   };
   const isScopeConflict = (res) => res === 'other_scope' || res === 'stale_scope';
   const tick = async () => {

@@ -6,6 +6,26 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.3.3](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.3) — 2026-12-28
+
+### 中文
+
+- **内容哈希自动版本守卫（`host_selectors.mjs` / `ui.mjs` / `optical_theme.mjs` / `overview_ui.mjs` / `heatmap_ui.mjs` / `deck_injector.mjs` / `server.mjs`）**：基于 `node:crypto` 对所有浏览器序列化脚本与 DOM 模板自动计算 12 位 SHA-256 哈希（`HOST_SELECTORS_VERSION`、`PRESENTATION_VERSION`、`OPTICAL_THEME_VERSION`、`OVERVIEW_UI_VERSION`、`HEATMAP_UI_VERSION`、`DECK_DOM_VERSION`、`UI_VERSION`），彻底替代手动递增版本号并统一为严格 `!==` 比较，防止漏升版本导致旧 DOM/脚本缓存残留。
+- **渐进式收口 DOM 渲染安全边界（`ui.mjs` / `heatmap_ui.mjs` / `deck_injector.mjs` / `server.mjs` / `overview_ui.mjs`）**：引入默认自动转义的 `html` 模板标签、`safeSvg()` SVG 安全校验与 `setSafeHtml()` 统一写入入口（并清理 `tip`/`pop` 清空及侧栏会话 Token 悬浮行为纯 DOM 构造），全面收口原 23 处直接 `.innerHTML =` 写入，在保持亮/暗双主题图标与 SVG 完整呈现的同时消除未转义注入风险。
+- **关键路径静默异常可观测性（新增 `debug.mjs`）**：为 `wsl_env.mjs`、`updater.mjs`、`deck_injector.mjs`、`heatmap.mjs`、`server.mjs`、`subagents.mjs`、`settings.mjs`、`quota_poller.mjs`、`sqlite_cache.mjs` 的关键降级路径补充轻量 `debugCatch()`，默认零输出、按 `AGY_PRISM_DEBUG` 环境变量按作用域开启诊断日志，并维护 64 键有界 LRU 错误计数器。
+- **核心跨模块 JSDoc 契约注释（`settings.mjs` / `subagents.mjs` / `heatmap.mjs` / `server.mjs`）**：零构建依赖补齐 `PrismSettings`、`SubagentTree`、`HeatmapSnapshot`、`ContextSnapshot` 等 JSDoc `@typedef` 定义，提供编辑器补全与字段漂移检查。
+- **开发者自检与防泄漏回归工具（`scripts/check-host-selectors.mjs` / `test/browser-regressions.mjs` / `test/debug-observability.test.mjs`）**：新增零依赖一键选择器自检脚本，读取 `DevToolsActivePort` 直连宿主窗口输出全部 `HOST_SELECTORS` 匹配数与缺失告警；在 `browser-regressions.mjs` 补充「挂载 → 刷新 → 移除 host」生命周期防泄漏回归用例（断言定时器、rAF、`MutationObserver`、`ResizeObserver` 与全局事件监听全部归零）。
+
+### English
+
+- **Content-Hash Automatic Version Guards (`host_selectors.mjs` / `ui.mjs` / `optical_theme.mjs` / `overview_ui.mjs` / `heatmap_ui.mjs` / `deck_injector.mjs` / `server.mjs`)**: Computes deterministic 12-char SHA-256 content hashes via `node:crypto` (`HOST_SELECTORS_VERSION`, `PRESENTATION_VERSION`, `OPTICAL_THEME_VERSION`, `OVERVIEW_UI_VERSION`, `HEATMAP_UI_VERSION`, `DECK_DOM_VERSION`, `UI_VERSION`) to replace manual version bumps across all serialized renderers and templates using strict `!==` comparisons.
+- **Safer DOM Rendering & Auto-Escaping Templates (`ui.mjs` / `heatmap_ui.mjs` / `deck_injector.mjs` / `server.mjs` / `overview_ui.mjs`)**: Introduces an auto-escaping `html` tagged template, `safeSvg()` validator, and `setSafeHtml()` sink (plus pure DOM construction for hover-card rows and `replaceChildren()` clearing), consolidating all 23 legacy `.innerHTML =` assignments while preserving light/dark SVGs and icons.
+- **Opt-In Critical-Path Error Observability (New `debug.mjs`)**: Instruments bug-prone fallback paths across `wsl_env.mjs`, `updater.mjs`, `deck_injector.mjs`, `heatmap.mjs`, `server.mjs`, `subagents.mjs`, `settings.mjs`, `quota_poller.mjs`, and `sqlite_cache.mjs` with `debugCatch()`—silent by default, toggleable per scope via `AGY_PRISM_DEBUG`, and backed by a bounded 64-key LRU counter.
+- **Cross-Module JSDoc Contracts (`settings.mjs` / `subagents.mjs` / `heatmap.mjs` / `server.mjs`)**: Adds comprehensive `@typedef` contracts (`PrismSettings`, `SubagentTree`, `HeatmapSnapshot`, `ContextSnapshot`) with zero build tooling or runtime overhead.
+- **Host Selector Self-Check & Lifecycle Leak Regressions (`scripts/check-host-selectors.mjs` / `test/browser-regressions.mjs` / `test/debug-observability.test.mjs`)**: Adds a zero-dependency CLI script that connects via `DevToolsActivePort` to report live match counts for every `HOST_SELECTORS` entry, and adds a Playwright mount → refresh → teardown leak regression asserting zero residual intervals, timeouts, rAFs, `MutationObserver`s, `ResizeObserver`s, and global listeners.
+
+---
+
 ## [v2.3.2](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.2) — 2026-12-27
 
 ### 中文

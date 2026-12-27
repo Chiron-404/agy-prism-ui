@@ -1,4 +1,6 @@
-export function createOpticalThemeEngine() {
+import { createHash } from 'node:crypto';
+
+export function createOpticalThemeEngine(version = typeof OPTICAL_THEME_VERSION === 'string' ? OPTICAL_THEME_VERSION : '') {
   const DEFAULT_OPTICAL = Object.freeze({
     opticalLightTheme: 'crystal',
     opticalDarkTheme: 'obsidian',
@@ -1602,7 +1604,7 @@ html[data-agy-opt-hidden="1"] .agy-opt-prism-rotor {
   }
 
   return {
-    version: 25,
+    version,
     DEFAULT_OPTICAL,
     LIGHT_PALETTES,
     DARK_PALETTES,
@@ -1614,4 +1616,9 @@ html[data-agy-opt-hidden="1"] .agy-opt-prism-rotor {
   };
 }
 
-export const getOpticalThemeScript = () => `if (globalThis.__agyPrismOptical?.version !== 25) { try { globalThis.__agyPrismOptical?.dispose?.(); } catch {} globalThis.__agyPrismOptical = (${createOpticalThemeEngine.toString()})(); }`;
+export const OPTICAL_THEME_VERSION = createHash('sha256')
+  .update(createOpticalThemeEngine.toString())
+  .digest('hex')
+  .slice(0, 12);
+
+export const getOpticalThemeScript = () => `if (globalThis.__agyPrismOptical?.version !== ${JSON.stringify(OPTICAL_THEME_VERSION)}) { try { globalThis.__agyPrismOptical?.dispose?.(); } catch {} globalThis.__agyPrismOptical = (${createOpticalThemeEngine.toString()})(${JSON.stringify(OPTICAL_THEME_VERSION)}); }`;

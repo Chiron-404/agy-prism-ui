@@ -2,7 +2,54 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { findWindowsSettingsFileInWslSync } from './wsl_env.mjs';
+import { debugCatch } from './debug.mjs';
 
+/**
+ * @typedef {'en'|'zh-CN'|'zh-TW'|'ja'} PrismLocale
+ * @typedef {'stable'|'preview'|'dev'} UpdateChannel
+ * @typedef {Object} PrismSettings
+ * @property {PrismLocale} language
+ * @property {PrismLocale} settingsLanguage
+ * @property {'natural'|'matched'} panelLayout
+ * @property {'compact'|'standard'|'spacious'} density
+ * @property {'ring'|'bar'} quotaIndicator
+ * @property {'lowercase'|'titlecase'} labelCase
+ * @property {'compact'|'localized'} resetFormat
+ * @property {'columns'|'rows'} contextLayout
+ * @property {'columns'|'rows'} turnLayout
+ * @property {'square'|'dot'} contextMarker
+ * @property {'square'|'dot'} turnMarker
+ * @property {boolean} showContextBreakdown
+ * @property {boolean} columnLabel
+ * @property {boolean} columnValue
+ * @property {boolean} columnPercent
+ * @property {'label,value,percent'|'label,percent,value'|'value,label,percent'|'value,percent,label'|'percent,label,value'|'percent,value,label'} columnOrder
+ * @property {boolean} highlightActiveModel
+ * @property {boolean} hideUnavailableQuota
+ * @property {boolean} showCacheWarnings
+ * @property {boolean} showContextWarnings
+ * @property {boolean} showRequestErrors
+ * @property {boolean} showSpeed
+ * @property {boolean} speedAnimation
+ * @property {boolean} showRequestMetrics
+ * @property {boolean} showTurnMetrics
+ * @property {'crystal'|'alabaster'|'native'} opticalLightTheme
+ * @property {'obsidian'|'warm'|'native'} opticalDarkTheme
+ * @property {boolean} opticalPrismRim
+ * @property {boolean} opticalGlass
+ * @property {boolean} opticalMotion
+ * @property {boolean} opticalCodeTools
+ * @property {UpdateChannel} updateChannel
+ * @property {boolean} autoCheckUpdates
+ *
+ * @typedef {Partial<PrismSettings>} PrismSettingsPatch
+ *
+ * @typedef {Object} SettingsStore
+ * @property {() => PrismSettings} read
+ * @property {(patch: PrismSettingsPatch) => PrismSettings} update
+ */
+
+/** @type {Readonly<PrismSettings>} */
 export const DEFAULT_SETTINGS = Object.freeze({ language: 'en', settingsLanguage: 'zh-CN', panelLayout: 'natural', density: 'compact', quotaIndicator: 'ring', labelCase: 'lowercase', resetFormat: 'compact', contextLayout: 'columns', turnLayout: 'columns', contextMarker: 'square', turnMarker: 'square', showContextBreakdown: true, columnLabel: true, columnValue: true, columnPercent: false, columnOrder: 'label,value,percent', highlightActiveModel: false, hideUnavailableQuota: true, showCacheWarnings: true, showContextWarnings: true, showRequestErrors: true, showSpeed: true, speedAnimation: false, showRequestMetrics: true, showTurnMetrics: false, opticalLightTheme: 'crystal', opticalDarkTheme: 'obsidian', opticalPrismRim: true, opticalGlass: true, opticalMotion: true, opticalCodeTools: true, updateChannel: 'stable', autoCheckUpdates: true });
 const choices = {
   language: ['en', 'zh-CN', 'zh-TW', 'ja'],
@@ -40,10 +87,18 @@ const choices = {
   autoCheckUpdates: [true, false],
 };
 
+/**
+ * @param {Record<string, unknown>} [raw]
+ * @returns {PrismSettingsPatch}
+ */
 export function validateSettings(raw) {
   return Object.fromEntries(Object.entries(choices).filter(([key, values]) => values.includes(raw?.[key])).map(([key]) => [key, raw[key]]));
 }
 
+/**
+ * @param {Record<string, unknown>} [raw]
+ * @returns {PrismSettings}
+ */
 export function normalizeSettings(raw = {}) {
   const valid = validateSettings(raw);
   const legacyReqKeys = ['showRequestSpeed', 'showOutput', 'showTtft', 'showTotalTime'];
@@ -58,6 +113,12 @@ export function normalizeSettings(raw = {}) {
   return next;
 }
 
+/**
+ * @param {string} [filePath]
+ * @param {string|null} [legacyFilePath]
+ * @param {{ windowsSettingsPath?: string|false, enableWslMigration?: boolean }} [options]
+ * @returns {SettingsStore}
+ */
 export function createSettingsStore(
   filePath,
   legacyFilePath = filePath === undefined ? join(homedir(), '.gemini', 'config', 'agy-capsule', 'settings.json') : null,
@@ -108,7 +169,8 @@ export function createSettingsStore(
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
       cached = normalizeSettings(raw);
       return tryPersistMigrated(cached);
-    } catch {
+    } catch (err) {
+      if (err?.code !== 'ENOENT') debugCatch('settings', 'migrate_read', err, sourcePath);
       return null;
     }
   }
@@ -148,6 +210,7 @@ export function createSettingsStore(
           lastRaw = null;
         }
       } else {
+        debugCatch('settings', 'read_target', err, targetPath);
         lastRaw = null;
       }
     }

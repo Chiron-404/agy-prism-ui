@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createOpticalThemeEngine, getOpticalThemeScript } from '../agy-prism-ui/sidecars/agy_prism_ui/optical_theme.mjs';
+import { createOpticalThemeEngine, getOpticalThemeScript, OPTICAL_THEME_VERSION } from '../agy-prism-ui/sidecars/agy_prism_ui/optical_theme.mjs';
 import { createSettingsStore, DEFAULT_SETTINGS } from '../agy-prism-ui/sidecars/agy_prism_ui/settings.mjs';
 
 test('optical theme defaults and clean-room CSS cover all 4 palettes and visual layers safely', () => {
   const engine = createOpticalThemeEngine();
-  assert.equal(engine.version, 25);
+  assert.match(OPTICAL_THEME_VERSION, /^[0-9a-f]{12}$/);
+  assert.equal(engine.version, OPTICAL_THEME_VERSION);
   assert.equal(typeof engine.refreshPointer, 'function');
+  assert.ok(getOpticalThemeScript().includes(`version !== ${JSON.stringify(OPTICAL_THEME_VERSION)}`));
   assert.ok(getOpticalThemeScript().includes('__agyPrismOptical?.dispose?.()'));
   assert.deepEqual(engine.DEFAULT_OPTICAL, {
     opticalLightTheme: 'crystal',
