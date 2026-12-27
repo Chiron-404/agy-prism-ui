@@ -52,25 +52,32 @@ export function getWslDistroName(options = {}) {
   return String(env?.WSL_DISTRO_NAME || '').trim();
 }
 
+export function isSshSession(options = {}) {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  if (platform === 'win32') return false;
+  if (isWslEnvironment(options)) return false;
+  return Boolean(env?.SSH_CONNECTION || env?.SSH_CLIENT || env?.SSH_TTY);
+}
+
 export function getRuntimeScope(options = {}) {
   if (isWslEnvironment(options)) {
     const distro = getWslDistroName(options);
     return normalizeScope(distro ? `wsl:${distro}` : 'wsl');
   }
-  if (isHeadlessSshEnvironment(options)) {
+  // Only isolate into 'ssh' scope when explicit SSH session env vars are present;
+  // native Linux desktops (where sidecars may not inherit DISPLAY) stay 'local'.
+  if (isSshSession(options)) {
     return 'ssh';
   }
   return 'local';
 }
 
 export function isHeadlessSshEnvironment(options = {}) {
+  if (isSshSession(options)) return true;
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
-  if (platform === 'win32') return false;
-  if (isWslEnvironment(options)) return false;
-  const hasSsh = Boolean(env?.SSH_CONNECTION || env?.SSH_CLIENT || env?.SSH_TTY);
-  if (hasSsh) return true;
-  if (platform === 'linux') {
+  if (platform === 'linux' && !isWslEnvironment(options)) {
     const hasDesktop = Boolean(env?.DISPLAY || env?.WAYLAND_DISPLAY || env?.XDG_CURRENT_DESKTOP || env?.DESKTOP_SESSION);
     if (!hasDesktop) return true;
   }
@@ -248,13 +255,13 @@ export async function resolveCdpPortFile(options = {}) {
     const isWsl = isWslEnvironment(options);
     const source = isCrossBoundaryPath(override, { platform, isWsl })
       ? 'wsl-windows'
-      : (isHeadlessSshEnvironment(options) ? 'ssh-headless' : 'override');
+      : (isSshSession(options) ? 'ssh-headless' : 'override');
     return { path: override, source };
   }
 
   if (platform === 'darwin') {
     const darwinPath = join(home, 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort');
-    if (!existsSync(darwinPath) && isHeadlessSshEnvironment(options)) {
+    if (!existsSync(darwinPath) && isSshSession(options)) {
       return { path: darwinPath, source: 'ssh-headless' };
     }
     return { path: darwinPath, source: 'native' };
@@ -268,7 +275,7 @@ export async function resolveCdpPortFile(options = {}) {
     return { path: nativePath, source: 'native' };
   }
   if (!isWslEnvironment(options)) {
-    return { path: nativePath, source: isHeadlessSshEnvironment(options) ? 'ssh-headless' : 'native' };
+    return { path: nativePath, source: isSshSession(options) ? 'ssh-headless' : 'native' };
   }
 
   // Inside WSL without a native Linux Antigravity instance: locate Windows host DevToolsActivePort.

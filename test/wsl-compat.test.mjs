@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,6 +24,7 @@ import {
 import {
   buildRuntimeBundle,
   detectTargetRemoteScope,
+  evaluatePageOwnership,
   filterTargetsForScope,
   startDeckInjector,
 } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
@@ -707,6 +709,7 @@ test('headless Connect over SSH environment detection and ssh_headless CDP state
   assert.equal(isHeadlessSshEnvironment({ platform: 'darwin', env: {} }), false);
   assert.equal(isHeadlessSshEnvironment({ platform: 'darwin', env: { SSH_TTY: '/dev/ttys001' } }), true);
   assert.equal(getRuntimeScope({ platform: 'linux', env: { SSH_CONNECTION: '10.0.0.1 1 10.0.0.2 22' }, readProcVersion: () => 'Linux 6.8-generic' }), 'ssh');
+  assert.equal(getRuntimeScope({ platform: 'linux', env: {}, readProcVersion: () => 'Linux 6.8-generic' }), 'local', 'Linux sidecar without DISPLAY/SSH vars must stay local scope');
   assert.deepEqual(
     filterTargetsForScope([
       { id: 'local-1', type: 'page', title: 'Chat - Antigravity', url: 'http://127.0.0.1:5000/', webSocketDebuggerUrl: 'ws://127.0.0.1:9999/1' },
@@ -747,4 +750,573 @@ test('headless Connect over SSH environment detection and ssh_headless CDP state
   t.after(() => sshInj.stop());
   await sshInj.tick();
   assert.equal(sshInj.status(), 'ssh_headless');
+
+  // Native Linux without DISPLAY/SSH env vars must stay 'native' + 'missing' (never ssh_headless)
+  const nativeHeadlessPort = await resolveCdpPortFile({
+    platform: 'linux',
+    env: { XDG_CONFIG_HOME: join(dir, 'xdg-native') },
+    homedir: join(dir, 'home-native'),
+    readProcVersion: () => 'Linux 6.8-generic',
+  });
+  assert.equal(nativeHeadlessPort.source, 'native');
+  const nativeHeadlessInj = startDeckInjector(async () => ({}), {
+    scope: getRuntimeScope({ platform: 'linux', env: {}, readProcVersion: () => 'Linux 6.8-generic' }),
+    resolvePortFile: async () => nativeHeadlessPort,
+  });
+  t.after(() => nativeHeadlessInj.stop());
+  await nativeHeadlessInj.tick();
+  assert.equal(nativeHeadlessInj.status(), 'missing');
+});
+
+test('evaluatePageOwnership handles stale leases, legacy orphaned WSL decks, foreign iframes, and unmarked remote guards', () => {
+  const winConv = '36453642-3b73-4c84-8721-c8308bca1f07';
+  const wslConv = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const hasWinConv = (id) => id === winConv;
+  const hasWslConv = (id) => id === wslConv;
+
+  // 1) Dead legacy pre-v2.3.2 WSL deck stuck on a local Windows page -> local takes over via iframe OR conv DB
+  const legacyStuck = {
+    path: `/c/${winConv}`,
+    title: 'Chat - agy-prism-ui - Antigravity',
+    pluginPorts: [59236],
+    hasDeck: true,
+    deckScope: 'wsl',
+    deckOwner: 999999999,
+    deckHasLease: false,
+    deckLeaseAgeMs: null,
+    deckOwnsActiveConv: false,
+  };
+  assert.deepEqual(
+    evaluatePageOwnership(legacyStuck, { scope: 'local', webPort: 59236, hasConversation: hasWinConv }).action,
+    'takeover',
+    'local sidecar with matching plugin iframe must reclaim stuck legacy WSL page',
+  );
+  assert.deepEqual(
+    evaluatePageOwnership({ ...legacyStuck, pluginPorts: [] }, { scope: 'local', webPort: 59236, hasConversation: hasWinConv }),
+    { action: 'takeover', reason: 'authoritative_conv', convId: winConv, myConvOwned: true, foreignPort: 0 },
+    'local sidecar owning the conversation DB must reclaim stuck legacy WSL page even with plugin sidebar closed',
+  );
+
+  // 2) Live WSL sidecar serving a WSL conversation -> local must defer (no ping-pong)
+  const liveWslPage = {
+    path: `/c/${wslConv}`,
+    title: 'Task - proj - Antigravity',
+    pluginPorts: [],
+    hasDeck: true,
+    deckScope: 'wsl:ubuntu-24.04',
+    deckOwner: 5000,
+    deckHasLease: true,
+    deckLeaseAgeMs: 1200,
+    deckOwnsActiveConv: true,
+  };
+  assert.deepEqual(
+    evaluatePageOwnership(liveWslPage, { scope: 'local', webPort: 59236, hasConversation: hasWinConv }),
+    { action: 'defer', reason: 'live_other_scope', convId: wslConv, myConvOwned: false, foreignPort: 0 },
+  );
+
+  // 3) Lease boundary: 9.5s slow tick still defers; > 15s stale WSL lease on Home page takes over cleanly
+  const slowWslHome = {
+    path: '/',
+    title: 'Antigravity',
+    pluginPorts: [],
+    hasDeck: true,
+    deckScope: 'wsl',
+    deckOwner: 5000,
+    deckHasLease: true,
+    deckLeaseAgeMs: 9500,
+    deckOwnsActiveConv: false,
+  };
+  assert.deepEqual(
+    evaluatePageOwnership(slowWslHome, { scope: 'local', webPort: 59236, hasConversation: hasWinConv }),
+    { action: 'defer', reason: 'live_other_scope', convId: '', myConvOwned: null, foreignPort: 0 },
+    'slow live tick within 15s lease must not be prematurely hijacked',
+  );
+  assert.deepEqual(
+    evaluatePageOwnership({ ...slowWslHome, deckLeaseAgeMs: 16000 }, { scope: 'local', webPort: 59236, hasConversation: hasWinConv }),
+    { action: 'takeover', reason: 'stale_lease', convId: '', myConvOwned: null, foreignPort: 0 },
+  );
+  // Stale WSL deck WITH a lingering dead WSL plugin iframe must STILL be reclaimed (never livelocked)
+  assert.deepEqual(
+    evaluatePageOwnership({ ...slowWslHome, pluginPorts: [44883], deckLeaseAgeMs: 16000 }, { scope: 'local', webPort: 59236, hasConversation: hasWinConv }),
+    { action: 'takeover', reason: 'stale_foreign_iframe', convId: '', myConvOwned: null, foreignPort: 44883 },
+  );
+
+  // 4) Unmarked Windows conversation must NEVER be hijacked by a WSL sidecar
+  const unmarkedWinConv = {
+    path: `/c/${winConv}`,
+    title: 'Chat - agy-prism-ui - Antigravity',
+    pluginPorts: [],
+    hasDeck: false,
+    deckScope: '',
+    deckOwner: 0,
+    deckHasLease: false,
+    deckLeaseAgeMs: null,
+    deckOwnsActiveConv: false,
+  };
+  assert.deepEqual(
+    evaluatePageOwnership(unmarkedWinConv, { scope: 'wsl', webPort: 44883, hasConversation: hasWslConv }),
+    { action: 'yield', reason: 'unowned_conv_unmarked_remote', convId: winConv, myConvOwned: false, foreignPort: 0 },
+  );
+
+  // 5) Foreign plugin iframe port always forces immediate yield
+  assert.deepEqual(
+    evaluatePageOwnership({ ...unmarkedWinConv, path: '/', pluginPorts: [59236] }, { scope: 'wsl', webPort: 44883, hasConversation: hasWslConv }),
+    { action: 'yield', reason: 'foreign_iframe', convId: '', myConvOwned: null, foreignPort: 59236 },
+  );
+});
+
+test('startDeckInjector reclaims stale/legacy other_scope pages, yields foreign pages, and clears backoff on URL change', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-scope-takeover-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const portFile = join(dir, 'DevToolsActivePort');
+  writeFileSync(portFile, '58169\n/devtools/browser/test\n');
+
+  const originals = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket, now: Date.now, error: console.error, log: console.log };
+  console.error = console.log = () => {};
+  let fakeNow = 2_000_000;
+  Date.now = () => fakeNow;
+  t.after(() => {
+    globalThis.fetch = originals.fetch;
+    globalThis.WebSocket = originals.WebSocket;
+    Date.now = originals.now;
+    console.error = originals.error;
+    console.log = originals.log;
+  });
+
+  // Verify bundle fixes legacy heatmapForceRefresh typo and emits lease/takeover guards
+  const normalBundle = buildRuntimeBundle(100, 'local', { webPort: 59236 });
+  const takeoverBundle = buildRuntimeBundle(100, 'local', { webPort: 59236, forceTakeover: true });
+  assert.equal(normalBundle.hash, takeoverBundle.hash, 'takeover flag must not alter runtime content hash');
+  assert.ok(!normalBundle.code.includes('heatmapForceRefresh = true'), 'Home heatmap callbacks must use heatmapForceSeq++');
+  assert.ok(normalBundle.code.includes("stale_scope"), 'runtime must emit stale_scope on expired lease');
+  assert.ok(takeoverBundle.code.includes('const FORCE_TAKEOVER=true'));
+
+  const winConv = '36453642-3b73-4c84-8721-c8308bca1f07';
+  const wslConv = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  let currentUrl = `http://127.0.0.1:65380/c/${winConv}`;
+  let currentDeck = {
+    owner: 999999999, // newer timestamp than local owner=100, different scope!
+    scope: 'wsl',
+    hasLease: false,
+    leaseAgeMs: null,
+    ownsActiveConv: false,
+  };
+  let pluginPorts = [59236];
+  let takeoverInstalls = 0;
+  let normalInstalls = 0;
+  let disposedOwners = [];
+  let appliedPayloads = [];
+  let readStateCalls = 0;
+
+  class TakeoverSocket {
+    constructor() { this.readyState = 0; queueMicrotask(() => { this.readyState = 1; this.onopen?.(); }); }
+    send(raw) {
+      const { id, params: { expression } } = JSON.parse(raw);
+      let value = null;
+      if (expression.includes('deckHasLease')) {
+        const path = new URL(currentUrl).pathname;
+        value = {
+          path,
+          title: 'Chat - agy-prism-ui - Antigravity',
+          pluginPorts,
+          hasDeck: Boolean(currentDeck),
+          deckScope: currentDeck?.scope || '',
+          deckOwner: currentDeck?.owner || 0,
+          deckHasLease: Boolean(currentDeck?.hasLease),
+          deckLeaseAgeMs: currentDeck?.leaseAgeMs ?? null,
+          deckOwnsActiveConv: Boolean(currentDeck?.ownsActiveConv),
+        };
+      } else if (expression.includes('function installRuntime')) {
+        if (expression.includes('const FORCE_TAKEOVER=true')) takeoverInstalls++;
+        else normalInstalls++;
+        const scopeMatch = /const SCOPE="([^"]+)"/.exec(expression);
+        const ownerMatch = /const INSTANCE_TS=(\d+)/.exec(expression);
+        currentDeck = {
+          owner: Number(ownerMatch[1]),
+          scope: scopeMatch[1],
+          hasLease: true,
+          leaseAgeMs: 0,
+          ownsActiveConv: false,
+        };
+        value = true;
+      } else if (expression.includes('.dispose()')) {
+        if (currentDeck) disposedOwners.push(currentDeck.scope);
+        currentDeck = null;
+        value = true;
+      } else if (expression.includes('.readState(')) {
+        readStateCalls++;
+        const m = /readState\((\d+),"([^"]+)"\)/.exec(expression);
+        const caller = Number(m[1]);
+        const callerScope = m[2];
+        if (!currentDeck) value = null;
+        else if (currentDeck.scope !== callerScope) {
+          value = (currentDeck.hasLease && currentDeck.leaseAgeMs > 15000) ? 'stale_scope' : 'other_scope';
+        } else if (caller < currentDeck.owner) {
+          value = 'superseded';
+        } else {
+          value = {
+            owner: currentDeck.owner,
+            hash: normalBundle.hash,
+            path: new URL(currentUrl).pathname,
+            hasFooter: true,
+            needsData: true,
+            pluginIframePorts: pluginPorts,
+          };
+        }
+      } else if (expression.includes('.apply(')) {
+        appliedPayloads.push(expression);
+        value = true;
+      }
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id, result: { result: { value } } }) }));
+    }
+    close() { if (this.readyState !== 3) { this.readyState = 3; queueMicrotask(() => this.onclose?.()); } }
+  }
+
+  globalThis.WebSocket = TakeoverSocket;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => [{ id: 'p1', type: 'page', title: 'Chat - agy-prism-ui - Antigravity', url: currentUrl, webSocketDebuggerUrl: 'ws://127.0.0.1:58169/p1' }],
+  });
+
+  // 1) Local sidecar (owner=100, older than legacy WSL owner=999999999) reclaims stuck legacy WSL page immediately
+  const localInj = startDeckInjector(async (cid) => ({ conversationId: cid, contextTokens: 1234 }), {
+    portFile,
+    instanceTs: 100,
+    scope: 'local',
+    webPort: 59236,
+    hasConversation: (cid) => cid === winConv,
+  });
+  t.after(() => localInj.stop());
+  await localInj.tick();
+  assert.equal(takeoverInstalls, 1, 'local sidecar must use takeover bundle to replace stuck legacy WSL runtime');
+  assert.equal(currentDeck.scope, 'local');
+  assert.equal(appliedPayloads.length, 1);
+
+  // 2) If a new live foreign plugin iframe port appears on a non-owned page/conversation, local sidecar yields & disposes itself
+  currentUrl = `http://127.0.0.1:65380/c/${wslConv}`;
+  pluginPorts = [44883];
+  await localInj.tick();
+  assert.equal(currentDeck, null, 'sidecar must dispose its own runtime when foreign plugin iframe owns an unowned page');
+  assert.deepEqual(disposedOwners, ['local']);
+
+  // 3) While URL/title stay unchanged, local sidecar respects backoff; once URL changes with matching port, backoff clears immediately
+  const callsBeforeBackoff = readStateCalls;
+  await localInj.tick();
+  assert.equal(readStateCalls, callsBeforeBackoff, 'backoff must suppress repeated probes while URL/title unchanged');
+
+  // Switch page back to local plugin port & different URL -> clears backoff immediately on next target list refresh
+  fakeNow += 4500; // past 4000ms target list cache, still inside 5000ms backoff if URL hadn't changed
+  pluginPorts = [59236];
+  currentUrl = `http://127.0.0.1:65380/c/${winConv}`;
+  currentDeck = { owner: 500, scope: 'wsl', hasLease: true, leaseAgeMs: 500, ownsActiveConv: false };
+  await localInj.tick();
+  assert.equal(takeoverInstalls, 2, 'URL change must clear backoff and allow immediate takeover when iframe matches local port');
+  assert.equal(currentDeck.scope, 'local');
+
+  // 4) Stale WSL deck with lingering dead WSL iframe (port 44999) on Home / -> local takes over AND stays installed without self-disposing
+  fakeNow += 5500;
+  currentUrl = 'http://127.0.0.1:65380/';
+  pluginPorts = [44999];
+  currentDeck = { owner: 600, scope: 'wsl', hasLease: true, leaseAgeMs: 16500, ownsActiveConv: false };
+  await localInj.tick();
+  assert.equal(normalInstalls, 1, 'stale lease reclamation must use non-forced bundle so renewed leases cannot be evicted');
+  assert.equal(currentDeck.scope, 'local', 'reclaimed page with stale foreign iframe must not self-dispose on the same tick');
+  await localInj.tick();
+  assert.equal(currentDeck.scope, 'local', 'reclaimed page must remain owned across subsequent ticks');
+});
+
+test('real generated runtime prevents dual-sidecar ping-pong, survives socket reconnect, handles TOCTOU/legacy/clean-dispose/uppercase UUIDs and update seq', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-real-vm-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const portFile = join(dir, 'DevToolsActivePort');
+  writeFileSync(portFile, '58169\n/devtools/browser/test\n');
+
+  const originals = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket, now: Date.now, error: console.error, log: console.log };
+  console.error = console.log = () => {};
+  let fakeNow = 5_000_000;
+  Date.now = () => fakeNow;
+  t.after(() => {
+    globalThis.fetch = originals.fetch;
+    globalThis.WebSocket = originals.WebSocket;
+    Date.now = originals.now;
+    console.error = originals.error;
+    console.log = originals.log;
+  });
+
+  const winConv = '36453642-3b73-4c84-8721-c8308bca1f07';
+  const wslConv = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  let currentUrl = 'http://127.0.0.1:65380/';
+  let iframePorts = [];
+  let dropNextProbeOnce = false;
+  let renewWslBeforeNextInstall = false;
+  const activeSockets = [];
+
+  // Minimal in-memory browser page context executing the REAL generated runtime bundle.
+  const makePageContext = () => {
+    const timers = new Set();
+    const makeEl = (tag = 'div', attrs = {}) => ({
+      tagName: tag.toUpperCase(),
+      id: attrs.id || '',
+      className: attrs.className || '',
+      attrs: { ...attrs },
+      style: { setProperty() {}, removeProperty() {}, getPropertyValue() { return ''; } },
+      dataset: {},
+      children: [],
+      textContent: '',
+      isConnected: true,
+      parentElement: null,
+      shadowRoot: null,
+      getAttribute(k) { return this.attrs[k] ?? null; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      removeAttribute(k) { delete this.attrs[k]; },
+      hasAttribute(k) { return k in this.attrs; },
+      appendChild(c) { c.parentElement = this; this.children.push(c); return c; },
+      remove() { this.isConnected = false; },
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      closest() { return null; },
+      attachShadow() {
+        const sr = {
+          innerHTML: '',
+          children: [],
+          getElementById: () => null,
+          querySelector: () => null,
+          querySelectorAll: () => [],
+          appendChild: (c) => { sr.children.push(c); return c; },
+        };
+        this.shadowRoot = sr;
+        return sr;
+      },
+    });
+    const footerLeft = makeEl('div', { className: 'footer-left' });
+    const footer = makeEl('div', { className: 'agy-composer-footer' });
+    footer.appendChild(footerLeft);
+    const body = makeEl('body');
+    const docEl = makeEl('html');
+    const doc = {
+      title: 'Chat - agy-prism-ui - Antigravity',
+      hidden: false,
+      body,
+      documentElement: docEl,
+      head: makeEl('head'),
+      hasFocus: () => true,
+      addEventListener() {},
+      removeEventListener() {},
+      createElement: (tag) => makeEl(tag),
+      getElementById: () => null,
+      querySelector: (sel) => (sel.includes('agy-composer-footer') ? footerLeft : null),
+      querySelectorAll: (sel) => {
+        if (sel.includes('iframe[src^="plugin://agy-prism-ui--agy_prism_ui-"]')) {
+          return iframePorts.map(p => ({
+            src: `plugin://agy-prism-ui--agy_prism_ui-${p}/`,
+            hidden: false,
+            style: {},
+            getAttribute: (k) => (k === 'src' ? `plugin://agy-prism-ui--agy_prism_ui-${p}/` : null),
+            closest: () => null,
+          }));
+        }
+        if (sel.includes('agy-composer-footer')) return [footerLeft];
+        return [];
+      },
+    };
+    const ctx = {
+      Date: { now: () => fakeNow },
+      Math, Number, String, Boolean, Array, Object, Set, Map, JSON, RegExp, Error, Promise, parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent,
+      document: doc,
+      location: {
+        get pathname() { return new URL(currentUrl).pathname; },
+        get href() { return currentUrl; },
+      },
+      localStorage: { getItem: () => null, setItem() {} },
+      setInterval: (fn) => { const id = { fn }; timers.add(id); return id; },
+      clearInterval: (id) => { timers.delete(id); },
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame: () => {},
+      addEventListener() {},
+      removeEventListener() {},
+      console: { log() {}, error() {}, warn() {} },
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    return vm.createContext(ctx);
+  };
+
+  let pageCtx = makePageContext();
+  let installCount = 0;
+
+  class RealVmSocket {
+    constructor() {
+      this.readyState = 0;
+      activeSockets.push(this);
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+    }
+    send(raw) {
+      const { id, params: { expression } } = JSON.parse(raw);
+      let value;
+      if (dropNextProbeOnce && expression.includes('deckHasLease')) {
+        dropNextProbeOnce = false;
+        value = undefined;
+      } else {
+        if (expression.includes('function installRuntime')) {
+          installCount++;
+          if (renewWslBeforeNextInstall && pageCtx.__agyPrismDeck?.scope === 'wsl') {
+            renewWslBeforeNextInstall = false;
+            // Simulate WSL renewing its lease right before local's install runs (TOCTOU)
+            pageCtx.__agyPrismDeck.readState(pageCtx.__agyPrismDeck.owner, 'wsl');
+          }
+        }
+        try { value = vm.runInContext(expression, pageCtx); } catch { value = undefined; }
+      }
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id, result: { result: { value } } }) }));
+    }
+    close() { if (this.readyState !== 3) { this.readyState = 3; queueMicrotask(() => this.onclose?.()); } }
+  }
+
+  globalThis.WebSocket = RealVmSocket;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => [{ id: 'p1', type: 'page', title: 'Chat - agy-prism-ui - Antigravity', url: currentUrl, webSocketDebuggerUrl: 'ws://127.0.0.1:58169/p1' }],
+  });
+
+  const inspectedIds = [];
+  let updateRuns = 0;
+  const localInj = startDeckInjector(async (cid) => { inspectedIds.push(cid); return { conversationId: cid, contextTokens: cid ? 123 : 0 }; }, {
+    portFile,
+    instanceTs: 100,
+    scope: 'local',
+    webPort: 59236,
+    hasConversation: (cid) => cid === winConv,
+    getUpdateStatus: () => ({ state: 'idle' }),
+    runUpdateAction: async () => { updateRuns++; },
+  });
+  const wslInj = startDeckInjector(async (cid) => ({ conversationId: cid, contextTokens: cid ? 456 : 0 }), {
+    portFile,
+    instanceTs: 200,
+    scope: 'wsl',
+    webPort: 44883,
+    hasConversation: (cid) => cid === wslConv,
+  });
+  t.after(() => localInj.stop());
+  t.after(() => wslInj.stop());
+
+  // 1) P1-1a: Both iframes mounted on '/' -> NO ping-pong takeover loop
+  iframePorts = [59236, 44883];
+  await localInj.tick();
+  const installsAfterFirst = installCount;
+  for (let i = 0; i < 4; i++) {
+    fakeNow += 1000;
+    await wslInj.tick();
+    await localInj.tick();
+  }
+  assert.equal(installCount, installsAfterFirst, 'dual mounted iframes on / must not ping-pong takeovers');
+
+  // 2) P1-1b: On /c/<winConv> with live WSL iframe mounted -> Windows wins ONCE and WSL defers (NO ping-pong)
+  currentUrl = `http://127.0.0.1:65380/c/${winConv}`;
+  iframePorts = [44883];
+  fakeNow += 6000;
+  await localInj.tick();
+  assert.equal(pageCtx.__agyPrismDeck.scope, 'local');
+  assert.equal(pageCtx.__agyPrismDeck.ownsActiveConv, true);
+  const installsAfterWinConv = installCount;
+  for (let i = 0; i < 4; i++) {
+    fakeNow += 1000;
+    await wslInj.tick();
+    await localInj.tick();
+  }
+  assert.equal(installCount, installsAfterWinConv, 'live WSL iframe must not steal /c/<winConv> from owning Windows sidecar');
+  assert.equal(pageCtx.__agyPrismDeck.scope, 'local');
+
+  // 3) P3-1: Uppercase UUID in /c/<WINCONV> still normalizes to lowercase and sets ownsActiveConv=true
+  inspectedIds.length = 0;
+  currentUrl = `http://127.0.0.1:65380/c/${winConv.toUpperCase()}`;
+  fakeNow += 1000;
+  await localInj.tick();
+  assert.equal(inspectedIds.at(-1), winConv, 'uppercase UUID path must normalize to lowercase for inspect()');
+  assert.equal(pageCtx.__agyPrismDeck.ownsActiveConv, true);
+
+  // 4) P2-2: TOCTOU lease renewal between stale probe and install must NOT evict live WSL runtime
+  pageCtx = makePageContext();
+  currentUrl = 'http://127.0.0.1:65380/';
+  iframePorts = [];
+  fakeNow += 6000;
+  await wslInj.tick();
+  assert.equal(pageCtx.__agyPrismDeck.scope, 'wsl');
+  fakeNow += 16_000; // WSL lease appears stale at probe time
+  renewWslBeforeNextInstall = true; // WSL renews lease right before local install executes
+  await localInj.tick();
+  assert.equal(pageCtx.__agyPrismDeck.scope, 'wsl', 'atomic install guard must abort takeover if WSL renewed lease');
+
+  // 5) P2-1 + P1-2: Failed probe on stale_scope preserves expired deck; subsequent recovery survives socket disconnect/reconnect with lingering WSL iframe
+  iframePorts = [44883];
+  fakeNow += 16_000; // WSL truly dead now
+  dropNextProbeOnce = true;
+  await localInj.tick();
+  assert.equal(pageCtx.__agyPrismDeck.scope, 'wsl', 'failed probe must not destroy expired deck before recording stale ports');
+  fakeNow += 1000;
+  await localInj.tick();
+  assert.equal(pageCtx.__agyPrismDeck.scope, 'local', 'next successful probe must reclaim expired WSL deck with lingering iframe');
+  // Force socket disconnect & reconnect
+  for (const s of [...activeSockets]) s.close();
+  fakeNow += 1000;
+  await localInj.tick();
+  assert.equal(pageCtx.__agyPrismDeck.scope, 'local', 'staleForeignPorts must persist across socket reconnect without self-disposing');
+
+  // 6) P2-3a: Dead legacy pre-v2.3.2 WSL runtime (no lastPingAt) on '/' is recovered after 15s via __agyLegacyWatch
+  pageCtx = makePageContext();
+  currentUrl = 'http://127.0.0.1:65380/';
+  iframePorts = [];
+  pageCtx.__agyPrismDeck = {
+    owner: 999999999,
+    hash: 'legacy',
+    scope: 'wsl',
+    readState(c, cs) { return (cs && cs !== 'wsl') ? 'other_scope' : { owner: 999999999, hash: 'legacy', path: '/' }; },
+    dispose() { delete pageCtx.__agyPrismDeck; },
+  };
+  fakeNow += 6000;
+  await localInj.tick(); // attaches __agyLegacyWatch and backs off
+  assert.equal(pageCtx.__agyPrismDeck.scope, 'wsl');
+  fakeNow += 16_000; // 16s with zero pings from legacy WSL sidecar -> reclaimed
+  await localInj.tick();
+  assert.equal(pageCtx.__agyPrismDeck.scope, 'local', 'dead legacy WSL runtime on / must be reclaimed after lease timeout');
+
+  // 7) P2-3b: Cleanly disposed WSL runtime leaving a lingering dead iframe (port 44777) on '/' with hasDeck===false recovers after 15s
+  pageCtx = makePageContext();
+  currentUrl = 'http://127.0.0.1:65380/';
+  iframePorts = [44777];
+  fakeNow += 6000;
+  await localInj.tick(); // yields first time (gives live sidecar chance to claim)
+  assert.equal(pageCtx.__agyPrismDeck, undefined);
+  fakeNow += 16_000; // still no deck after 16s -> dead iframe proven, local claims
+  await localInj.tick();
+  assert.equal(pageCtx.__agyPrismDeck.scope, 'local', 'cleanly disposed WSL iframe on / must be reclaimed after lease timeout');
+
+  // 8) P3-3: Update action with seq=1 after takeover + re-reclamation is NOT silently discarded
+  const triggerUpdateAction = () => {
+    const d = pageCtx.__agyPrismDeck;
+    const orig = d.readState;
+    d.readState = function(...args) {
+      const res = orig.apply(this, args);
+      if (res && typeof res === 'object') {
+        res.pendingUpdateAction = { type: 'check', channel: 'stable', seq: 1 };
+        res.updateActionSeq = 1;
+      }
+      return res;
+    };
+  };
+  triggerUpdateAction();
+  fakeNow += 1000;
+  await localInj.tick();
+  assert.equal(updateRuns, 1);
+  // Simulate takeover & re-installation of local runtime (new runtimeId, updateActionSeq resets to 1)
+  pageCtx.__agyPrismDeck.dispose();
+  fakeNow += 1000;
+  await localInj.tick();
+  triggerUpdateAction();
+  fakeNow += 1000;
+  await localInj.tick();
+  assert.equal(updateRuns, 2, 'first update action seq=1 after runtime reinstall must still invoke runUpdateAction');
 });
