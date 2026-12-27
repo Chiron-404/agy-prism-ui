@@ -6,6 +6,26 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.3.2](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.2) — 2026-12-27
+
+### 中文
+
+- **修复退出或切换 WSL 后底栏 Prism Lens 消失且 `Overview → Telemetry` 归零的问题（`deck_injector.mjs` / `server.mjs`）**：
+  - **跨作用域心跳租约与自动回收**：为页面注入运行时 `globalThis.__agyPrismDeck` 新增心跳时间戳（`lastPingAt`）与 `15s` 租约超时（`stale_scope`），并对已残留的旧版（`v2.3.0`/`v2.3.1`）无心跳运行时与优雅 `dispose()` 后遗留的外部侧栏 iframe 实施非侵入活性观测与超时回收；安装阶段原子复验租约与归属条件，杜绝 TOCTOU 误踢活连接。
+  - **权威归属裁决与跨端零抖动交接**：新增 `evaluatePageOwnership()`，建立全局一致优先级（活跃本地会话 `.db` 归属 > 唯一可见 `plugin://agy-prism-ui--agy_prism_ui-<port>/` iframe 端口 > 存活租约让位），消除双端共存或多 iframe 场景下的互抢循环；按 `targetId` 持久化 `staleForeignPorts` 跨越 WebSocket 重连，修正大写 UUID 路由匹配与接管后 `updateActionSeq` 去重，将 `other_scope` 退避缩短为 `5s` 并在 URL/标题变化时即时清理。
+  - **修复首页热力图卡片强制刷新回调笔误**：将首页 `onOpenFull` / `onOpenUpdate` 中的残留 `heatmapForceRefresh = true` 统一修正为 `heatmapForceSeq++`。
+- **修复原生 Linux 桌面无 `DISPLAY` 环境变量时的作用域与诊断误判（`wsl_env.mjs`）**：拆分为严格的 `isSshSession()` 与 `isHeadlessSshEnvironment()`，`getRuntimeScope()` 与 `resolveCdpPortFile()` 均仅在存在显式 SSH 会话环境变量（`SSH_CONNECTION` / `SSH_CLIENT` / `SSH_TTY`）时归为 `ssh` / `ssh-headless`，避免原生 Linux 桌面 Sidecar（未继承 `DISPLAY`）被误判为远程 SSH 会话。
+
+### English
+
+- **Fixed Missing Bottom Prism Lens & Zeroed `Overview → Telemetry` After Disconnecting or Switching from WSL (`deck_injector.mjs` / `server.mjs`)**:
+  - **Cross-Scope Heartbeat Lease & Automatic Recovery**: Added a `lastPingAt` heartbeat timestamp and `15s` lease timeout (`stale_scope`) to the in-page `globalThis.__agyPrismDeck` runtime, plus non-invasive liveness observation for orphaned legacy (`v2.3.0`/`v2.3.1`) runtimes and timeout reclamation for cleanly disposed lingering sidebar iframes; install-time guards atomically revalidate lease and ownership conditions to prevent TOCTOU eviction of active runtimes.
+  - **Deterministic Page Ownership & Ping-Pong-Free Handoff**: Added `evaluatePageOwnership()` with a shared global precedence rule (active owned conversation `.db` > single unambiguous visible `plugin://agy-prism-ui--agy_prism_ui-<port>/` iframe > live lease deferral), preventing dual-sidecar takeover loops; persists `staleForeignPorts` per `targetId` across socket reconnects, normalizes uppercase `/c/<UUID>` paths, scopes update-action deduplication per runtime instance (`runtimeId`), shortens `other_scope` backoff (`30s → 5s`), and immediately clears backoff when the target URL or title changes.
+  - **Fixed Home Heatmap Refresh Callback Typo**: Updated `onOpenFull` / `onOpenUpdate` on the Home heatmap card to increment `heatmapForceSeq++` instead of assigning the removed `heatmapForceRefresh` variable.
+- **Fixed Runtime Scope & Missing-Port Diagnostics on Native Linux Without `DISPLAY` (`wsl_env.mjs`)**: Separates strict `isSshSession()` from `isHeadlessSshEnvironment()` so both `getRuntimeScope()` and `resolveCdpPortFile()` only classify explicit SSH sessions (`SSH_CONNECTION` / `SSH_CLIENT` / `SSH_TTY`) as `'ssh'` / `'ssh-headless'`, preventing native Linux desktop sidecars (without inherited `DISPLAY`) from skipping local window attachment or showing SSH setup instructions.
+
+---
+
 ## [v2.3.1](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.1) — 2026-12-27
 
 ### 中文

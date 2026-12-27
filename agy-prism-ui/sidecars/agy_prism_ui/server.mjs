@@ -2362,6 +2362,8 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
 }
 if (hasSidecarRuntime) {
   const injector = deckInjector = startDeckInjector(inspectConversation, {
+    webPort: Number(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) || 0,
+    hasConversation: (convId) => typeof convId === 'string' && /^[0-9a-zA-Z_-]+$/.test(convId) && existsSync(join(CONV_DIR, `${convId}.db`)),
     getHeatmap: (force) => heatmapAggregator.getProgressiveSnapshotAsync({ force, waitMs: 250 }),
     getPrefs: () => settingsStore.read(),
     updateSettings: (patch) => settingsStore.update(patch),
