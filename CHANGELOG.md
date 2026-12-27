@@ -6,6 +6,24 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.3.2-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.2-dev) — 2026-12-27 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v2.3.2` 的全部修复并完整保留 Dev Console 三标签页、`__agyPrismExt v3` 扩展接口与自定义 CSS 能力：
+  - **跨作用域心跳租约与自动回收（`deck_injector.mjs` / `server.mjs`）**：新增 `15s` 心跳租约（`lastPingAt` / `stale_scope`）、旧版无心跳运行时活性观测、优雅退出后遗留侧栏 iframe 超时回收与安装阶段原子复验，彻底修复退出或切换 WSL 后底栏 Prism Lens 消失且 `Overview → Telemetry` 归零的问题。
+  - **确定性归属裁决与零抖动交接**：引入 `evaluatePageOwnership()` 全局优先级（活跃会话 `.db` > 唯一可见插件 iframe > 存活租约让位）、跨重连持久化 `staleForeignPorts`、大写 UUID 路由规范化、按运行时实例去重更新动作、`5s` URL/标题感知退避及首页热力图刷新回调修复（`heatmapForceSeq++`）。
+  - **原生 Linux 无 `DISPLAY` 作用域与诊断修复（`wsl_env.mjs`）**：`getRuntimeScope()` 与 `resolveCdpPortFile()` 均改用严格 `isSshSession()`，避免原生 Linux 桌面无 `DISPLAY` 环境变量时误判为 SSH。
+
+### English
+
+- Ports all `v2.3.2` fixes while preserving Dev Console (3 tabs), `__agyPrismExt v3`, and custom CSS:
+  - **Cross-Scope Heartbeat Lease & Automatic Recovery (`deck_injector.mjs` / `server.mjs`)**: Adds `15s` heartbeat lease (`lastPingAt` / `stale_scope`), non-invasive legacy runtime liveness watch, cleanly disposed stale-iframe timeout reclamation, and atomic install-time revalidation so abrupt WSL exits never lock out local Prism Lens or `Overview → Telemetry`.
+  - **Deterministic Ownership & Ping-Pong-Free Handoff**: Adds `evaluatePageOwnership()` with shared global precedence (owned conversation `.db` > unambiguous visible plugin iframe > live lease deferral), reconnect-persistent `staleForeignPorts`, uppercase UUID normalization, runtime-scoped update deduplication, `5s` URL/title-aware backoff, and the Home heatmap `heatmapForceSeq++` callback fix.
+  - **Native Linux Without `DISPLAY` Scope & Diagnostics Fix (`wsl_env.mjs`)**: Aligns `getRuntimeScope()` and `resolveCdpPortFile()` on strict `isSshSession()` so native Linux desktops without inherited `DISPLAY` stay local scope with native missing-port diagnostics.
+
+---
+
 ## [v2.3.1-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.1-dev) — 2026-12-27 (Dev Channel)
 
 ### 中文

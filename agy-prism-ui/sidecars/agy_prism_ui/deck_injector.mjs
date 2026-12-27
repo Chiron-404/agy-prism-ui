@@ -15,6 +15,8 @@ import { getRuntimeScope, normalizeScope, resolveCdpPortFile } from './wsl_env.m
 const { escapeHtml, formatTokens, appearance, formatReset, cacheView } = createPresentation();
 
 const INTERVAL_MS = 1000;
+const SCOPE_LEASE_MS = 15000;
+const OTHER_SCOPE_BACKOFF_MS = 5000;
 const INSTANCE_TS = Date.now();
 const PORT_FILE =
   process.platform === 'darwin'
@@ -2121,11 +2123,19 @@ function toView(d, options = {}) {
 
 // Installed once in each renderer. Clocks/layout keep updating without a CDP
 // payload, and navigation clears old data before the next server snapshot.
-function installRuntime(owner, hash, scope = 'local') {
+function installRuntime(owner, hash, scope = 'local', webPort = 0, forceTakeover = false, scopeLeaseMs = 15000) {
+  const leaseMs = Number.isFinite(scopeLeaseMs) ? scopeLeaseMs : 15000;
   const previous = globalThis.__agyPrismDeck;
   if (previous) {
-    if (previous.scope && previous.scope !== scope) return 'other_scope';
-    if (previous.owner > owner) return 'superseded';
+    if (previous.scope && previous.scope !== scope) {
+      const prevLeaseTs = typeof previous.lastPingAt === 'number'
+        ? previous.lastPingAt
+        : (previous.__agyLegacyWatch ? Math.max(previous.__agyLegacyObservedAt || 0, previous.__agyLegacyPingAt || 0) : null);
+      const prevStale = typeof prevLeaseTs === 'number' && (Date.now() - prevLeaseTs > leaseMs);
+      if (!prevStale && !forceTakeover) return 'other_scope';
+    } else if (previous.owner > owner) {
+      return 'superseded';
+    }
   }
   previous?.dispose();
   const optical = globalThis.__agyPrismOptical;
@@ -2141,6 +2151,9 @@ function installRuntime(owner, hash, scope = 'local') {
   document.getElementById('agy-capsule-host')?.remove();
   document.getElementById('agy-capsule-native-layout')?.remove();
   window.__deckOwnerTs = owner;
+  const runtimeId = (globalThis.__agyPrismRuntimeSeq = (globalThis.__agyPrismRuntimeSeq || 0) + 1);
+  let lastPingAt = Date.now();
+  let ownsActiveConv = false;
   let data = null;
   let dataPath = '';
   let subagentData = null;
@@ -2533,14 +2546,14 @@ function installRuntime(owner, hash, scope = 'local') {
           heatmapOpen = true;
           heatmapOpenUpdate = false;
           heatmapOpenedPath = location.pathname;
-          if (!heatmapData || Date.now() - heatmapLastFetchAt > 30000) heatmapForceRefresh = true;
+          if (!heatmapData || Date.now() - heatmapLastFetchAt > 30000) heatmapForceSeq++;
           ensureHeatmapChrome();
         },
         onOpenUpdate: () => {
           heatmapOpen = true;
           heatmapOpenUpdate = true;
           heatmapOpenedPath = location.pathname;
-          if (!heatmapData || Date.now() - heatmapLastFetchAt > 30000) heatmapForceRefresh = true;
+          if (!heatmapData || Date.now() - heatmapLastFetchAt > 30000) heatmapForceSeq++;
           ensureHeatmapChrome();
         },
       });
@@ -2762,6 +2775,8 @@ function installRuntime(owner, hash, scope = 'local') {
     if (location.pathname !== dataPath) {
       data = null;
       dataPath = '';
+      ownsActiveConv = false;
+      api.ownsActiveConv = false;
       subagentData = null;
       subagentConvId = '';
       window.__agyPrismCleanup?.();
@@ -2783,8 +2798,34 @@ function installRuntime(owner, hash, scope = 'local') {
   globalThis.__agyPrismOptical?.apply(opticalPrefs || {});
   ensureHeatmapChrome();
   syncOverviewTelemetry();
+  const touchLease = () => {
+    lastPingAt = Date.now();
+    api.lastPingAt = lastPingAt;
+  };
+  const scopeGuard = (callerScope) => {
+    if (callerScope && callerScope !== scope) {
+      return (Date.now() - lastPingAt > leaseMs) ? 'stale_scope' : 'other_scope';
+    }
+    return null;
+  };
+  const readPluginIframePorts = () => {
+    const visible = [];
+    const all = [];
+    for (const f of document.querySelectorAll('iframe[src^="plugin://agy-prism-ui--agy_prism_ui-"]')) {
+      const m = /^plugin:\/\/agy-prism-ui--agy_prism_ui-(\d+)\//i.exec(f.getAttribute('src') || f.src || '');
+      if (!m) continue;
+      const p = Number(m[1]);
+      if (!all.includes(p)) all.push(p);
+      const hidden = Boolean(f.hidden || f.getAttribute?.('aria-hidden') === 'true' || f.style?.display === 'none' || f.closest?.('[hidden], [aria-hidden="true"]'));
+      if (!hidden && !visible.includes(p)) visible.push(p);
+    }
+    return visible.length > 0 ? visible : all;
+  };
   const api = {
-    owner, hash, scope,
+    owner, hash, scope, runtimeId,
+    webPort: Number(webPort) || 0,
+    lastPingAt,
+    ownsActiveConv,
     navigateToConversation,
     openOverviewTelemetry(opts = {}) {
       if (disposed) return false;
@@ -2804,8 +2845,10 @@ function installRuntime(owner, hash, scope = 'local') {
       return true;
     },
     readState(caller, callerScope = null) {
-      if (callerScope && callerScope !== scope) return 'other_scope';
+      const sg = scopeGuard(callerScope);
+      if (sg) return sg;
       if (caller < owner) return 'superseded';
+      touchLease();
       ensureHeatmapChrome();
       syncConvHoverCard();
       syncOverviewTelemetry();
@@ -2823,6 +2866,7 @@ function installRuntime(owner, hash, scope = 'local') {
       return {
         owner,
         hash,
+        runtimeId,
         path: location.pathname,
         focused: typeof document.hasFocus === 'function' ? Boolean(document.hasFocus()) : false,
         needsData: !data || dataPath !== location.pathname,
@@ -2831,6 +2875,7 @@ function installRuntime(owner, hash, scope = 'local') {
         hasSubagentFooter: Boolean(subagentFooterLeft),
         subagentPaneConvId: paneInfo?.convId || '',
         footerModelText,
+        pluginIframePorts: readPluginIframePorts(),
         heatmapOpen,
         heatmapOnHome,
         heatmapWantData,
@@ -2858,10 +2903,16 @@ function installRuntime(owner, hash, scope = 'local') {
         })(),
       };
     },
-    apply(next, path, caller, callerScope = null) {
-      if (callerScope && callerScope !== scope) return 'other_scope';
+    apply(next, path, caller, callerScope = null, ownsConv = null) {
+      const sg = scopeGuard(callerScope);
+      if (sg) return sg;
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed || path !== location.pathname) return false;
+      touchLease();
+      if (typeof ownsConv === 'boolean') {
+        ownsActiveConv = ownsConv;
+        api.ownsActiveConv = ownsConv;
+      }
       data = next;
       dataPath = path;
       if (!pendingSettingsPatch && next?.prefs) opticalPrefs = next.prefs;
@@ -2872,9 +2923,11 @@ function installRuntime(owner, hash, scope = 'local') {
       return true;
     },
     applySubagent(next, convId, expectedPath, caller, callerScope = null) {
-      if (callerScope && callerScope !== scope) return 'other_scope';
+      const sg = scopeGuard(callerScope);
+      if (sg) return sg;
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed || !convId) return false;
+      touchLease();
       if (expectedPath && expectedPath !== location.pathname) return false;
       const { subagentFooterLeft } = locateComposerFooters();
       if (!subagentFooterLeft) return false;
@@ -2887,9 +2940,11 @@ function installRuntime(owner, hash, scope = 'local') {
       return true;
     },
     applyOptical(prefs, caller, ackSeq = null, callerScope = null) {
-      if (callerScope && callerScope !== scope) return 'other_scope';
+      const sg = scopeGuard(callerScope);
+      if (sg) return sg;
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
+      touchLease();
       opticalPrefs = prefs || null;
       if (ackSeq === null || ackSeq === settingsPatchSeq) {
         pendingSettingsPatch = null;
@@ -2899,9 +2954,11 @@ function installRuntime(owner, hash, scope = 'local') {
       return true;
     },
     applyUpdateStatus(next, caller, ackSeq = null, callerScope = null) {
-      if (callerScope && callerScope !== scope) return 'other_scope';
+      const sg = scopeGuard(callerScope);
+      if (sg) return sg;
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
+      touchLease();
       updateStatus = next || null;
       if (ackSeq === null || ackSeq === updateActionSeq) {
         pendingUpdateAction = null;
@@ -2910,18 +2967,22 @@ function installRuntime(owner, hash, scope = 'local') {
       return true;
     },
     ackHeatmapPoll(caller, ackForceSeq = 0, scanning = false, callerScope = null) {
-      if (callerScope && callerScope !== scope) return 'other_scope';
+      const sg = scopeGuard(callerScope);
+      if (sg) return sg;
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
+      touchLease();
       if (Number(ackForceSeq) > heatmapAckForceSeq) heatmapAckForceSeq = Number(ackForceSeq);
       heatmapLastFetchAt = Date.now();
       heatmapScanPolls = scanning ? Math.min(4, heatmapScanPolls + 1) : 0;
       return true;
     },
     applyHeatmap(next, caller, callerScope = null, ackForceSeq = 0) {
-      if (callerScope && callerScope !== scope) return 'other_scope';
+      const sg = scopeGuard(callerScope);
+      if (sg) return sg;
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
+      touchLease();
       heatmapData = next;
       if (Number(ackForceSeq) > heatmapAckForceSeq) heatmapAckForceSeq = Number(ackForceSeq);
       heatmapLastFetchAt = Date.now();
@@ -2937,9 +2998,11 @@ function installRuntime(owner, hash, scope = 'local') {
       return true;
     },
     applyDevConfig(cfg, css, caller, callerScope = null) {
-      if (callerScope && callerScope !== scope) return 'other_scope';
+      const sg = scopeGuard(callerScope);
+      if (sg) return sg;
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
+      touchLease();
       devConfig = cfg || null;
       customCss = typeof css === 'string' ? css : '';
       applyDevCustomization();
@@ -2949,9 +3012,11 @@ function installRuntime(owner, hash, scope = 'local') {
       return true;
     },
     applyDevExtensions(extPayload, caller, callerScope = null) {
-      if (callerScope && callerScope !== scope) return 'other_scope';
+      const sg = scopeGuard(callerScope);
+      if (sg) return sg;
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
+      touchLease();
       const payload = extPayload && typeof extPayload === 'object' ? extPayload : {};
       extHash = String(payload.hash || '');
       try { globalThis.__agyPrismExt?.runUserExtensions?.(payload); } catch {}
@@ -3125,12 +3190,128 @@ export function filterTargetsForScope(targets = [], scope = 'local') {
   return [];
 }
 
-export function buildRuntimeBundle(owner = INSTANCE_TS, scope = 'local') {
+const CONV_PATH_UUID_RE = /\/c\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+
+function extractConvIdFromPath(path = '') {
+  const m = CONV_PATH_UUID_RE.exec(String(path || ''));
+  return m ? m[1].toLowerCase() : '';
+}
+
+const PAGE_OWNERSHIP_PROBE_EXPR = `(() => {
+  const d = globalThis.__agyPrismDeck;
+  const visiblePorts = [];
+  const allPorts = [];
+  for (const f of document.querySelectorAll('iframe[src^="plugin://agy-prism-ui--agy_prism_ui-"]')) {
+    const m = /^plugin:\\/\\/agy-prism-ui--agy_prism_ui-(\\d+)\\//i.exec(f.getAttribute('src') || f.src || '');
+    if (!m) continue;
+    const p = Number(m[1]);
+    if (!allPorts.includes(p)) allPorts.push(p);
+    const hidden = Boolean(f.hidden || f.getAttribute?.('aria-hidden') === 'true' || f.style?.display === 'none' || f.closest?.('[hidden], [aria-hidden="true"]'));
+    if (!hidden && !visiblePorts.includes(p)) visiblePorts.push(p);
+  }
+  const pluginPorts = visiblePorts.length > 0 ? visiblePorts : allPorts;
+  const hasDeck = Boolean(d);
+  const deckScope = d?.scope || '';
+  const deckOwner = typeof d?.owner === 'number' ? d.owner : 0;
+  let deckHasLease = typeof d?.lastPingAt === 'number';
+  let deckLeaseAgeMs = deckHasLease ? (Date.now() - d.lastPingAt) : null;
+  if (hasDeck && !deckHasLease && typeof d?.readState === 'function') {
+    if (!d.__agyLegacyWatch) {
+      const origReadState = d.readState;
+      d.__agyLegacyWatch = true;
+      d.__agyLegacyObservedAt = Date.now();
+      d.__agyLegacyPingAt = 0;
+      d.readState = function(c, cs) {
+        if (c === d.owner && (!cs || cs === d.scope)) d.__agyLegacyPingAt = Date.now();
+        return origReadState.apply(this, arguments);
+      };
+    }
+    const legacyTs = Math.max(d.__agyLegacyObservedAt || 0, d.__agyLegacyPingAt || 0);
+    if (legacyTs > 0) {
+      deckHasLease = true;
+      deckLeaseAgeMs = Date.now() - legacyTs;
+    }
+  }
+  const deckOwnsActiveConv = Boolean(d?.ownsActiveConv);
+  const deckWebPort = typeof d?.webPort === 'number' ? d.webPort : 0;
+  return {
+    path: String(location.pathname || ''),
+    title: String(document.title || ''),
+    pluginPorts,
+    hasDeck,
+    deckScope,
+    deckOwner,
+    deckHasLease,
+    deckLeaseAgeMs,
+    deckOwnsActiveConv,
+    deckWebPort,
+  };
+})()`;
+
+export function evaluatePageOwnership(probe, {
+  scope = 'local',
+  webPort = 0,
+  targetTitle = '',
+  hasConversation = null,
+  scopeLeaseMs = SCOPE_LEASE_MS,
+  staleForeignPorts = null,
+} = {}) {
   const normScope = normalizeScope(scope);
+  const port = Number(webPort) || 0;
+  const rawPorts = Array.isArray(probe?.pluginPorts) ? [...new Set(probe.pluginPorts.map(Number).filter(p => Number.isFinite(p) && p > 0))] : [];
+  const activePorts = staleForeignPorts
+    ? rawPorts.filter(p => p === port || !staleForeignPorts.has(p))
+    : rawPorts;
+  // Only treat an iframe as authoritative when a single unambiguous active plugin port is present.
+  const uniquePort = activePorts.length === 1 ? activePorts[0] : 0;
+  const iframeMatchesMe = port > 0 && uniquePort === port;
+  const iframeMatchesOther = port > 0 && uniquePort > 0 && uniquePort !== port;
+  const path = typeof probe?.path === 'string' ? probe.path : '';
+  const convId = extractConvIdFromPath(path);
+  const myConvOwned = convId && typeof hasConversation === 'function' ? Boolean(hasConversation(convId)) : null;
+  const targetRemoteScope = detectTargetRemoteScope(probe?.title || targetTitle || '');
+  const deckScope = probe?.deckScope ? normalizeScope(probe.deckScope) : '';
+  const hasOtherDeck = Boolean(probe?.hasDeck && deckScope && deckScope !== normScope);
+  const otherDeckStale = Boolean(hasOtherDeck && probe.deckHasLease && typeof probe.deckLeaseAgeMs === 'number' && probe.deckLeaseAgeMs > scopeLeaseMs);
+  const foreignPort = iframeMatchesOther ? uniquePort : 0;
+
+  if (iframeMatchesOther && !(hasOtherDeck && otherDeckStale) && !(myConvOwned === true && (!hasOtherDeck || !probe.deckOwnsActiveConv))) {
+    return { action: 'yield', reason: 'foreign_iframe', convId, myConvOwned, foreignPort };
+  }
+  if (normScope !== 'local' && !targetRemoteScope && !iframeMatchesMe && convId && myConvOwned === false) {
+    return { action: 'yield', reason: 'unowned_conv_unmarked_remote', convId, myConvOwned, foreignPort };
+  }
+  if (hasOtherDeck) {
+    if (otherDeckStale) {
+      return { action: 'takeover', reason: iframeMatchesOther ? 'stale_foreign_iframe' : 'stale_lease', convId, myConvOwned, foreignPort };
+    }
+    // Global precedence: a live deck serving an owned conversation DB cannot be stolen by an iframe.
+    if (probe.deckOwnsActiveConv) {
+      return { action: 'defer', reason: 'live_other_scope', convId, myConvOwned, foreignPort };
+    }
+    if (myConvOwned === true) {
+      return { action: 'takeover', reason: 'authoritative_conv', convId, myConvOwned, foreignPort };
+    }
+    if (iframeMatchesMe && myConvOwned !== false) {
+      return { action: 'takeover', reason: 'authoritative_iframe', convId, myConvOwned, foreignPort };
+    }
+    return { action: 'defer', reason: 'live_other_scope', convId, myConvOwned, foreignPort };
+  }
+  return { action: 'claim', reason: 'eligible', convId, myConvOwned, foreignPort };
+}
+
+export function buildRuntimeBundle(owner = INSTANCE_TS, scope = 'local', options = {}) {
+  const normScope = normalizeScope(scope);
+  const webPort = Number(options?.webPort) || 0;
+  const forceTakeover = Boolean(options?.forceTakeover);
+  const takeoverReason = typeof options?.takeoverReason === 'string' ? options.takeoverReason : '';
+  const expectedPrevOwner = Number(options?.expectedPrevOwner) || 0;
+  const expectedPath = typeof options?.expectedPath === 'string' ? options.expectedPath : '';
+  const scopeLeaseMs = Number.isFinite(options?.scopeLeaseMs) ? options.scopeLeaseMs : SCOPE_LEASE_MS;
   const functions = [fmtK, fmtColK, quotaColor, makeRingSvg, formatGroupTitle, resolveHeatmapNavPlacement, flattenSubagentsList, isSubagentComposerEl, resolveSubagentPaneInfo, synthesizeSubagentSnapshotFromNode, toView, pageMount, installRuntime].map(fn => fn.toString()).join('\n');
   const source = getHostSelectorsScript() + '\n' + getPresentationScript() + '\n' + getHeatmapRendererScript() + '\n' + getOpticalThemeScript() + '\n' + getOverviewRendererScript() + '\n' + getExtensionBusScript() + '\n' + functions;
   const hash = createHash('sha256').update(source).digest('hex').slice(0, 16);
-  const code = `(()=>{const INSTANCE_TS=${Number(owner)};const SCOPE=${JSON.stringify(normScope)};if(globalThis.__agyPrismDeck?.scope&&globalThis.__agyPrismDeck.scope!==SCOPE)return 'other_scope';if(globalThis.__agyPrismDeck?.owner>INSTANCE_TS)return 'superseded';if(globalThis.__agyPrismDeck){try{globalThis.__agyPrismDeck.dispose();}catch{}}${getHostSelectorsScript()}\n${getPresentationScript()}\n${getHeatmapRendererScript()}\n${getOpticalThemeScript()}\n${getOverviewRendererScript()}\n${getExtensionBusScript()}\nconst {escapeHtml,formatTokens,appearance,formatReset,cacheView}=globalThis.__agyPrismPresentation;\n${functions}\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)},SCOPE);})()`;
+  const code = `(()=>{const INSTANCE_TS=${Number(owner)};const SCOPE=${JSON.stringify(normScope)};const WEB_PORT=${webPort};const FORCE_TAKEOVER=${forceTakeover};const TAKEOVER_REASON=${JSON.stringify(takeoverReason)};const EXPECTED_PREV_OWNER=${expectedPrevOwner};const EXPECTED_PATH=${JSON.stringify(expectedPath)};const _d=globalThis.__agyPrismDeck;if(_d){if(_d.scope&&_d.scope!==SCOPE){const _ts=typeof _d.lastPingAt==='number'?_d.lastPingAt:(_d.__agyLegacyWatch?Math.max(_d.__agyLegacyObservedAt||0,_d.__agyLegacyPingAt||0):null);const _stale=typeof _ts==='number'&&(Date.now()-_ts>${scopeLeaseMs});let _allow=_stale;if(!_allow&&FORCE_TAKEOVER){if(EXPECTED_PREV_OWNER&&_d.owner!==EXPECTED_PREV_OWNER){_allow=false;}else if(TAKEOVER_REASON==='authoritative_conv'){_allow=!_d.ownsActiveConv&&(!EXPECTED_PATH||String(location.pathname||'').toLowerCase()===EXPECTED_PATH.toLowerCase());}else if(TAKEOVER_REASON==='authoritative_iframe'){const _vp=[],_ap=[];for(const _f of document.querySelectorAll('iframe[src^="plugin://agy-prism-ui--agy_prism_ui-"]')){const _m=/^plugin:\\/\\/agy-prism-ui--agy_prism_ui-(\\d+)\\//i.exec(_f.getAttribute('src')||_f.src||'');if(!_m)continue;const _p=Number(_m[1]);if(!_ap.includes(_p))_ap.push(_p);const _h=Boolean(_f.hidden||_f.getAttribute?.('aria-hidden')==='true'||_f.style?.display==='none'||_f.closest?.('[hidden],[aria-hidden="true"]'));if(!_h&&!_vp.includes(_p))_vp.push(_p);}const _ps=_vp.length?_vp:_ap;_allow=!_d.ownsActiveConv&&WEB_PORT>0&&_ps.length===1&&_ps[0]===WEB_PORT;}else if(!TAKEOVER_REASON){_allow=true;}}if(!_allow)return 'other_scope';}else if(_d.owner>INSTANCE_TS){return 'superseded';}}if(globalThis.__agyPrismDeck){try{globalThis.__agyPrismDeck.dispose();}catch{}}${getHostSelectorsScript()}\n${getPresentationScript()}\n${getHeatmapRendererScript()}\n${getOpticalThemeScript()}\n${getOverviewRendererScript()}\n${getExtensionBusScript()}\nconst {escapeHtml,formatTokens,appearance,formatReset,cacheView}=globalThis.__agyPrismPresentation;\n${functions}\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)},SCOPE,WEB_PORT,FORCE_TAKEOVER,${scopeLeaseMs});})()`;
   return { code, hash };
 }
 
@@ -3140,10 +3321,15 @@ export function startDeckInjector(inspect, options = {}) {
   const owner = options.instanceTs ?? INSTANCE_TS;
   const scope = normalizeScope(options.scope ?? getRuntimeScope());
   const scopeArg = JSON.stringify(scope);
-  const bundle = buildRuntimeBundle(owner, scope);
+  const webPort = Number(options.webPort) || 0;
+  const hasConversation = typeof options.hasConversation === 'function' ? options.hasConversation : null;
+  const scopeLeaseMs = Number.isFinite(options.scopeLeaseMs) ? options.scopeLeaseMs : SCOPE_LEASE_MS;
+  const bundle = buildRuntimeBundle(owner, scope, { webPort, forceTakeover: false, scopeLeaseMs });
   const resolvePortFileFn = options.resolvePortFile || resolveCdpPortFile;
   const sockets = new Map();
   const rejectedTargets = new Map();
+  const staleForeignPortsByTarget = new Map();
+  const foreignIframeNoDeckSince = new Map();
   let cachedPages = [];
   let lastListAt = 0;
   let cachedPortInfo = options.portFile
@@ -3153,7 +3339,7 @@ export function startDeckInjector(inspect, options = {}) {
   let stopped = false;
   let busy = false;
   let tickPromise = null;
-  let activeUpdateSeq = -1;
+  let activeUpdateKey = '';
   // 'unknown' until the first lookup; the sidebar explains 'missing' / 'unreachable' / 'wsl_nat'.
   let cdpState = 'unknown';
   let latestFooterModelText = '';
@@ -3299,6 +3485,11 @@ export function startDeckInjector(inspect, options = {}) {
     }
     if (departing.length > 0) await Promise.all(departing);
     for (const id of rejectedTargets.keys()) if (!ids.has(id)) rejectedTargets.delete(id);
+    for (const id of staleForeignPortsByTarget.keys()) if (!ids.has(id)) staleForeignPortsByTarget.delete(id);
+    for (const key of foreignIframeNoDeckSince.keys()) {
+      const targetId = key.split(':')[0];
+      if (!ids.has(targetId)) foreignIframeNoDeckSince.delete(key);
+    }
     return cachedPages;
   };
   const stop = async () => {
@@ -3314,10 +3505,28 @@ export function startDeckInjector(inspect, options = {}) {
     await stop();
     (options.onSuperseded || (() => process.exit(0)))();
   };
-  const rejectOtherScope = (entry, id) => {
-    rejectedTargets.set(id, Date.now() + 30_000);
+  const targetPathname = (url) => {
+    try { return new URL(url).pathname; } catch { return String(url || ''); }
+  };
+  const rejectOtherScope = (entry, target, livePath = '') => {
+    const id = typeof target === 'string' ? target : target?.id;
+    if (id) {
+      const targetUrl = typeof target === 'object' ? (target?.url || '') : '';
+      rejectedTargets.set(id, {
+        until: Date.now() + OTHER_SCOPE_BACKOFF_MS,
+        listAt: lastListAt,
+        path: livePath || targetPathname(targetUrl),
+        title: typeof target === 'object' ? (target?.title || '') : '',
+      });
+    }
     retire(entry, id);
   };
+  const disposeOwnedRuntime = async (entry, id) => {
+    try {
+      await evaluate(entry, `globalThis.__agyPrismDeck?.owner===${owner}&&(!globalThis.__agyPrismDeck.scope||globalThis.__agyPrismDeck.scope===${scopeArg})&&globalThis.__agyPrismDeck.dispose()`, id);
+    } catch {}
+  };
+  const isScopeConflict = (res) => res === 'other_scope' || res === 'stale_scope';
   const tick = () => {
     if (busy || stopped) return tickPromise || Promise.resolve();
     busy = true;
@@ -3325,32 +3534,177 @@ export function startDeckInjector(inspect, options = {}) {
       try {
         for (const target of await pages()) {
           if (stopped) break;
-          const retryAt = rejectedTargets.get(target.id);
-          if (retryAt && Date.now() < retryAt) continue;
+          const rejected = rejectedTargets.get(target.id);
+          if (rejected) {
+            const listRefreshed = lastListAt > rejected.listAt;
+            const sameTargetState = !listRefreshed || (rejected.path === targetPathname(target.url || '') && rejected.title === (target.title || ''));
+            if (sameTargetState && Date.now() < rejected.until) continue;
+            rejectedTargets.delete(target.id);
+          }
           try {
             const entry = sockets.get(target.id) || await connect(target);
             let state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner},${scopeArg})??null`, target.id);
             if (state === undefined || stopped) continue;
-            if (state === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
             if (state === 'superseded') return await supersede();
             if (state?.owner === owner) {
               if (state.versions) latestVersions = state.versions;
               if ('extReport' in state) latestExtReport = state.extReport;
             }
+
+            let installCode = bundle.code;
+            const getTargetStalePorts = () => {
+              let set = staleForeignPortsByTarget.get(target.id);
+              if (!set) {
+                set = new Set();
+                staleForeignPortsByTarget.set(target.id, set);
+              }
+              return set;
+            };
+            const clearNoDeckMarkers = () => {
+              const prefix = `${target.id}:`;
+              for (const k of foreignIframeNoDeckSince.keys()) {
+                if (k.startsWith(prefix)) foreignIframeNoDeckSince.delete(k);
+              }
+            };
+            const evaluateProbeDecision = (probe) => {
+              const targetStalePorts = staleForeignPortsByTarget.get(target.id) || null;
+              if (probe.hasDeck) {
+                clearNoDeckMarkers();
+                if (targetStalePorts && probe.deckWebPort > 0 && probe.deckScope && normalizeScope(probe.deckScope) !== scope) {
+                  const isAlive = !probe.deckHasLease || (typeof probe.deckLeaseAgeMs === 'number' && probe.deckLeaseAgeMs <= scopeLeaseMs);
+                  if (isAlive) targetStalePorts.delete(probe.deckWebPort);
+                }
+              }
+              let decision = evaluatePageOwnership(probe, {
+                scope,
+                webPort,
+                targetTitle: target.title,
+                hasConversation,
+                scopeLeaseMs,
+                staleForeignPorts: targetStalePorts,
+              });
+              if (decision.action === 'yield' && decision.reason === 'foreign_iframe' && !probe.hasDeck && decision.foreignPort > 0) {
+                const key = `${target.id}:${decision.foreignPort}`;
+                const now = Date.now();
+                const firstSeen = foreignIframeNoDeckSince.get(key) ?? now;
+                if (!foreignIframeNoDeckSince.has(key)) foreignIframeNoDeckSince.set(key, firstSeen);
+                if (now - firstSeen > scopeLeaseMs) {
+                  foreignIframeNoDeckSince.delete(key);
+                  getTargetStalePorts().add(decision.foreignPort);
+                  decision = evaluatePageOwnership(probe, {
+                    scope,
+                    webPort,
+                    targetTitle: target.title,
+                    hasConversation,
+                    scopeLeaseMs,
+                    staleForeignPorts: staleForeignPortsByTarget.get(target.id),
+                  });
+                }
+              }
+              return decision;
+            };
+
+            if (state === 'other_scope' || state === 'stale_scope') {
+              const probe = await evaluate(entry, PAGE_OWNERSHIP_PROBE_EXPR, target.id);
+              if (stopped) continue;
+              if (probe && typeof probe === 'object') {
+                const decision = evaluateProbeDecision(probe);
+                if (decision.action === 'yield' || decision.action === 'defer') {
+                  rejectOtherScope(entry, target, probe.path || '');
+                  continue;
+                }
+                if (decision.action === 'takeover') {
+                  if (decision.reason === 'authoritative_conv' || decision.reason === 'authoritative_iframe') {
+                    installCode = buildRuntimeBundle(owner, scope, {
+                      webPort,
+                      forceTakeover: true,
+                      takeoverReason: decision.reason,
+                      expectedPrevOwner: probe.deckOwner,
+                      expectedPath: probe.path || '',
+                      scopeLeaseMs,
+                    }).code;
+                  } else {
+                    installCode = bundle.code;
+                  }
+                }
+                if (webPort > 0 && Array.isArray(probe.pluginPorts) && (decision.reason === 'stale_lease' || decision.reason === 'stale_foreign_iframe')) {
+                  const staleSet = getTargetStalePorts();
+                  for (const p of probe.pluginPorts) {
+                    if (p !== webPort) staleSet.add(p);
+                  }
+                }
+              } else if (state === 'other_scope') {
+                rejectOtherScope(entry, target);
+                continue;
+              } else {
+                continue;
+              }
+            } else if (!state && (webPort > 0 || hasConversation)) {
+              const probe = await evaluate(entry, PAGE_OWNERSHIP_PROBE_EXPR, target.id);
+              if (stopped) continue;
+              if (probe === undefined) continue;
+              if (probe && typeof probe === 'object') {
+                const decision = evaluateProbeDecision(probe);
+                if (decision.action === 'yield' || decision.action === 'defer') {
+                  rejectOtherScope(entry, target, probe.path || '');
+                  continue;
+                }
+                if (decision.action === 'takeover' && (decision.reason === 'authoritative_conv' || decision.reason === 'authoritative_iframe')) {
+                  installCode = buildRuntimeBundle(owner, scope, {
+                    webPort,
+                    forceTakeover: true,
+                    takeoverReason: decision.reason,
+                    expectedPrevOwner: probe.deckOwner,
+                    expectedPath: probe.path || '',
+                    scopeLeaseMs,
+                  }).code;
+                }
+                if (webPort > 0 && Array.isArray(probe.pluginPorts) && (decision.reason === 'stale_lease' || decision.reason === 'stale_foreign_iframe')) {
+                  const staleSet = getTargetStalePorts();
+                  for (const p of probe.pluginPorts) {
+                    if (p !== webPort) staleSet.add(p);
+                  }
+                }
+              }
+            }
+
             if (state?.owner !== owner || state.hash !== bundle.hash) {
-              const installed = await evaluate(entry, bundle.code, target.id);
-              if (installed === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+              const installed = await evaluate(entry, installCode, target.id);
+              if (isScopeConflict(installed)) { rejectOtherScope(entry, target); continue; }
               if (installed === 'superseded') return await supersede();
               if (!installed || stopped) continue;
               entry.lastPayload = '';
               entry.lastHeatmapSig = '';
               state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner},${scopeArg})??null`, target.id);
             }
-            if (state === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+            if (isScopeConflict(state)) { rejectOtherScope(entry, target); continue; }
             if (state === 'superseded') return await supersede();
             if (state?.owner === owner) {
               if (state.versions) latestVersions = state.versions;
               if ('extReport' in state) latestExtReport = state.extReport;
+            }
+            if (state?.owner === owner && (webPort > 0 || (scope !== 'local' && hasConversation))) {
+              const rawPorts = Array.isArray(state.pluginIframePorts)
+                ? [...new Set(state.pluginIframePorts.map(Number).filter(p => Number.isFinite(p) && p > 0))]
+                : [];
+              const targetStalePorts = staleForeignPortsByTarget.get(target.id);
+              const activePorts = targetStalePorts
+                ? rawPorts.filter(p => p === webPort || !targetStalePorts.has(p))
+                : rawPorts;
+              const uniquePort = activePorts.length === 1 ? activePorts[0] : 0;
+              const iframeMatchesMe = webPort > 0 && uniquePort === webPort;
+              const activeConvId = extractConvIdFromPath(state.path || '');
+              const ownsActiveConvNow = Boolean(activeConvId && hasConversation && hasConversation(activeConvId));
+              const iframeMatchesOther = webPort > 0 && uniquePort > 0 && uniquePort !== webPort && !ownsActiveConvNow;
+              const targetRemoteScope = detectTargetRemoteScope(target.title);
+              const unownedUnmarkedRemote = Boolean(
+                scope !== 'local' && !targetRemoteScope && !iframeMatchesMe && activeConvId && hasConversation && !hasConversation(activeConvId),
+              );
+              if (iframeMatchesOther || unownedUnmarkedRemote) {
+                await disposeOwnedRuntime(entry, target.id);
+                rejectOtherScope(entry, target, state.path || '');
+                continue;
+              }
             }
             if (typeof options.updateSettings === 'function' && state?.owner === owner && state.pendingSettingsPatch) {
               const saved = options.updateSettings(state.pendingSettingsPatch);
@@ -3358,7 +3712,7 @@ export function startDeckInjector(inspect, options = {}) {
               if (!stopped) {
                 const ackArg = Number.isFinite(state.settingsPatchSeq) ? `${state.settingsPatchSeq}` : 'null';
                 const appliedOpt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyOptical(${savedPayload},${owner},${ackArg},${scopeArg})??false`, target.id);
-                if (appliedOpt === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+                if (isScopeConflict(appliedOpt)) { rejectOtherScope(entry, target); continue; }
                 if (appliedOpt === 'superseded') return await supersede();
                 if (appliedOpt) entry.lastOpticalPayload = savedPayload;
               }
@@ -3367,15 +3721,16 @@ export function startDeckInjector(inspect, options = {}) {
               const prefsPayload = JSON.stringify(prefs);
               if ((state.needOpticalPrefs || entry.lastOpticalPayload !== prefsPayload) && !stopped) {
                 const appliedOpt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyOptical(${prefsPayload},${owner},null,${scopeArg})??false`, target.id);
-                if (appliedOpt === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+                if (isScopeConflict(appliedOpt)) { rejectOtherScope(entry, target); continue; }
                 if (appliedOpt === 'superseded') return await supersede();
                 if (appliedOpt) entry.lastOpticalPayload = prefsPayload;
               }
             }
             if (typeof options.runUpdateAction === 'function' && state?.owner === owner && state.pendingUpdateAction) {
               const act = state.pendingUpdateAction;
-              if (act.seq !== activeUpdateSeq) {
-                activeUpdateSeq = act.seq;
+              const updateKey = `${state.runtimeId ?? 0}:${act.seq}`;
+              if (updateKey !== activeUpdateKey) {
+                activeUpdateKey = updateKey;
                 void Promise.resolve(options.runUpdateAction(act)).catch(err => {
                   logOnce('update action failed: ' + (err?.message || err));
                 });
@@ -3384,7 +3739,7 @@ export function startDeckInjector(inspect, options = {}) {
                 const updPayload = JSON.stringify(options.getUpdateStatus());
                 const ackArg = Number.isFinite(state.updateActionSeq) ? `${state.updateActionSeq}` : 'null';
                 const appliedUpd = await evaluate(entry, `globalThis.__agyPrismDeck?.applyUpdateStatus(${updPayload},${owner},${ackArg},${scopeArg})??false`, target.id);
-                if (appliedUpd === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+                if (isScopeConflict(appliedUpd)) { rejectOtherScope(entry, target); continue; }
                 if (appliedUpd === 'superseded') return await supersede();
                 if (appliedUpd) entry.lastUpdatePayload = updPayload;
               }
@@ -3392,7 +3747,7 @@ export function startDeckInjector(inspect, options = {}) {
               const updPayload = JSON.stringify(options.getUpdateStatus());
               if ((state.needUpdateStatus || entry.lastUpdatePayload !== updPayload) && !stopped) {
                 const appliedUpd = await evaluate(entry, `globalThis.__agyPrismDeck?.applyUpdateStatus(${updPayload},${owner},null,${scopeArg})??false`, target.id);
-                if (appliedUpd === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+                if (isScopeConflict(appliedUpd)) { rejectOtherScope(entry, target); continue; }
                 if (appliedUpd === 'superseded') return await supersede();
                 if (appliedUpd) entry.lastUpdatePayload = updPayload;
               }
@@ -3402,7 +3757,7 @@ export function startDeckInjector(inspect, options = {}) {
               const devPayload = JSON.stringify(devState);
               if ((state.needDevState || entry.lastDevPayload !== devPayload) && !stopped) {
                 const appliedDev = await evaluate(entry, `globalThis.__agyPrismDeck?.applyDevConfig(${JSON.stringify(devState.config)},${JSON.stringify(devState.customCss || '')},${owner},${scopeArg})??false`, target.id);
-                if (appliedDev === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+                if (isScopeConflict(appliedDev)) { rejectOtherScope(entry, target); continue; }
                 if (appliedDev === 'superseded') return await supersede();
                 if (appliedDev) entry.lastDevPayload = devPayload;
               }
@@ -3412,7 +3767,7 @@ export function startDeckInjector(inspect, options = {}) {
               const extSig = String(extPayload?.hash || '');
               if ((state.needDevExt || entry.lastExtHash !== extSig) && !stopped) {
                 const appliedExt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyDevExtensions(${JSON.stringify(extPayload)},${owner},${scopeArg})??false`, target.id);
-                if (appliedExt === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+                if (isScopeConflict(appliedExt)) { rejectOtherScope(entry, target); continue; }
                 if (appliedExt === 'superseded') return await supersede();
                 if (appliedExt) {
                   entry.lastExtHash = extSig;
@@ -3431,12 +3786,12 @@ export function startDeckInjector(inspect, options = {}) {
                 const hmSig = `${hm.generatedAt || 0}:${hm.scanning ? 1 : 0}`;
                 if (state.heatmapNeedsInitial || entry.lastHeatmapSig !== hmSig) {
                   const appliedHm = await evaluate(entry, `globalThis.__agyPrismDeck?.applyHeatmap(${JSON.stringify(hm)},${owner},${scopeArg},${reqForceSeq})??false`, target.id);
-                  if (appliedHm === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+                  if (isScopeConflict(appliedHm)) { rejectOtherScope(entry, target); continue; }
                   if (appliedHm === 'superseded') return await supersede();
                   if (appliedHm) entry.lastHeatmapSig = hmSig;
                 } else {
                   const ackedHm = await evaluate(entry, `globalThis.__agyPrismDeck?.ackHeatmapPoll(${owner},${reqForceSeq},${Boolean(hm.scanning)},${scopeArg})??false`, target.id);
-                  if (ackedHm === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+                  if (isScopeConflict(ackedHm)) { rejectOtherScope(entry, target); continue; }
                   if (ackedHm === 'superseded') return await supersede();
                 }
               }
@@ -3450,13 +3805,14 @@ export function startDeckInjector(inspect, options = {}) {
             }
             if (state.hasFooter === false) continue;
             if (typeof state.footerModelText === 'string') latestFooterModelText = state.footerModelText;
-            const match = state.path.match(/\/c\/([0-9a-f-]{36})/);
-            const data = await inspect(match ? match[1] : '', true);
+            const convId = extractConvIdFromPath(state.path);
+            const ownsConv = Boolean(convId && hasConversation && hasConversation(convId));
+            const data = await inspect(convId, true);
             if (!data || data.error || stopped) continue;
             const payload = JSON.stringify(data);
             if (state.needsData || entry.lastPayload !== payload || entry.lastPath !== state.path) {
-              const applied = await evaluate(entry, `globalThis.__agyPrismDeck?.apply(${payload},${JSON.stringify(state.path)},${owner},${scopeArg})??false`, target.id);
-              if (applied === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+              const applied = await evaluate(entry, `globalThis.__agyPrismDeck?.apply(${payload},${JSON.stringify(state.path)},${owner},${scopeArg},${ownsConv})??false`, target.id);
+              if (isScopeConflict(applied)) { rejectOtherScope(entry, target); continue; }
               if (applied === 'superseded') return await supersede();
               if (applied) { entry.lastPayload = payload; entry.lastPath = state.path; }
               else entry.lastPayload = '';
@@ -3468,7 +3824,7 @@ export function startDeckInjector(inspect, options = {}) {
                 const subPayload = JSON.stringify(subData);
                 if (entry.lastSubagentPayload !== subPayload || entry.lastSubagentConvId !== subPaneId) {
                   const appliedSub = await evaluate(entry, `globalThis.__agyPrismDeck?.applySubagent(${subPayload},${JSON.stringify(subPaneId)},${JSON.stringify(state.path)},${owner},${scopeArg})??false`, target.id);
-                  if (appliedSub === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
+                  if (isScopeConflict(appliedSub)) { rejectOtherScope(entry, target); continue; }
                   if (appliedSub === 'superseded') return await supersede();
                   if (appliedSub) { entry.lastSubagentPayload = subPayload; entry.lastSubagentConvId = subPaneId; }
                   else { entry.lastSubagentPayload = ''; entry.lastSubagentConvId = ''; }
