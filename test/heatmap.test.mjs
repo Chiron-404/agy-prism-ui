@@ -1154,7 +1154,7 @@ test('createHeatmapAggregator persists disk record cache across restarts and run
     assert.equal(snapA.sources.all.totals.subagentCount, 0);
 
     const persisted = JSON.parse(readFileSync(cachePath, 'utf8'));
-    assert.equal(persisted.version, 2);
+    assert.equal(persisted.version, 3);
     assert.equal(Object.keys(persisted.entries).length, 2);
 
     // New aggregator instance reloads from disk cache and self-heals subagent status from summaries DB
@@ -1189,7 +1189,7 @@ test('createHeatmapAggregator persists disk record cache across restarts and run
     const db1Path = join(appDir, '11111111-1111-1111-1111-111111111111.db');
     const st1 = statSync(db1Path);
     writeFileSync(cachePath, JSON.stringify({
-      version: 2,
+      version: 3,
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       entries: {
         [db1Path]: {
@@ -1236,14 +1236,14 @@ test('createHeatmapAggregator persists disk record cache across restarts and run
     assert.equal(snapVer.sources.all.totals.conversationCount, 4);
     assert.equal(snapVer.sources.all.totals.totalCostUsd, 0.07, 'stale v1 disk cache cost must be recomputed under v2 rates');
     const upgradedDisk = JSON.parse(readFileSync(cachePath, 'utf8'));
-    assert.equal(upgradedDisk.version, 2);
+    assert.equal(upgradedDisk.version, 3);
 
-    // clearCache followed immediately by sync getSnapshot must NOT lose the newly persisted v2 cache on next tick
+    // clearCache followed immediately by sync getSnapshot must NOT lose the newly persisted v3 cache on next tick
     aggVer.clearCache();
     aggVer.getSnapshot({ nowMs: nowMs + 2600 });
     await new Promise(r => setImmediate(r));
     assert.equal(existsSync(cachePath), true, 'delayed clearCache unlink must not delete a newly persisted sync cache');
-    assert.equal(JSON.parse(readFileSync(cachePath, 'utf8')).version, 2);
+    assert.equal(JSON.parse(readFileSync(cachePath, 'utf8')).version, 3);
 
     // Timezone mismatch invalidates stale disk cache entries
     upgradedDisk.tz = 'Etc/GMT+12';

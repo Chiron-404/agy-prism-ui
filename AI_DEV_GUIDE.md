@@ -28,6 +28,7 @@ agy-prism-ui/
     ├── model_routing.mjs                    # Orchestrator Plan/Execute/Direct routing & element codename parser
     ├── history.mjs / metrics.mjs / turn_metrics.mjs / turn_ui.mjs / errors.mjs
     ├── host_bridge.mjs                      # Async /_sidecar/* wrapper & EPIPE guard
+    ├── wsl_env.mjs                          # WSL detection, Windows CDP fallback, live-distro discovery & snapshot SQLite
     ├── sqlite_cache.mjs                     # Read-only .db + -wal joint stat cache
     └── reload.mjs                           # Self-reload watcher (.update-in-progress aware)
 ```
@@ -54,6 +55,7 @@ agy-prism-ui/
    - All Antigravity `.db` reads are strictly read-only and keyed on joint `.db` + `-wal` stat fingerprints (`sqlite_cache.mjs`).
    - `compactionThresholdTokens` (e.g. `512K`) marks the auto-compaction threshold rather than model max context: render the red vertical bar marker at that ratio and trigger overload tones at `80%` (yellow) / `95%` (red).
    - `heatmap.mjs` historical API pricing must anchor on request `step` timestamps (never mutable file `mtimeMs`); bump `HEATMAP_DISK_CACHE_VERSION` whenever cached schema or pricing logic changes, and keep `/api/heatmap` and warmup paths on time-sliced `getSnapshotAsync()`.
+   - Cross-boundary WSL aggregation (`wsl_env.mjs` + `heatmap.mjs`) revalidates `wsl.exe --list --running --quiet` before probing each distro to avoid waking stopped WSL VMs, retains offline/erroring distro entries from the `v3` disk cache, and uses async pre/post-stamped temp snapshots for Windows `\\wsl.localhost` SQLite reads.
 5. **Settings & Test Sync (`test/display-settings.test.mjs`)**:
    - Every key in `settings.mjs` (`DEFAULT_SETTINGS` / `choices`) must have a matching control in `server.mjs` (`UI_HTML` `#sidebar-settings`), and every `data-i18n` key must exist identically in all dictionaries (`en`, `zh-CN`, `zh-TW`, `ja`) in `ui.mjs`.
    - `settings.mjs` tracks `lastRaw` to avoid same-byte cache races on Windows. On `main`, `#sidebar-settings` remains hidden while `settings.mjs`, `server.mjs`, `ui.mjs`, and `test/display-settings.test.mjs` stay synchronized.

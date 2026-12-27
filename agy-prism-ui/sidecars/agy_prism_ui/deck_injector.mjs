@@ -9,6 +9,7 @@ import { getHeatmapRendererScript } from './heatmap_ui.mjs';
 import { getOpticalThemeScript } from './optical_theme.mjs';
 import { getOverviewRendererScript } from './overview_ui.mjs';
 import { getHostSelectorsScript } from './host_selectors.mjs';
+import { getRuntimeScope, normalizeScope, resolveCdpPortFile } from './wsl_env.mjs';
 
 const { escapeHtml, formatTokens, appearance, formatReset, cacheView } = createPresentation();
 
@@ -2099,9 +2100,12 @@ function toView(d, options = {}) {
 
 // Installed once in each renderer. Clocks/layout keep updating without a CDP
 // payload, and navigation clears old data before the next server snapshot.
-function installRuntime(owner, hash) {
+function installRuntime(owner, hash, scope = 'local') {
   const previous = globalThis.__agyPrismDeck;
-  if (previous?.owner > owner) return 'superseded';
+  if (previous) {
+    if (previous.scope && previous.scope !== scope) return 'other_scope';
+    if (previous.owner > owner) return 'superseded';
+  }
   previous?.dispose();
   const optical = globalThis.__agyPrismOptical;
   const hmUiRef = globalThis.__agyPrismHeatmapUI;
@@ -2714,7 +2718,7 @@ function installRuntime(owner, hash) {
   ensureHeatmapChrome();
   syncOverviewTelemetry();
   const api = {
-    owner, hash,
+    owner, hash, scope,
     navigateToConversation,
     openOverviewTelemetry(opts = {}) {
       if (disposed) return false;
@@ -2733,7 +2737,8 @@ function installRuntime(owner, hash) {
       setTimeout(syncOverviewTelemetry, 120);
       return true;
     },
-    readState(caller) {
+    readState(caller, callerScope = null) {
+      if (callerScope && callerScope !== scope) return 'other_scope';
       if (caller < owner) return 'superseded';
       ensureHeatmapChrome();
       syncConvHoverCard();
@@ -2770,7 +2775,8 @@ function installRuntime(owner, hash) {
         needUpdateStatus: !updateStatus,
       };
     },
-    apply(next, path, caller) {
+    apply(next, path, caller, callerScope = null) {
+      if (callerScope && callerScope !== scope) return 'other_scope';
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed || path !== location.pathname) return false;
       data = next;
@@ -2779,7 +2785,8 @@ function installRuntime(owner, hash) {
       run();
       return true;
     },
-    applySubagent(next, convId, expectedPath, caller) {
+    applySubagent(next, convId, expectedPath, caller, callerScope = null) {
+      if (callerScope && callerScope !== scope) return 'other_scope';
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed || !convId) return false;
       if (expectedPath && expectedPath !== location.pathname) return false;
@@ -2793,7 +2800,8 @@ function installRuntime(owner, hash) {
       mountSubagentPane(subagentFooterLeft);
       return true;
     },
-    applyOptical(prefs, caller, ackSeq = null) {
+    applyOptical(prefs, caller, ackSeq = null, callerScope = null) {
+      if (callerScope && callerScope !== scope) return 'other_scope';
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
       opticalPrefs = prefs || null;
@@ -2804,7 +2812,8 @@ function installRuntime(owner, hash) {
       ensureHeatmapChrome();
       return true;
     },
-    applyUpdateStatus(next, caller, ackSeq = null) {
+    applyUpdateStatus(next, caller, ackSeq = null, callerScope = null) {
+      if (callerScope && callerScope !== scope) return 'other_scope';
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
       updateStatus = next || null;
@@ -2814,7 +2823,8 @@ function installRuntime(owner, hash) {
       ensureHeatmapChrome();
       return true;
     },
-    applyHeatmap(next, caller) {
+    applyHeatmap(next, caller, callerScope = null) {
+      if (callerScope && callerScope !== scope) return 'other_scope';
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
       heatmapData = next;
@@ -2943,11 +2953,56 @@ function resolveHeatmapNavPlacement(doc, getStyleFn = null) {
   return { cust: null, navParent: null, anchorRow: null };
 }
 
-export function buildRuntimeBundle(owner = INSTANCE_TS) {
+export function detectTargetRemoteScope(title = '') {
+  const raw = String(title || '');
+  if (!raw) return null;
+  // Prioritize explicit bracketed remote badges (e.g. "(WSL: Ubuntu-24.04)", "[WSL: My - Lab]", "(SSH: devbox)").
+  // Scan all bracketed matches and use the last one so a project name earlier in the title cannot shadow the host badge.
+  let lastBracketed = null;
+  const bracketRe = /(?:\((WSL|SSH):\s*([^)\r\n]+)\)|\[(WSL|SSH):\s*([^\]\r\n]+)\])/gi;
+  let m;
+  while ((m = bracketRe.exec(raw)) !== null) {
+    const kind = (m[1] || m[3] || '').toLowerCase();
+    const target = (m[2] || m[4] || '').trim().toLowerCase();
+    if (kind && target) lastBracketed = `${kind}:${target}`;
+  }
+  if (lastBracketed) return lastBracketed;
+
+  // Fallback for unbracketed leading/pipe-delimited host prefixes (e.g. "WSL: Ubuntu-24.04 - Antigravity").
+  const prefixMatch = /(?:^|\|\s*)(WSL|SSH):\s*([^)\]|\r\n]+?)(?=\s+-\s+|\s*\||$)/i.exec(raw);
+  if (prefixMatch?.[1] && prefixMatch?.[2]) {
+    return `${prefixMatch[1].toLowerCase()}:${prefixMatch[2].trim().toLowerCase()}`;
+  }
+  return null;
+}
+
+export function filterTargetsForScope(targets = [], scope = 'local') {
+  const loopback = targets.filter(
+    t => t && t.type === 'page' && /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+\//.test(t.url || '') && t.webSocketDebuggerUrl,
+  );
+  const normScope = normalizeScope(scope);
+  if (normScope === 'local') {
+    return loopback.filter(t => !detectTargetRemoteScope(t.title));
+  }
+  if (normScope === 'wsl' || normScope.startsWith('wsl:')) {
+    const exact = loopback.filter(t => {
+      const remote = detectTargetRemoteScope(t.title);
+      if (normScope === 'wsl') return Boolean(remote && remote.startsWith('wsl:'));
+      return remote === normScope;
+    });
+    if (exact.length > 0) return exact;
+    // Only fall back to an unmarked single window when NO other Antigravity pages exist.
+    return loopback.length === 1 && !detectTargetRemoteScope(loopback[0].title) ? loopback : [];
+  }
+  return [];
+}
+
+export function buildRuntimeBundle(owner = INSTANCE_TS, scope = 'local') {
+  const normScope = normalizeScope(scope);
   const functions = [fmtK, fmtColK, quotaColor, makeRingSvg, formatGroupTitle, resolveHeatmapNavPlacement, flattenSubagentsList, isSubagentComposerEl, resolveSubagentPaneInfo, synthesizeSubagentSnapshotFromNode, toView, pageMount, installRuntime].map(fn => fn.toString()).join('\n');
   const source = getHostSelectorsScript() + '\n' + getPresentationScript() + '\n' + getHeatmapRendererScript() + '\n' + getOpticalThemeScript() + '\n' + getOverviewRendererScript() + '\n' + functions;
   const hash = createHash('sha256').update(source).digest('hex').slice(0, 16);
-  const code = `(()=>{const INSTANCE_TS=${Number(owner)};if(globalThis.__agyPrismDeck?.owner>INSTANCE_TS)return 'superseded';if(globalThis.__agyPrismDeck){try{globalThis.__agyPrismDeck.dispose();}catch{}}${getHostSelectorsScript()}\n${getPresentationScript()}\n${getHeatmapRendererScript()}\n${getOpticalThemeScript()}\n${getOverviewRendererScript()}\nconst {escapeHtml,formatTokens,appearance,formatReset,cacheView}=globalThis.__agyPrismPresentation;\n${functions}\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)});})()`;
+  const code = `(()=>{const INSTANCE_TS=${Number(owner)};const SCOPE=${JSON.stringify(normScope)};if(globalThis.__agyPrismDeck?.scope&&globalThis.__agyPrismDeck.scope!==SCOPE)return 'other_scope';if(globalThis.__agyPrismDeck?.owner>INSTANCE_TS)return 'superseded';if(globalThis.__agyPrismDeck){try{globalThis.__agyPrismDeck.dispose();}catch{}}${getHostSelectorsScript()}\n${getPresentationScript()}\n${getHeatmapRendererScript()}\n${getOpticalThemeScript()}\n${getOverviewRendererScript()}\nconst {escapeHtml,formatTokens,appearance,formatReset,cacheView}=globalThis.__agyPrismPresentation;\n${functions}\nreturn installRuntime(INSTANCE_TS,${JSON.stringify(hash)},SCOPE);})()`;
   return { code, hash };
 }
 
@@ -2955,15 +3010,22 @@ export { pageMount, toView, resolveHeatmapNavPlacement, isSubagentComposerEl, re
 
 export function startDeckInjector(inspect, options = {}) {
   const owner = options.instanceTs ?? INSTANCE_TS;
-  const bundle = buildRuntimeBundle(owner);
+  const scope = normalizeScope(options.scope ?? getRuntimeScope());
+  const scopeArg = JSON.stringify(scope);
+  const bundle = buildRuntimeBundle(owner, scope);
+  const resolvePortFileFn = options.resolvePortFile || resolveCdpPortFile;
   const sockets = new Map();
+  const rejectedTargets = new Map();
   let cachedPages = [];
   let lastListAt = 0;
+  let cachedPortInfo = options.portFile
+    ? { path: options.portFile, source: options.portFileSource || 'explicit', at: Infinity }
+    : { path: '', source: 'native', at: 0 };
   let lastErr = '';
   let stopped = false;
   let busy = false;
   let activeUpdateSeq = -1;
-  // 'unknown' until the first lookup; the sidebar explains 'missing' / 'unreachable'.
+  // 'unknown' until the first lookup; the sidebar explains 'missing' / 'unreachable' / 'wsl_nat'.
   let cdpState = 'unknown';
   let latestFooterModelText = '';
   const logOnce = message => {
@@ -3016,22 +3078,56 @@ export function startDeckInjector(inspect, options = {}) {
     try { entry.ws.send(JSON.stringify({ id: msgId, method: 'Runtime.evaluate', params: { expression, returnByValue: true } })); }
     catch { clearTimeout(timer); entry.pending.delete(msgId); resolve(undefined); }
   });
+  const resolveActivePortInfo = async () => {
+    if (options.portFile) return cachedPortInfo;
+    const now = Date.now();
+    if (cachedPortInfo.path && now - cachedPortInfo.at < 30_000) {
+      return cachedPortInfo;
+    }
+    try {
+      const info = await resolvePortFileFn();
+      if (info?.path) {
+        cachedPortInfo = { path: info.path, source: info.source || 'native', at: now };
+        return cachedPortInfo;
+      }
+    } catch {}
+    cachedPortInfo = { path: PORT_FILE, source: 'native', at: now };
+    return cachedPortInfo;
+  };
   const pages = async () => {
     if (cachedPages.length && Date.now() - lastListAt < 4000) return cachedPages;
+    const portInfo = await resolveActivePortInfo();
     let port;
-    try { port = readFileSync(options.portFile || PORT_FILE, 'utf8').split(/\r?\n/)[0].trim(); }
-    catch { cdpState = 'missing'; logOnce('DevToolsActivePort not found'); return []; }
+    try { port = readFileSync(portInfo.path || PORT_FILE, 'utf8').split(/\r?\n/)[0].trim(); }
+    catch {
+      // Keep the 30s negative-cache TTL on cachedPortInfo.at so WSL doesn't rescan
+      // cmd.exe / /mnt/c/Users every second while CDP is disabled.
+      cdpState = 'missing';
+      logOnce('DevToolsActivePort not found');
+      return [];
+    }
+    let response;
+    let targets;
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      const targets = await response.json();
-      cachedPages = targets.filter(t => t.type === 'page' && /^https?:\/\/127\.0\.0\.1:\d+\//.test(t.url || '') && t.webSocketDebuggerUrl);
-      lastListAt = Date.now();
-      cdpState = 'ok';
-      const ids = new Set(cachedPages.map(t => t.id));
-      for (const [id, entry] of sockets) if (!ids.has(id)) retire(entry, id);
-      return cachedPages;
+      response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) });
     } catch (error) {
+      cdpState = portInfo.source === 'wsl-windows' ? 'wsl_nat' : 'unreachable';
+      logOnce(
+        cdpState === 'wsl_nat'
+          ? 'Windows CDP unreachable from WSL (enable networkingMode=mirrored in .wslconfig): ' + error.message
+          : 'CDP list failed: ' + error.message,
+      );
+      if (lastListAt > 0 && Date.now() - lastListAt > 15000) {
+        cachedPages = [];
+        for (const [id, entry] of [...sockets]) retire(entry, id);
+      }
+      return [];
+    }
+    try {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      targets = await response.json();
+    } catch (error) {
+      // Endpoint was reachable over TCP/HTTP, so never misdiagnose HTTP/JSON errors as WSL NAT.
       cdpState = 'unreachable';
       logOnce('CDP list failed: ' + error.message);
       if (lastListAt > 0 && Date.now() - lastListAt > 15000) {
@@ -3040,13 +3136,40 @@ export function startDeckInjector(inspect, options = {}) {
       }
       return [];
     }
+    const rawTargets = Array.isArray(targets) ? targets : [];
+    const rawIds = new Set(rawTargets.map(t => t?.id).filter(Boolean));
+    cachedPages = filterTargetsForScope(rawTargets, scope);
+    lastListAt = Date.now();
+    cdpState = 'ok';
+    const ids = new Set(cachedPages.map(t => t.id));
+    const departing = [];
+    for (const [id, entry] of [...sockets]) {
+      if (!ids.has(id)) {
+        if (rawIds.has(id)) {
+          // Target is still open but transitioned out of this scope: dispose our runtime
+          // cleanly before retiring the socket so the newly eligible sidecar isn't stranded.
+          departing.push((async () => {
+            try {
+              await evaluate(entry, `globalThis.__agyPrismDeck?.owner===${owner}&&(!globalThis.__agyPrismDeck.scope||globalThis.__agyPrismDeck.scope===${scopeArg})&&globalThis.__agyPrismDeck.dispose()`, id);
+            } finally {
+              retire(entry, id);
+            }
+          })());
+        } else {
+          retire(entry, id);
+        }
+      }
+    }
+    if (departing.length > 0) await Promise.all(departing);
+    for (const id of rejectedTargets.keys()) if (!ids.has(id)) rejectedTargets.delete(id);
+    return cachedPages;
   };
   const stop = async () => {
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
     await Promise.all([...sockets].map(async ([id, entry]) => {
-      try { await evaluate(entry, `globalThis.__agyPrismDeck?.owner===${owner}&&globalThis.__agyPrismDeck.dispose()`, id); }
+      try { await evaluate(entry, `globalThis.__agyPrismDeck?.owner===${owner}&&(!globalThis.__agyPrismDeck.scope||globalThis.__agyPrismDeck.scope===${scopeArg})&&globalThis.__agyPrismDeck.dispose()`, id); }
       finally { retire(entry, id); }
     }));
   };
@@ -3054,31 +3177,41 @@ export function startDeckInjector(inspect, options = {}) {
     await stop();
     (options.onSuperseded || (() => process.exit(0)))();
   };
+  const rejectOtherScope = (entry, id) => {
+    rejectedTargets.set(id, Date.now() + 30_000);
+    retire(entry, id);
+  };
   const tick = async () => {
     if (busy || stopped) return;
     busy = true;
     try {
       for (const target of await pages()) {
         if (stopped) break;
+        const retryAt = rejectedTargets.get(target.id);
+        if (retryAt && Date.now() < retryAt) continue;
         try {
           const entry = sockets.get(target.id) || await connect(target);
-          let state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner})??null`, target.id);
+          let state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner},${scopeArg})??null`, target.id);
           if (state === undefined || stopped) continue;
+          if (state === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
           if (state === 'superseded') return await supersede();
           if (state?.owner !== owner || state.hash !== bundle.hash) {
             const installed = await evaluate(entry, bundle.code, target.id);
+            if (installed === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
             if (installed === 'superseded') return await supersede();
             if (!installed || stopped) continue;
             entry.lastPayload = '';
-            state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner})??null`, target.id);
+            state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner},${scopeArg})??null`, target.id);
           }
+          if (state === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
           if (state === 'superseded') return await supersede();
           if (typeof options.updateSettings === 'function' && state?.owner === owner && state.pendingSettingsPatch) {
             const saved = options.updateSettings(state.pendingSettingsPatch);
             const savedPayload = JSON.stringify(saved);
             if (!stopped) {
-              const ackArg = Number.isFinite(state.settingsPatchSeq) ? `,${state.settingsPatchSeq}` : '';
-              const appliedOpt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyOptical(${savedPayload},${owner}${ackArg})??false`, target.id);
+              const ackArg = Number.isFinite(state.settingsPatchSeq) ? `${state.settingsPatchSeq}` : 'null';
+              const appliedOpt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyOptical(${savedPayload},${owner},${ackArg},${scopeArg})??false`, target.id);
+              if (appliedOpt === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
               if (appliedOpt === 'superseded') return await supersede();
               if (appliedOpt) entry.lastOpticalPayload = savedPayload;
             }
@@ -3086,7 +3219,8 @@ export function startDeckInjector(inspect, options = {}) {
             const prefs = options.getPrefs();
             const prefsPayload = JSON.stringify(prefs);
             if ((state.needOpticalPrefs || entry.lastOpticalPayload !== prefsPayload) && !stopped) {
-              const appliedOpt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyOptical(${prefsPayload},${owner})??false`, target.id);
+              const appliedOpt = await evaluate(entry, `globalThis.__agyPrismDeck?.applyOptical(${prefsPayload},${owner},null,${scopeArg})??false`, target.id);
+              if (appliedOpt === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
               if (appliedOpt === 'superseded') return await supersede();
               if (appliedOpt) entry.lastOpticalPayload = prefsPayload;
             }
@@ -3101,15 +3235,17 @@ export function startDeckInjector(inspect, options = {}) {
             }
             if (typeof options.getUpdateStatus === 'function' && !stopped) {
               const updPayload = JSON.stringify(options.getUpdateStatus());
-              const ackArg = Number.isFinite(state.updateActionSeq) ? `,${state.updateActionSeq}` : '';
-              const appliedUpd = await evaluate(entry, `globalThis.__agyPrismDeck?.applyUpdateStatus(${updPayload},${owner}${ackArg})??false`, target.id);
+              const ackArg = Number.isFinite(state.updateActionSeq) ? `${state.updateActionSeq}` : 'null';
+              const appliedUpd = await evaluate(entry, `globalThis.__agyPrismDeck?.applyUpdateStatus(${updPayload},${owner},${ackArg},${scopeArg})??false`, target.id);
+              if (appliedUpd === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
               if (appliedUpd === 'superseded') return await supersede();
               if (appliedUpd) entry.lastUpdatePayload = updPayload;
             }
           } else if (typeof options.getUpdateStatus === 'function' && state?.owner === owner) {
             const updPayload = JSON.stringify(options.getUpdateStatus());
             if ((state.needUpdateStatus || entry.lastUpdatePayload !== updPayload) && !stopped) {
-              const appliedUpd = await evaluate(entry, `globalThis.__agyPrismDeck?.applyUpdateStatus(${updPayload},${owner})??false`, target.id);
+              const appliedUpd = await evaluate(entry, `globalThis.__agyPrismDeck?.applyUpdateStatus(${updPayload},${owner},null,${scopeArg})??false`, target.id);
+              if (appliedUpd === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
               if (appliedUpd === 'superseded') return await supersede();
               if (appliedUpd) entry.lastUpdatePayload = updPayload;
             }
@@ -3117,7 +3253,8 @@ export function startDeckInjector(inspect, options = {}) {
           if (typeof options.getHeatmap === 'function' && state?.owner === owner && state.heatmapWantData) {
             const hm = await options.getHeatmap(!!state.heatmapForceRefresh);
             if (hm && !stopped) {
-              const appliedHm = await evaluate(entry, `globalThis.__agyPrismDeck?.applyHeatmap(${JSON.stringify(hm)},${owner})??false`, target.id);
+              const appliedHm = await evaluate(entry, `globalThis.__agyPrismDeck?.applyHeatmap(${JSON.stringify(hm)},${owner},${scopeArg})??false`, target.id);
+              if (appliedHm === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
               if (appliedHm === 'superseded') return await supersede();
             }
           }
@@ -3135,7 +3272,8 @@ export function startDeckInjector(inspect, options = {}) {
           if (!data || data.error || stopped) continue;
           const payload = JSON.stringify(data);
           if (state.needsData || entry.lastPayload !== payload || entry.lastPath !== state.path) {
-            const applied = await evaluate(entry, `globalThis.__agyPrismDeck?.apply(${payload},${JSON.stringify(state.path)},${owner})??false`, target.id);
+            const applied = await evaluate(entry, `globalThis.__agyPrismDeck?.apply(${payload},${JSON.stringify(state.path)},${owner},${scopeArg})??false`, target.id);
+            if (applied === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
             if (applied === 'superseded') return await supersede();
             if (applied) { entry.lastPayload = payload; entry.lastPath = state.path; }
             else entry.lastPayload = '';
@@ -3146,7 +3284,8 @@ export function startDeckInjector(inspect, options = {}) {
             if (subData && !subData.error && !stopped) {
               const subPayload = JSON.stringify(subData);
               if (entry.lastSubagentPayload !== subPayload || entry.lastSubagentConvId !== subPaneId) {
-                const appliedSub = await evaluate(entry, `globalThis.__agyPrismDeck?.applySubagent(${subPayload},${JSON.stringify(subPaneId)},${JSON.stringify(state.path)},${owner})??false`, target.id);
+                const appliedSub = await evaluate(entry, `globalThis.__agyPrismDeck?.applySubagent(${subPayload},${JSON.stringify(subPaneId)},${JSON.stringify(state.path)},${owner},${scopeArg})??false`, target.id);
+                if (appliedSub === 'other_scope') { rejectOtherScope(entry, target.id); continue; }
                 if (appliedSub === 'superseded') return await supersede();
                 if (appliedSub) { entry.lastSubagentPayload = subPayload; entry.lastSubagentConvId = subPaneId; }
                 else { entry.lastSubagentPayload = ''; entry.lastSubagentConvId = ''; }
@@ -3156,6 +3295,7 @@ export function startDeckInjector(inspect, options = {}) {
             entry.lastSubagentPayload = '';
             entry.lastSubagentConvId = '';
           }
+          rejectedTargets.delete(target.id);
           lastErr = '';
         } catch (error) {
           const entry = sockets.get(target.id);
@@ -3178,12 +3318,12 @@ export function startDeckInjector(inspect, options = {}) {
     const probed = await Promise.all(liveSockets.map(async ([targetId, entry]) => {
       const info = await evaluate(
         entry,
-        `(() => ({ path: String(location.pathname || ''), focused: typeof document.hasFocus === 'function' ? Boolean(document.hasFocus()) : false, hasDeck: Boolean(globalThis.__agyPrismDeck) }))()`,
+        `(() => ({ path: String(location.pathname || ''), focused: typeof document.hasFocus === 'function' ? Boolean(document.hasFocus()) : false, hasDeck: Boolean(globalThis.__agyPrismDeck), scope: globalThis.__agyPrismDeck?.scope || '' }))()`,
         targetId,
       );
       return { targetId, entry, info };
     }));
-    const ready = probed.filter(p => p.info && p.info.hasDeck);
+    const ready = probed.filter(p => p.info && p.info.hasDeck && (!p.info.scope || p.info.scope === scope));
     if (ready.length === 0) return false;
 
     let chosen = null;
@@ -3202,12 +3342,12 @@ export function startDeckInjector(inspect, options = {}) {
 
     const ok = await evaluate(
       chosen.entry,
-      `globalThis.__agyPrismDeck?.navigateToConversation?.(${JSON.stringify(id)})??false`,
+      `(() => { const d = globalThis.__agyPrismDeck; if (!d || d.owner !== ${owner} || (d.scope && d.scope !== ${scopeArg})) return false; return Boolean(d.navigateToConversation?.(${JSON.stringify(id)})); })()`,
       chosen.targetId,
     );
     return Boolean(ok);
   };
   const timer = setInterval(tick, INTERVAL_MS);
-  console.log('[deck] injector started, port file:', options.portFile || PORT_FILE);
+  console.log('[deck] injector started, scope:', scope, 'port file:', options.portFile || PORT_FILE);
   return { tick, stop, navigateToConversation, status: () => cdpState, selectedModelText: () => latestFooterModelText };
 }

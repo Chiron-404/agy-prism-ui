@@ -6,6 +6,34 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v2.3.0](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.0) — 2026-12-27
+
+### 中文
+
+- **Connect to WSL 完整支持（`wsl_env.mjs` / `deck_injector.mjs` / `ui.mjs` v84 / `server.mjs` `uiVersion: 118`）**：
+  - **跨边界 CDP 自动发现**：在 WSL 中运行且本地无原生 Linux 调试端口文件时，自动通过 WSL 互操作回退读取 Windows 侧 `%APPDATA%\Antigravity\DevToolsActivePort`（支持 `AGY_PRISM_CDP_PORT_FILE` 环境变量覆盖，缺失时保持 30s 负缓存避免高频扫描），在 WSL2 `networkingMode=mirrored` 下完整恢复 **Optical UI、Prism Lens 底栏透镜、Overview Telemetry 与 Insights 面板**。
+  - **多窗口作用域隔离**：为注入运行时引入 `scope`（`local` vs `wsl:<distro>`）与目标窗口过滤（Windows 本地 Sidecar 跳过 `(WSL: ...)` / `(SSH: ...)` 窗口，WSL Sidecar 精准匹配对应发行版），不同作用域遇到彼此返回 `'other_scope'` 并执行 30s 退避，避免同时开启 Windows 与 WSL 窗口时互相 `superseded` 顶掉进程或产生 1Hz 重连抖动。
+  - **WSL2 NAT 模式四语诊断与安装提示**：当 WSL 侧已找到 Windows 调试端口文件但因默认 NAT 模式连不通 `127.0.0.1` 时，侧栏顶部展示四语言（`en` / `zh-CN` / `zh-TW` / `ja`）`wsl_nat` 引导提示（配置 `%USERPROFILE%\.wslconfig` 中的 `networkingMode=mirrored`）；`install.sh` 与 `scripts/manage-plugin.sh` 新增 WSL 自动识别与 Linux **Node.js 24+** 环境检查提示。
+- **Windows ↔ WSL 双向热力图跨界统计（`heatmap.mjs` / `wsl_env.mjs`）**：
+  - **统一跨界总账**：Windows 侧自动发现并聚合所有**正在运行**的 WSL 发行版中的 `app` / `ide` / `cli` 会话库及 `conversation_summaries.db`；WSL 侧同步聚合 Windows 宿主的 `%USERPROFILE%\.gemini\...` 全量历史，并支持从对端 `heatmap-cache-v1.json` 预热缓存，两端呈现一致的活动热力图与用量统计。
+  - **避免冷启动与离线缓存保留**：Windows 侧每次探测发行版前通过 `wsl.exe --list --running --quiet` 实时复核运行状态以尽量避免唤醒已停止的 WSL 虚拟机；将持久化磁盘缓存升级为 `v3`（记录每条记录的 `origin`），WSL 离线或目录瞬态报错时自动保留其历史缓存记录不被误删，并按 UUID+origin 顺序无关地完成跨源去重（保留同源多目录原有口径）。
+  - **跨文件系统安全只读 SQLite**：WSL 读 `/mnt/*` 优先零拷贝直连只读（锁冲突时回退快照），Windows 读 `\\wsl.localhost`（绕开 9P 缺乏 Win32 字节范围锁导致的 `SQLITE_BUSY`）采用异步临时快照拷贝（`withReadOnlySqliteAsync`）并校验拷贝前后 `.db` + `-wal` 联合指纹一致性，兼顾数据完整性与事件循环非阻塞。
+- **新增专项单测**：新增 `test/wsl-compat.test.mjs` 覆盖 WSL 环境识别、CDP 端口回退、多作用域隔离与退避、跨界 WAL 快照只读、离线发行版缓存保留与跨源去重。
+
+### English
+
+- **Full Connect to WSL Support (`wsl_env.mjs` / `deck_injector.mjs` / `ui.mjs` v84 / `server.mjs` `uiVersion: 118`)**:
+  - **Cross-Boundary CDP Port Discovery**: When running inside WSL without a native Linux `DevToolsActivePort`, automatically falls back to Windows `%APPDATA%\Antigravity\DevToolsActivePort` (honoring `AGY_PRISM_CDP_PORT_FILE` overrides and 30s negative caching when absent), restoring **Optical UI, Prism Lens, Overview Telemetry, and Insights** seamlessly under WSL2 `networkingMode=mirrored`.
+  - **Multi-Window Scope Isolation**: Tags injected runtimes with `scope` (`local` vs `wsl:<distro>`) and filters CDP page targets cleanly (Windows local sidecars skip `(WSL: ...)` / `(SSH: ...)` windows; WSL sidecars target matching distro windows). Cross-scope encounters return `'other_scope'` with a 30s per-target backoff instead of triggering `superseded` shutdowns or 1Hz reconnect loops.
+  - **4-Locale WSL2 NAT Diagnostics & Installer Guardrails**: Reports a dedicated `wsl_nat` status when Windows's port file is present but unreachable over WSL2 NAT, showing localized (`en` / `zh-CN` / `zh-TW` / `ja`) `.wslconfig` `networkingMode=mirrored` instructions in the sidebar; `install.sh` and `scripts/manage-plugin.sh` detect WSL and warn if Linux **Node.js 24+** is missing.
+- **Bidirectional Windows ↔ WSL Cross-Boundary Insights Heatmap (`heatmap.mjs` / `wsl_env.mjs`)**:
+  - **Unified Activity Totals**: On Windows, aggregates `app` / `ide` / `cli` conversations and `conversation_summaries.db` from all **currently running** WSL distributions; inside WSL, aggregates the Windows host's `%USERPROFILE%\.gemini\...` history and seeds unchanged entries from the peer `heatmap-cache-v1.json`.
+  - **Cold-Boot Avoidance & Offline Distro Retention**: Revalidates `wsl.exe --list --running --quiet` before probing each distribution to avoid waking stopped WSL VMs; upgrades persistent disk cache to `v3` (tracking per-entry `origin`) to retain cached records for offline distros or transient directory errors, and performs order-independent cross-origin deduplication while preserving same-origin per-source counts.
+  - **Safe Cross-Filesystem Read-Only SQLite**: Uses zero-copy direct `readOnly` first on WSL `/mnt/*` (with fallback) and non-blocking async disposable snapshots (`withReadOnlySqliteAsync`) with pre/post `.db` + `-wal` stamp verification on Windows `\\wsl.localhost` Plan 9 paths to avoid `SQLITE_BUSY` locking errors and event-loop stalls.
+- **Test Coverage**: Adds `test/wsl-compat.test.mjs` covering WSL detection, CDP fallback & negative caching, multi-scope isolation & backoff, WAL snapshot reads, offline distro cache retention, and cross-origin deduplication.
+
+---
+
 ## [v2.2.1](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.2.1) — 2026-12-25
 
 ### 中文
@@ -207,14 +235,14 @@ This file documents user-facing feature additions, visual refinements, and stabi
 - **上下文横条自动压缩线红竖线标记**：在底栏 Prism Lens 弹窗、`Overview → Telemetry` 与侧栏「统计」页的上下文分段进度条上，根据 `compactionThresholdTokens / maxContextTokens`（如 `512K / 1.0M`）动态绘制两端略超出横条的短红竖线标记。
 - **修复 Antigravity 2.38.0 侧边栏 `Insights` 导航错位与消失**：`resolveHeatmapNavPlacement` 自动爬出 `Plugins` 所在的水平 `flex-row` / 单项包裹层，将 `#agy-heatmap-nav-btn` 锚定在垂直导航列表直接子级并改用 `shrink-0 w-full`，恢复整行对齐与重渲染稳定性。
 - **优化上下文与输出速率 Lens 点击及放大展开**：点击底栏上下文/速率 Lens 改为固定或取消固定小窗格；小窗格右上角新增放大图标按钮（四语言提示），点击后关闭小窗格并展开定位到右侧 `Overview → Telemetry`。
-- **预览版更新通道过渡与兼容升级（`updater.mjs`）**：`preview` 通道同时追踪 `preview` 与更高版本的 `stable` 正式版；升级至 `v2.1.2-pre` 后，后续即使跳过 `-pre` 直接发布正式版，预览通道用户也能自动收到更新。
+- **预览版更新通道向下兼容更高正式版（`updater.mjs`）**：`preview` 通道同时追踪 `preview` 与更高版本的 `stable` 正式版，确保后续跳过 `-pre` 直接发布正式版时预览通道用户也能无感升级。
 
 ### English
 
 - **Context Bar Auto-Compaction Red Marker**: Added a vertical red tick mark slightly extending above and below the segmented context bar across the Prism Lens popover, `Overview → Telemetry`, and Sidebar Stats, positioned dynamically by `compactionThresholdTokens / maxContextTokens` (e.g., `512K / 1.0M`).
 - **Antigravity 2.38.0 Sidebar `Insights` Alignment Fix**: Added `resolveHeatmapNavPlacement` to escape horizontal `flex-row` / single-item wrappers around `Plugins`, keeping `#agy-heatmap-nav-btn` as a full-width `shrink-0` direct row in the vertical navigation list without jumping or disappearing.
 - **Context/Speed Lens Pin & Overview Expand Button**: Clicking the footer context/speed pill now toggles pinning of its popover; added a localized top-right expand icon button inside the popover to close it and open `Overview → Telemetry`.
-- **Preview Update Channel Bridge & Compatibility (`updater.mjs`)**: Allowed the `preview` release channel to track newer `stable` releases as normal upgrades without switch loops; updating to `v2.1.2-pre` ensures preview users automatically receive future stable-only releases.
+- **Preview Update Channel Compatibility (`updater.mjs`)**: Allowed the `preview` release channel to also track newer `stable` releases as normal upgrades without switch loops, so preview users receive future stable-only releases automatically.
 
 ---
 

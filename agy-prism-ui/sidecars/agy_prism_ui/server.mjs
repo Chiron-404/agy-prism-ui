@@ -320,7 +320,7 @@ function resolveLatestConvId() {
 
 async function makeEmptyContextResult() {
   return {
-    uiVersion: 117,
+    uiVersion: 118,
     conversationId: '',
     turnSpeed: null,
     turnMetrics: null,
@@ -382,7 +382,7 @@ async function inspectConversation(convId, exact = false, options = {}) {
   const { _spawnedSubagentRefs, ...publicSnapshot } = snapshot;
   const subagents = readMemoizedSubagentTree(targetId, _spawnedSubagentRefs);
   return {
-    uiVersion: 117,
+    uiVersion: 118,
     conversationId: targetId,
     ...publicSnapshot,
     subagents,
@@ -1429,6 +1429,8 @@ const UI_HTML = `<!DOCTYPE html>
     .cdp-notice summary { cursor: pointer; color: var(--foreground, #ebebeb); }
     .cdp-notice ol { margin: 5px 0 0; padding-left: 18px; display: grid; gap: 4px; }
     .cdp-notice code { user-select: text; font-family: ui-monospace, Consolas, monospace; font-size: 11px; padding: 0 3px; border-radius: 3px; background: color-mix(in srgb, var(--foreground, #ebebeb) 8%, transparent); color: var(--foreground, #ebebeb); word-break: break-all; }
+    .cdp-notice pre { margin: 4px 0 0; }
+    .cdp-notice pre code { display: block; padding: 5px 7px; white-space: pre; word-break: normal; }
     .stats-history { width: 100%; min-width: 0; overflow: hidden; margin-top: calc(var(--agy-section-gap, 6px) + 6px); padding-top: calc(var(--agy-section-gap, 6px) + 4px); border-top: 1px solid var(--border, rgba(142, 142, 147, 0.24)); font-variant-numeric: tabular-nums; }
     .stats-history[hidden] { display: none; }
     .hist-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: var(--agy-section-gap, 6px); }
@@ -1559,13 +1561,21 @@ const UI_HTML = `<!DOCTYPE html>
     </div>
   </div>
   <aside class="cdp-notice" id="cdp-notice" role="status" hidden>
-    <div class="cdp-notice-title" data-cdp-i18n="cdpTitle">底栏透镜未启用</div>
-    <p data-cdp-i18n="cdpBody"></p>
-    <details>
+    <div class="cdp-notice-title" id="cdp-notice-title" data-cdp-i18n="cdpTitle">底栏透镜未启用</div>
+    <p id="cdp-notice-body" data-cdp-i18n="cdpBody"></p>
+    <details id="cdp-notice-default-steps">
       <summary data-cdp-i18n="cdpHow">设置方法</summary>
       <ol>
         <li><span data-cdp-i18n="cdpScript"></span> <code>powershell -ExecutionPolicy Bypass -File scripts\\enable-cdp.ps1</code></li>
         <li><span data-cdp-i18n="cdpManual"></span> <code>--remote-debugging-port=0</code></li>
+        <li data-cdp-i18n="cdpRestart"></li>
+      </ol>
+    </details>
+    <details id="cdp-notice-wsl-steps" hidden>
+      <summary data-cdp-i18n="cdpHow">设置方法</summary>
+      <ol>
+        <li><span data-cdp-i18n="cdpWslNatStep"></span><pre><code>[wsl2]
+networkingMode=mirrored</code></pre></li>
         <li data-cdp-i18n="cdpRestart"></li>
       </ol>
     </details>
@@ -2064,7 +2074,7 @@ const UI_HTML = `<!DOCTYPE html>
         const res = await fetch('/api/context' + qStr, { method: 'GET', headers });
         const d = await res.json();
         if (d.error) return;
-        if (d.uiVersion && d.uiVersion !== 117) {
+        if (d.uiVersion && d.uiVersion !== 118) {
           window.location.reload();
           return;
         }
@@ -2184,8 +2194,17 @@ const UI_HTML = `<!DOCTYPE html>
     // Shown on both tabs; text follows the open tab's language.
     function renderCdpNotice() {
       const notice = document.getElementById('cdp-notice');
-      notice.hidden = !['missing', 'unreachable'].includes(lastData?.deckCdp);
+      notice.hidden = !['missing', 'unreachable', 'wsl_nat'].includes(lastData?.deckCdp);
       if (notice.hidden) return;
+      const isWslNat = lastData?.deckCdp === 'wsl_nat';
+      const titleEl = document.getElementById('cdp-notice-title');
+      const bodyEl = document.getElementById('cdp-notice-body');
+      const defaultSteps = document.getElementById('cdp-notice-default-steps');
+      const wslSteps = document.getElementById('cdp-notice-wsl-steps');
+      if (titleEl) titleEl.dataset.cdpI18n = isWslNat ? 'cdpWslNatTitle' : 'cdpTitle';
+      if (bodyEl) bodyEl.dataset.cdpI18n = isWslNat ? 'cdpWslNatBody' : 'cdpBody';
+      if (defaultSteps) defaultSteps.hidden = isWslNat;
+      if (wslSteps) wslSteps.hidden = !isWslNat;
       const dict = sidebarView === 'settings' ? settingsLabels : labels;
       notice.lang = sidebarView === 'settings' ? prefs.settingsLanguage : document.body.dataset.language;
       for (const node of notice.querySelectorAll('[data-cdp-i18n]')) {

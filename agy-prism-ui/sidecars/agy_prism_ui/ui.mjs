@@ -10,6 +10,9 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       cdpTitle: 'Prism Lens is off',
       cdpBody: "Agy Prism UI can't reach Antigravity's debugging port, so Optical UI, Insights, and Prism Lens cannot attach to the window. Antigravity does not open this port by default. Sidebar stats still work.",
       cdpHow: 'How to enable', cdpScript: 'One step (Windows): in the folder you downloaded Agy Prism UI to, run', cdpManual: 'Or by hand: add this to the end of the Target field of your Antigravity shortcut', cdpRestart: 'Then quit Antigravity completely and open it again.',
+      cdpWslNatTitle: 'WSL cannot reach Windows debugging port',
+      cdpWslNatBody: 'Agy Prism UI found the Windows Antigravity debugging port, but WSL2 cannot connect to Windows localhost (127.0.0.1) under NAT networking. Sidebar stats still work.',
+      cdpWslNatStep: 'Add this to %USERPROFILE%\\.wslconfig on Windows, then run wsl --shutdown and reconnect:',
       sidebarStats: 'Statistics', sidebarSettings: 'Settings', sidebarNavigation: 'Sidebar view',
       settingsLanguage: 'Settings language', highlightActiveModel: 'Highlight active model',
       hideUnavailableQuota: 'Hide absent quota windows',
@@ -94,6 +97,9 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       cdpTitle: 'Prism Lens 未启用',
       cdpBody: '插件连不上 Antigravity 的调试端口，无法注入 Optical UI、Insights 与底栏透镜。Antigravity 默认不开启该端口，侧栏统计不受影响。',
       cdpHow: '设置方法', cdpScript: '一键设置（Windows）：在下载 Agy Prism UI 的文件夹里运行', cdpManual: '或手动：在 Antigravity 快捷方式的「目标」末尾加上', cdpRestart: '然后完全退出 Antigravity，再重新打开。',
+      cdpWslNatTitle: 'WSL 无法连通 Windows 调试端口',
+      cdpWslNatBody: '插件已找到 Windows 侧 Antigravity 调试端口，但 WSL2 默认 NAT 模式下无法访问 Windows 本机 127.0.0.1。侧栏统计不受影响。',
+      cdpWslNatStep: '在 Windows 的 %USERPROFILE%\\.wslconfig 中添加以下配置，执行 wsl --shutdown 后重新连接：',
       sidebarStats: '统计', sidebarSettings: '设置', sidebarNavigation: 'Sidebar 页面',
       settingsLanguage: '设置语言', highlightActiveModel: '突出当前模型',
       hideUnavailableQuota: '隐藏不存在的配额窗口',
@@ -178,6 +184,9 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       cdpTitle: 'Prism Lens 未啟用',
       cdpBody: '外掛連不上 Antigravity 的偵錯連接埠，無法注入 Optical UI、Insights 與底欄透鏡。Antigravity 預設不開啟該連接埠，側欄統計不受影響。',
       cdpHow: '設定方法', cdpScript: '一鍵設定（Windows）：在下載 Agy Prism UI 的資料夾裡執行', cdpManual: '或手動：在 Antigravity 捷徑的「目標」末尾加上', cdpRestart: '然後完全結束 Antigravity，再重新開啟。',
+      cdpWslNatTitle: 'WSL 無法連通 Windows 偵錯連接埠',
+      cdpWslNatBody: '外掛已找到 Windows 側 Antigravity 偵錯連接埠，但 WSL2 預設 NAT 模式下無法存取 Windows 本機 127.0.0.1。側欄統計不受影響。',
+      cdpWslNatStep: '在 Windows 的 %USERPROFILE%\\.wslconfig 中加入以下設定，執行 wsl --shutdown 後重新連線：',
       sidebarStats: '統計', sidebarSettings: '設定', sidebarNavigation: 'Sidebar 頁面',
       settingsLanguage: '設定語言', highlightActiveModel: '突出目前模型',
       hideUnavailableQuota: '隱藏不存在的配額視窗',
@@ -262,6 +271,9 @@ export function createPresentation(turnFactory = createTurnPresentation) {
       cdpTitle: 'Prism Lens 無効',
       cdpBody: 'Antigravity のデバッグポートに接続できないため、Optical UI・Insights・Prism Lens を挿入できません。既定ではこのポートは無効です。サイドバー統計は利用可能です。',
       cdpHow: '有効化手順', cdpScript: 'ワンステップ (Windows): 展開した Agy Prism UI フォルダで実行', cdpManual: 'または手動: Antigravity ショートカットの「リンク先」末尾に追加', cdpRestart: 'その後、Antigravity を完全に終了して再起動してください。',
+      cdpWslNatTitle: 'WSL から Windows デバッグポートへ接続できません',
+      cdpWslNatBody: 'Windows 側 Antigravity のデバッグポートを検出しましたが、WSL2 の既定 NAT モードでは Windows の 127.0.0.1 へ到達できません。サイドバー統計は利用可能です。',
+      cdpWslNatStep: 'Windows の %USERPROFILE%\\.wslconfig に以下を追記し、wsl --shutdown 後に再接続してください:',
       sidebarStats: '統計', sidebarSettings: '設定', sidebarNavigation: 'Sidebar 画面',
       settingsLanguage: '設定言語', highlightActiveModel: '使用中モデルを強調',
       hideUnavailableQuota: '利用不可の枠を隠す',
@@ -1834,7 +1846,7 @@ export function createPresentation(turnFactory = createTurnPresentation) {
     };
   }
 
-  return { version: 83, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, resolveActiveStepModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, renderSubagentsSection, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
+  return { version: 84, SUPPORTED_LOCALES, localeWidthClass, dictionaries, locale, systemLocale, apply, appearance, formatReset, escapeHtml, formatTokens, setTooltip, cacheTooltip, cacheView, contextTooltips, renderContextTooltips, quotaTooltip, applyQuotaTooltips, alertView, renderAlerts, generationText, generationMarkup, renderGeneration, historyMarkup, renderHistory, renderSidebarHistory, parseComposerOrchestrator, resolveActiveOrchestratorModel, resolveActiveStepModel, stepModelView, renderStepModelPopover, renderSidebarStepModel, renderSubagentsSection, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, ...turnMethods };
 }
 
-export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 83) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
+export const getPresentationScript = () => `if (globalThis.__agyPrismPresentation?.version !== 84) globalThis.__agyPrismPresentation = (${createPresentation.toString()})(${createTurnPresentation.toString()});`;
