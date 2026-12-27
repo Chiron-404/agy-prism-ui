@@ -454,7 +454,7 @@ test('estimateRequestCostUsd prioritizes Hydrogen and Helium families over gener
   const fullDayHtml = ui.buildDayPopInner({ d: '2026-12-03', t: 2000, i: 500, c: 1000, o: 500, n: 2, usd: 0.42, l: 2 }, ui.THEMES.blue.light, 'en');
   assert.ok(fullDayHtml.includes(ui.HM_I18N.en.dpCache));
   assert.ok(fullDayHtml.includes(ui.HM_I18N.en.dpEstCost));
-  const src = createHeatmapRenderer.toString();
+  const src = getHeatmapRendererScript();
   assert.ok(src.includes('day.r ?? day.reqs'));
   assert.ok(src.includes('day.th ?? day.k'));
   assert.ok(src.includes('hmOrigZ'));

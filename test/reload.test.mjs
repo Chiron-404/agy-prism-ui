@@ -63,3 +63,16 @@ test('reload detects module removal and plugin manifest changes; stop cancels pe
   await delay(100);
   assert.equal(reloaded, false);
 });
+
+test('reload detects changes inside nested submodule directories', async t => {
+  const { directory } = fixture(t);
+  const subDir = join(directory, 'deck');
+  mkdirSync(subDir, { recursive: true });
+  writeFileSync(join(subDir, 'styles.mjs'), 'export const CSS = "a";');
+  let reloads = 0;
+  const stop = startSelfReloadWatcher(directory, () => reloads++, { pollMs: 10, settleMs: 30 });
+  t.after(stop);
+  writeFileSync(join(subDir, 'styles.mjs'), 'export const CSS = "b";');
+  for (let i = 0; i < 100 && reloads === 0; i++) await delay(10);
+  assert.equal(reloads, 1);
+});

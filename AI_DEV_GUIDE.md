@@ -13,17 +13,22 @@ agy-prism-ui/
 ├── plugin.json                              # Plugin manifest & current version
 └── sidecars/agy_prism_ui/
     ├── sidecar.json                         # Sidecar entrypoint & restart_policy: "always"
-    ├── server.mjs                           # HTTP pages/APIs, SQLite protobuf telemetry, LS quota
-    ├── deck_injector.mjs                    # CDP WebSocket transport & renderer bundle injector
+    ├── server.mjs                           # HTTP APIs, SQLite protobuf telemetry, LS quota
+    ├── views/                               # Standalone HTML/CSS view builders (sidebar_view, sidebar_styles, heatmap_page)
+    ├── deck_injector.mjs                    # Pure-Node CDP runtime assembler & public barrel
+    ├── deck/                                # Modular deck submodules (constants, lens_styles, subagent_pane, view_model, page_mount, runtime, ownership, transport)
     ├── host_selectors.mjs                   # Centralized Antigravity Desktop host DOM selector registry
-    ├── optical_theme.mjs                    # Optical palettes, GPU prism halo, stream fade, code tools
+    ├── optical_theme.mjs                    # Pure-Node Optical UI assembler & MutationObserver lifecycle
+    ├── optical/                             # Optical submodules (palettes, styles, halo, stream_code)
     ├── overview_ui.mjs                      # Right-hand Overview -> Telemetry drawer (Shadow DOM)
     ├── subagents.mjs                        # Subagent metadata decoder, 3-level tree & LRU DB cache
     ├── heatmap.mjs                          # Read-only SQLite aggregator, time-effective pricing & disk cache
-    ├── heatmap_ui.mjs                       # Insights Home card, 52-week dashboard, Appearance & Update popovers
+    ├── heatmap_ui.mjs                       # Pure-Node Insights UI assembler
+    ├── heatmap_ui/                          # Insights submodules (themes_i18n, helpers, styles, day_popover, full_view, home_card)
     ├── quota_poller.mjs                     # 4-tier adaptive quota poller (.db/-wal watch, shared deadline)
     ├── updater.mjs                          # 3-channel GitHub Releases checker & transactional hot-updater
-    ├── ui.mjs                               # Shared formatting, 4-locale dictionaries, tooltips & history renderer
+    ├── ui.mjs                               # Pure-Node shared presentation assembler
+    ├── ui/                                  # Presentation submodules (locales, core, history_view, models_subagents_view, tooltips)
     ├── settings.mjs                         # Atomic settings store (~/.gemini/config/agy-prism-ui/settings.json)
     ├── model_routing.mjs                    # Orchestrator Plan/Execute/Direct routing & element codename parser
     ├── history.mjs / metrics.mjs / turn_metrics.mjs / turn_ui.mjs / errors.mjs
@@ -31,19 +36,21 @@ agy-prism-ui/
     ├── wsl_env.mjs                          # WSL detection, Windows CDP fallback, live-distro discovery & snapshot SQLite
     ├── sqlite_cache.mjs                     # Read-only .db + -wal joint stat cache
     ├── debug.mjs                            # Opt-in AGY_PRISM_DEBUG logger & bounded error counters
-    └── reload.mjs                           # Self-reload watcher (.update-in-progress aware)
+    └── reload.mjs                           # Recursive self-reload watcher (.update-in-progress aware)
 ```
 
 ---
 
 ## 2. Runtime Invariants
 
-1. **Browser-Serialized Functions (`toString()`)**:
-   - `getPresentationScript()`, `getOpticalThemeScript()`, `getOverviewRendererScript()`, and `getHeatmapRendererScript()` serialize factory functions via `.toString()` into the Electron renderer.
-   - Keep all helpers strictly inside each factory body (`createPresentation`, `createOpticalThemeEngine`, `createOverviewRenderer`, `createHeatmapRenderer`) without module-scope imports or variables.
-   - Serialized version guards (`HOST_SELECTORS_VERSION`, `PRESENTATION_VERSION`, `OPTICAL_THEME_VERSION`, `OVERVIEW_UI_VERSION`, `HEATMAP_UI_VERSION`, `DECK_DOM_VERSION`, `UI_VERSION`) are derived automatically as 12-char SHA-256 content hashes via `node:crypto` and checked with strict `!==` (no manual integer bumping).
-2. **Shadow DOM, Performance & Host Lifecycle**:
-   - All injected panels (`#agy-prism-host`, `#agy-prism-subagent-host`, `#agy-heatmap-home-host`, `#agy-heatmap-page-host`, `#agy-overview-telemetry-host`) use Shadow DOM (`mode: 'open'`).
+1. **Modular Pure-Node Assembly & Browser-Serialized Functions (`toString()`)**:
+   - `ui.mjs`, `optical_theme.mjs`, `heatmap_ui.mjs`, and `deck_injector.mjs` compose modular `.mjs` submodules (`ui/`, `optical/`, `heatmap_ui/`, `deck/`) for direct ESM execution in Node while assembling self-contained zero-import browser scripts (`getPresentationScript()`, `getOpticalThemeScript()`, `getHeatmapRendererScript()`, `buildRuntimeBundle()`) for Electron CDP injection.
+   - Keep serialized submodule factories self-contained (pass data/dependencies explicitly via factory parameters or assembled IIFE scope, with zero browser-side imports).
+   - Serialized version guards (`HOST_SELECTORS_VERSION`, `PRESENTATION_VERSION`, `OPTICAL_THEME_VERSION`, `OVERVIEW_UI_VERSION`, `HEATMAP_UI_VERSION`, `DECK_DOM_VERSION`, `UI_VERSION`) are derived automatically as 12-char SHA-256 content hashes over the full assembled bundle/template via `node:crypto` and checked with strict `!==` (no manual integer bumping).
+   - `reload.mjs` recursively watches nested submodule directories (up to depth 5) while honoring `.update-in-progress`.
+2. **Shadow DOM, Modern Native CSS (`@layer` / `@container` / `light-dark()`), Performance & Host Lifecycle**:
+   - All injected panels (`#agy-prism-host`, `#agy-prism-subagent-host`, `#agy-heatmap-home-host`, `#agy-heatmap-page-host`, `#agy-overview-telemetry-host`) use Shadow DOM (`mode: 'open'`) with CSS Cascade Layers (`@layer`), Container Queries (`@container`), and `light-dark()` to keep cascade order predictable without unnecessary `!important`.
+   - Host light-DOM overrides in `optical/styles.mjs` keep `!important` where Antigravity's unlayered host styles compete, while plugin-owned optical rules (`.agy-opt-prism-*`, `.agy-opt-fold-*`, `::highlight`, sticky headers) live cleanly inside `@layer agy-optical-own`.
    - Always detach `document`/`window` listeners and observers when `host.isConnected === false` or `dispose()` runs, and pause animations/observers on `visibilitychange` when hidden.
    - Keep idle polling at **zero light-DOM mutations** (guard attribute/style writes and cache layout signatures). Patch volatile running fields (elapsed time, live TPS) in-place rather than replacing `innerHTML` so click targets are not swallowed.
    - Coalesce `pointermove` tracking to `requestAnimationFrame` and keep prism halo rotation GPU-composited (`transform`, no `@property` conic-gradient software repaints).

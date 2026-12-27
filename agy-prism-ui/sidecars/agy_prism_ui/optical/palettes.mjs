@@ -1,0 +1,101 @@
+// Optical UI theme defaults and 4 clean-room surface palettes (Frost / Ivory / Noir / Graphite).
+
+export const DEFAULT_OPTICAL = Object.freeze({
+  opticalLightTheme: 'crystal',
+  opticalDarkTheme: 'obsidian',
+  opticalPrismRim: true,
+  opticalGlass: true,
+  opticalMotion: true,
+  opticalCodeTools: true,
+});
+
+export const LIGHT_PALETTES = {
+  crystal: {
+    sidebar: '#EBF1F8',
+    sidebarMuted: 'rgba(30, 64, 130, 0.068)',
+    background: '#F5F8FC',
+    content: '#F5F8FC',
+    card: '#FFFFFF',
+    glass: 'rgba(255, 255, 255, 0.94)',
+    cardBorder: 'rgba(25, 45, 85, 0.085)',
+    border: 'rgba(25, 45, 85, 0.07)',
+    glassBorder: 'rgba(25, 45, 85, 0.09)',
+    foreground: '#0D1321',
+    secondary: '#334155',
+    muted: '#64748B',
+    primary: '#2563EB',
+  },
+  alabaster: {
+    sidebar: '#ECE6DC',
+    sidebarMuted: 'rgba(68, 52, 32, 0.068)',
+    background: '#F7F4EE',
+    content: '#F7F4EE',
+    card: '#FDFBF7',
+    glass: 'rgba(253, 251, 247, 0.95)',
+    cardBorder: 'rgba(54, 42, 26, 0.09)',
+    border: 'rgba(54, 42, 26, 0.075)',
+    glassBorder: 'rgba(54, 42, 26, 0.095)',
+    foreground: '#1C1917',
+    secondary: '#44403C',
+    muted: '#78716C',
+    primary: '#B45309',
+  },
+};
+
+export const DARK_PALETTES = {
+  obsidian: {
+    sidebar: '#090A0E',
+    sidebarMuted: 'rgba(148, 179, 255, 0.075)',
+    background: '#0E1016',
+    content: '#0E1016',
+    card: '#141721',
+    glass: 'rgba(20, 23, 33, 0.94)',
+    cardBorder: 'rgba(200, 220, 255, 0.09)',
+    border: 'rgba(200, 220, 255, 0.075)',
+    glassBorder: 'rgba(200, 220, 255, 0.10)',
+    foreground: '#F1F5F9',
+    secondary: '#CBD5E1',
+    muted: '#8B97AD',
+    primary: '#5BA4FF',
+  },
+  warm: {
+    sidebar: '#11100F',
+    sidebarMuted: 'rgba(235, 200, 160, 0.07)',
+    background: '#161513',
+    content: '#161513',
+    card: '#1D1B18',
+    glass: 'rgba(29, 27, 24, 0.94)',
+    cardBorder: 'rgba(235, 215, 190, 0.09)',
+    border: 'rgba(235, 215, 190, 0.075)',
+    glassBorder: 'rgba(235, 215, 190, 0.10)',
+    foreground: '#F5F1EB',
+    secondary: '#D6CFC5',
+    muted: '#9A9185',
+    primary: '#E09145',
+  },
+};
+
+export function paletteBlock(p) {
+  return [
+    `--sidebar: ${p.sidebar} !important;`,
+    `--shell: ${p.sidebar} !important;`,
+    `--sidebar-muted: ${p.sidebarMuted} !important;`,
+    `--background: ${p.background} !important;`,
+    `--content: ${p.content} !important;`,
+    `--card: ${p.card} !important;`,
+    `--glass: ${p.glass} !important;`,
+    `--card-border: ${p.cardBorder} !important;`,
+    `--border: ${p.border} !important;`,
+    `--glass-border: ${p.glassBorder} !important;`,
+    `--foreground: ${p.foreground} !important;`,
+    `--secondary-foreground: ${p.secondary} !important;`,
+    `--muted-foreground: ${p.muted} !important;`,
+    `--primary: ${p.primary} !important;`,
+    `--body-background: ${p.background};`,
+    `--onyx-frame: ${p.background} !important;`,
+    `--onyx-well: ${p.sidebarMuted} !important;`,
+    `--onyx-raised: ${p.card} !important;`,
+    `--onyx-selected: ${p.background} !important;`,
+    `--onyx-key: ${p.card} !important;`,
+  ].join(' ');
+}

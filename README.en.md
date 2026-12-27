@@ -11,7 +11,7 @@
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | **English** | [日本語](./README.ja.md) | [Changelog](./CHANGELOG.md)
 
 > [!IMPORTANT]
-> **Branch Notice: Preview Channel (`preview` · `v2.x.x-pre`)**
+> **Branch Notice: Preview Channel (`preview` · `v3.0.0-pre`)**
 > This branch carries pre-release candidates for early testing before graduating to `main` (default updater channel: `preview`).
 > - Switch to stable releases: **[`main` (Stable)](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
 > - Explore extension APIs & deep customization: **[`develop` (Dev Channel)](https://github.com/Chiron-404/agy-prism-ui/tree/develop)**

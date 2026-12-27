@@ -30,6 +30,9 @@ test('Windows install/update/uninstall syncs plugin files and keeps preferences'
   run('install');
   assert.ok(existsSync(join(destination, 'plugin.json')));
   assert.ok(existsSync(join(destination, 'sidecars', 'agy_prism_ui', 'reload.mjs')));
+  for (const sub of ['views/sidebar_view.mjs', 'ui/locales.mjs', 'optical/styles.mjs', 'heatmap_ui/styles.mjs', 'deck/lens_styles.mjs']) {
+    assert.ok(existsSync(join(destination, 'sidecars', 'agy_prism_ui', ...sub.split('/'))), `installed nested module: ${sub}`);
+  }
   assert.equal(existsSync(join(destination, '.update-in-progress')), false);
   const serverFile = join(destination, 'sidecars', 'agy_prism_ui', 'server.mjs');
   writeFileSync(serverFile, '// outdated installed code');

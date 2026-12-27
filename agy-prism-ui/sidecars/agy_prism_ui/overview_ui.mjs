@@ -5,6 +5,9 @@ export function createOverviewRenderer(
 ) {
   const ovVer = String(version || '');
   const CSS = `
+@layer base, components, states;
+
+@layer base {
 :host {
   display: block;
   width: 100%;
@@ -18,6 +21,9 @@ export function createOverviewRenderer(
   -webkit-font-smoothing: antialiased;
 }
 *, *::before, *::after { box-sizing: border-box; }
+}
+
+@layer components {
 .ov-wrap {
   --agy-row-gap: 4px;
   --agy-section-gap: 7px;
@@ -283,12 +289,6 @@ export function createOverviewRenderer(
   font-weight: 500;
   color: color-mix(in srgb, var(--foreground, #0d1321) 88%, transparent);
 }
-.ov-wrap[data-context-tone="warning"] #ov-used-pct,
-.ov-wrap[data-context-tone="warning"] .ov-badge { color: light-dark(#d97706, #d4940a); }
-.ov-wrap[data-context-tone="warning"] .ov-badge { opacity: 0.92; }
-.ov-wrap[data-context-tone="error"] #ov-used-pct,
-.ov-wrap[data-context-tone="error"] .ov-badge { color: light-dark(#dc2626, #e06c75); }
-.ov-wrap[data-context-tone="error"] .ov-badge { opacity: 0.96; }
 .used-fraction {
   margin-left: auto;
   white-space: nowrap;
@@ -895,6 +895,16 @@ export function createOverviewRenderer(
   font-size: 9.5px;
   font-weight: 500;
   opacity: 0.78;
+}
+}
+
+@layer states {
+.ov-wrap[data-context-tone="warning"] #ov-used-pct,
+.ov-wrap[data-context-tone="warning"] .ov-badge { color: light-dark(#d97706, #d4940a); }
+.ov-wrap[data-context-tone="warning"] .ov-badge { opacity: 0.92; }
+.ov-wrap[data-context-tone="error"] #ov-used-pct,
+.ov-wrap[data-context-tone="error"] .ov-badge { color: light-dark(#dc2626, #e06c75); }
+.ov-wrap[data-context-tone="error"] .ov-badge { opacity: 0.96; }
 }
 `;
 

@@ -1,14 +1,31 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+const WATCHED_EXT_RE = /\.(mjs|js|json|html|css)$/;
+const MAX_WATCH_DEPTH = 5;
+
+function collectWatchedFiles(dir, depth = 0, out = []) {
+  if (depth > MAX_WATCH_DEPTH) return out;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectWatchedFiles(full, depth + 1, out);
+    } else if (entry.isFile() && WATCHED_EXT_RE.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
 // Installed files only. The installer holds this marker while copying a batch.
 export function startSelfReloadWatcher(directory, onChanged, { pollMs = 1000, settleMs = 1500 } = {}) {
   const pluginDirectory = resolve(directory, '../..');
   const snapshot = () => {
     try {
       if (existsSync(join(pluginDirectory, '.update-in-progress'))) return null;
-      const files = readdirSync(directory).filter(name => /\.(mjs|js|json|html|css)$/.test(name)).sort();
-      return JSON.stringify([...files.map(name => join(directory, name)), join(pluginDirectory, 'plugin.json')].map(file => {
+      const files = collectWatchedFiles(directory).sort();
+      return JSON.stringify([...files, join(pluginDirectory, 'plugin.json')].map(file => {
         const stat = statSync(file);
         return [file, stat.mtimeMs, stat.size];
       }));

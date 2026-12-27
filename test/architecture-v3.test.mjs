@@ -1,0 +1,177 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { UI_HTML, UI_VERSION } from '../agy-prism-ui/sidecars/agy_prism_ui/server.mjs';
+import { createPresentation, PRESENTATION_VERSION, getPresentationScript } from '../agy-prism-ui/sidecars/agy_prism_ui/ui.mjs';
+import { createOpticalThemeEngine, OPTICAL_THEME_VERSION, getOpticalThemeScript } from '../agy-prism-ui/sidecars/agy_prism_ui/optical_theme.mjs';
+import { createHeatmapRenderer, HEATMAP_UI_VERSION, getHeatmapRendererScript } from '../agy-prism-ui/sidecars/agy_prism_ui/heatmap_ui.mjs';
+import { createOverviewRenderer, OVERVIEW_UI_VERSION, getOverviewRendererScript } from '../agy-prism-ui/sidecars/agy_prism_ui/overview_ui.mjs';
+import { buildRuntimeBundle, DECK_DOM_VERSION } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
+import { buildDeckLensCss } from '../agy-prism-ui/sidecars/agy_prism_ui/deck/lens_styles.mjs';
+import { parseReleaseVersion, compareVersions, selectReleaseForChannel } from '../agy-prism-ui/sidecars/agy_prism_ui/updater.mjs';
+
+const SIDECAR_ROOT = fileURLToPath(new URL('../agy-prism-ui/sidecars/agy_prism_ui', import.meta.url));
+
+test('v3.0 modular directories exist and all assembled browser scripts execute cleanly in isolated VMs', () => {
+  for (const rel of [
+    'views/sidebar_view.mjs',
+    'views/sidebar_styles.mjs',
+    'views/heatmap_page.mjs',
+    'ui/locales.mjs',
+    'ui/core.mjs',
+    'ui/history_view.mjs',
+    'ui/models_subagents_view.mjs',
+    'ui/tooltips.mjs',
+    'optical/palettes.mjs',
+    'optical/styles.mjs',
+    'optical/halo.mjs',
+    'optical/stream_code.mjs',
+    'heatmap_ui/themes_i18n.mjs',
+    'heatmap_ui/helpers.mjs',
+    'heatmap_ui/styles.mjs',
+    'heatmap_ui/day_popover.mjs',
+    'heatmap_ui/full_view.mjs',
+    'heatmap_ui/home_card.mjs',
+    'deck/constants.mjs',
+    'deck/lens_styles.mjs',
+    'deck/subagent_pane.mjs',
+    'deck/view_model.mjs',
+    'deck/page_mount.mjs',
+    'deck/runtime.mjs',
+    'deck/ownership.mjs',
+    'deck/transport.mjs',
+  ]) {
+    assert.equal(existsSync(join(SIDECAR_ROOT, rel)), true, `missing modular file: ${rel}`);
+  }
+
+  // Evaluate each serialized browser script inside a clean VM with zero module imports.
+  const sandbox = {
+    globalThis: {},
+    URL,
+    URLSearchParams,
+    Intl,
+    Date,
+    Math,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+    WeakMap,
+    Symbol,
+    RegExp,
+    Error,
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+  };
+  sandbox.globalThis = sandbox;
+
+  vm.runInNewContext(getPresentationScript(), sandbox);
+  assert.equal(sandbox.__agyPrismPresentation.version, PRESENTATION_VERSION);
+  assert.equal(typeof sandbox.__agyPrismPresentation.renderSubagentsSection, 'function');
+  assert.equal(typeof sandbox.__agyPrismPresentation.bindOpticalTooltips, 'function');
+
+  vm.runInNewContext(getOpticalThemeScript(), sandbox);
+  assert.equal(sandbox.__agyPrismOptical.version, OPTICAL_THEME_VERSION);
+  assert.equal(typeof sandbox.__agyPrismOptical.buildCss, 'function');
+
+  vm.runInNewContext(getHeatmapRendererScript(), sandbox);
+  assert.equal(sandbox.__agyPrismHeatmapUI.version, HEATMAP_UI_VERSION);
+  assert.equal(typeof sandbox.__agyPrismHeatmapUI.buildFullHtml, 'function');
+  assert.equal(typeof sandbox.__agyPrismHeatmapUI.buildHomeHtml, 'function');
+
+  vm.runInNewContext(getOverviewRendererScript(), sandbox);
+  assert.equal(sandbox.__agyPrismOverviewUI.version, OVERVIEW_UI_VERSION);
+
+  const bundle = buildRuntimeBundle(12345, 'local');
+  assert.ok(bundle.code.includes(DECK_DOM_VERSION));
+  assert.ok(bundle.code.includes('function buildDeckLensCss('));
+  assert.match(UI_VERSION, /^[0-9a-f]{12}$/);
+  assert.match(DECK_DOM_VERSION, /^[0-9a-f]{12}$/);
+});
+
+test('v3.0 modern native CSS uses @layer, @container, and light-dark() across Shadow DOM and sidebar while preserving host overrides', () => {
+  // 1. Sidebar view CSS
+  assert.ok(UI_HTML.includes('@layer tokens, base, components, states, overrides;'));
+  assert.ok(UI_HTML.includes('body.vscode-dark { color-scheme: dark; }'));
+  assert.ok(UI_HTML.includes('@container stats (min-width: 420px)'));
+  assert.ok(UI_HTML.includes('light-dark('));
+  assert.ok(UI_HTML.includes('body[data-context-tone="warning"] #used-pct { color: var(--agy-warn-fg); }'));
+  assert.ok(!UI_HTML.includes('body[data-context-tone="warning"] #used-pct { color: light-dark(#d97706, #d4940a) !important; }'));
+
+  // 2. Prism Lens Shadow DOM CSS
+  const lensCss = buildDeckLensCss(createPresentation().OPTICAL_TOOLTIP_CSS);
+  assert.ok(lensCss.includes('@layer base, components, popovers, states, overrides;'));
+  assert.ok(lensCss.includes('@container (max-width: 39px)'));
+  assert.ok(lensCss.includes('light-dark('));
+  assert.ok(!lensCss.includes('light-dark(#d97706, #d4940a) !important'));
+  assert.ok(!lensCss.includes('light-dark(#dc2626, #e06c75) !important'));
+
+  // 3. Insights full dashboard & Home card Shadow DOM CSS
+  const hm = createHeatmapRenderer();
+  const fullHtml = hm.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { dark: true, showClose: true });
+  assert.ok(fullHtml.includes('@layer tokens, base, layout, components, popovers;'));
+  assert.ok(fullHtml.includes('container-name: hm-page;'));
+  assert.ok(fullHtml.includes('@container hm-page (max-width: 780px)'));
+  assert.ok(fullHtml.includes('color-scheme: dark;'));
+  assert.ok(fullHtml.includes('light-dark('));
+  assert.ok(!fullHtml.includes('@media (max-width: 780px)'));
+
+  const homeHtml = hm.buildHomeHtml({ sources: { all: { totals: {}, activity: {} } } }, { dark: false, collapsed: false });
+  assert.ok(homeHtml.includes('@layer tokens, base, layout, components, popovers;'));
+  assert.ok(homeHtml.includes('container-name: hm-home;'));
+  assert.ok(homeHtml.includes('@container hm-home (max-width: 620px)'));
+  assert.ok(homeHtml.includes('color-scheme: light;'));
+  assert.ok(homeHtml.includes('light-dark('));
+  assert.ok(!homeHtml.includes('@media (max-width: 620px)'));
+
+  const standaloneFull = hm.buildFullHtml({ sources: { all: { totals: {}, activity: {} } } }, { dark: true, showClose: false });
+  assert.match(standaloneFull, /:host,\s*\.hm-wrap\s*\{\s*color-scheme:\s*dark;/);
+
+  // 4. Overview Telemetry Shadow DOM CSS
+  const ovSrc = createOverviewRenderer.toString();
+  assert.ok(ovSrc.includes('@layer base, components, states;'));
+  assert.ok(ovSrc.includes('@layer states {'));
+  assert.ok(ovSrc.includes('contain: inline-size;'));
+
+  // 5. Optical theme keeps host overrides unlayered while layering plugin-owned rules
+  const optCss = createOpticalThemeEngine().buildCss();
+  assert.ok(optCss.includes('@layer agy-optical-own;'));
+  assert.ok(optCss.includes('@layer agy-optical-own {'));
+  assert.ok(optCss.includes('--sidebar: #EBF1F8 !important;'));
+  assert.ok(optCss.includes('animation-play-state: paused !important;'));
+});
+
+test('updater classifies v3.0.0-pre on the preview channel without affecting stable users', () => {
+  const parsed = parseReleaseVersion('v3.0.0-pre');
+  assert.deepEqual(parsed, {
+    raw: 'v3.0.0-pre',
+    major: 3,
+    minor: 0,
+    patch: 0,
+    preTag: 'pre',
+    preNum: 0,
+    channel: 'preview',
+  });
+  assert.ok(compareVersions('v3.0.0-pre', 'v2.3.3') > 0);
+  assert.ok(compareVersions('v3.0.0', 'v3.0.0-pre') > 0);
+
+  const mkZip = (tag) => [{ name: `agy-prism-ui-${tag}.zip`, browser_download_url: `https://github.com/Chiron-404/agy-prism-ui/releases/download/${tag}/agy-prism-ui-${tag}.zip` }];
+  const releases = [
+    { tag_name: 'v3.0.0-pre', prerelease: true, draft: false, assets: mkZip('v3.0.0-pre') },
+    { tag_name: 'v2.3.3', prerelease: false, draft: false, assets: mkZip('v2.3.3') },
+    { tag_name: 'v2.3.3-dev', prerelease: true, draft: false, assets: mkZip('v2.3.3-dev') },
+  ];
+  assert.equal(selectReleaseForChannel(releases, 'preview')?.tag, 'v3.0.0-pre');
+  assert.equal(selectReleaseForChannel(releases, 'stable')?.tag, 'v2.3.3');
+  assert.equal(selectReleaseForChannel(releases, 'dev')?.tag, 'v2.3.3-dev');
+});

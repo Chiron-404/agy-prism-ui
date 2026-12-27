@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSettingsStore, DEFAULT_SETTINGS } from '../agy-prism-ui/sidecars/agy_prism_ui/settings.mjs';
 import { createPresentation } from '../agy-prism-ui/sidecars/agy_prism_ui/ui.mjs';
-import { toView } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
+import { toView, buildRuntimeBundle } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
 import { UI_HTML } from '../agy-prism-ui/sidecars/agy_prism_ui/server.mjs';
 
 test('sidebar is registered as an Extensions auxiliary-pane view', () => {
@@ -316,7 +316,7 @@ test('reset countdown format is a user setting and is shielded from page transla
 });
 
 test('footer quota popover shares one column grid across groups so percentages and bars align', () => {
-  const source = readFileSync(new URL('../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs', import.meta.url), 'utf8');
+  const source = buildRuntimeBundle().code;
   assert.match(source, /\.dk-quota-pop > \.dk-panel-content \{\s*display: grid;/);
   assert.match(source, /\.dk-q-row \{\s*grid-column: 1 \/ -1;\s*display: grid;\s*grid-template-columns: subgrid;/);
   assert.match(source, /\.dk-q-right \{\s*grid-column: 2 \/ 4;\s*display: grid;\s*grid-template-columns: subgrid;/);
@@ -354,7 +354,7 @@ test('context breakdown and turn metrics each switch between columns and rows, w
 
   const view = toView({ contextTokens: 100000, maxContextTokens: 400000, totalOutputTokens: 40000 });
   assert.equal(view.valOutPct, '10%');
-  const deck = readFileSync(new URL('../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs', import.meta.url), 'utf8');
+  const deck = buildRuntimeBundle().code;
   for (const k of ['Turn0', 'Read', 'Think', 'Out']) {
     assert.match(deck, new RegExp(`class="dk-item-pct" data-k="val${k}Pct"`));
     assert.ok(deck.includes(`setK('val${k}Pct', d.val${k}Pct)`), k);
@@ -401,7 +401,7 @@ test('column field order is adjustable, applied via CSS order, and edited inside
   ui.apply(root, { language: 'en', columnOrder: 'percent,label,value' });
   assert.deepEqual([props['--agy-order-label'], props['--agy-order-value'], props['--agy-order-percent']], ['1', '2', '0']);
 
-  const deck = readFileSync(new URL('../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs', import.meta.url), 'utf8');
+  const deck = buildRuntimeBundle().code;
   assert.match(deck, /\.dk-item-pct \{ order: var\(--agy-order-percent, 2\); \}/);
   assert.match(UI_HTML, /\.item-label \{ order: var\(--agy-order-label, 0\); \}/);
 
@@ -414,7 +414,7 @@ test('column field order is adjustable, applied via CSS order, and edited inside
 });
 
 test('failure panel shares matched height and quota-style placement; countdown sample follows display language', () => {
-  const deck = readFileSync(new URL('../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs', import.meta.url), 'utf8');
+  const deck = buildRuntimeBundle().code;
   assert.ok(deck.includes("if (errorPop && !errorPop.closest('.dk-grp').hidden) pops.push(errorPop);"));
   assert.ok(deck.includes('const centered = pill.left + (pill.width - width) / 2;'));
   assert.ok(!deck.includes("grp.dataset.el === 'grpError' ? pill.right - width"));

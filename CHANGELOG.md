@@ -6,6 +6,32 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v3.0.0-pre](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre) — 2026-12-28 *(Preview)*
+
+### 中文
+
+- **核心模块全面拆分与纯 Node 零依赖拼装架构（`views/`、`deck/`、`heatmap_ui/`、`ui/`、`optical/`、`reload.mjs`）**：
+  - 将 `server.mjs` 内嵌的 `UI_HTML` / `HEATMAP_HTML` 及侧栏样式抽离为独立视图模块（`views/sidebar_view.mjs`、`views/sidebar_styles.mjs`、`views/heatmap_page.mjs`），`server.mjs` 聚焦 HTTP API、SQLite Protobuf 遥测与配额调度（`2,459 → 907` 行）。
+  - 将 `deck_injector.mjs`（`3,771 → 74` 行）、`heatmap_ui.mjs`（`2,962 → 111` 行）、`ui.mjs`（`1,836 → 75` 行）与 `optical_theme.mjs`（`1,624 → 422` 行）按职责拆分为纯净 `.mjs` 子模块与纯 Node 拼装入口，保持零第三方依赖、原有顶层导出 100% 兼容、自包含浏览器注入脚本及全链路 SHA-256 内容哈希自动版本守卫。
+  - 升级 `reload.mjs` 支持递归扫描嵌套子目录热重载（保留 `.update-in-progress` 原子批次保护）。
+- **现代原生 CSS 重构（`@layer` / `@container` / `light-dark()`）**：
+  - 在侧栏视图（`views/sidebar_styles.mjs`）、Prism Lens Shadow DOM（`deck/lens_styles.mjs`）、Insights 全页与首页卡片 Shadow DOM（`heatmap_ui/styles.mjs`）及 Overview Telemetry Shadow DOM（`overview_ui.mjs`）引入 `@layer` 级联分层与 `light-dark()`，移除上下文告警等处的冗余 `!important`。
+  - Insights 全页（`@container hm-page`）与首页活动条（`@container hm-home`）改用容器查询替代视口 `@media (max-width: ...)`，在窄分栏或侧边停靠场景下实现真正的容器级自适应排版。
+  - 在 `optical/styles.mjs` 中将插件自有规则（棱镜流光层、流式渐现 `::highlight`、吸顶代码头与折叠按钮）收口至 `@layer agy-optical-own` 并使用 `light-dark()` 回退色，同时审慎保留宿主强覆盖区必要 `!important`，确保 4 套光学主题（Frost / Ivory / Noir / Graphite）跨宿主版本稳定呈现。
+
+### English
+
+- **Modular Core Architecture & Zero-Dependency Pure-Node Assembly (`views/`, `deck/`, `heatmap_ui/`, `ui/`, `optical/`, `reload.mjs`)**:
+  - Extracted embedded `UI_HTML` / `HEATMAP_HTML` and sidebar stylesheets from `server.mjs` (`2,459 → 907` lines) into standalone `views/` modules (`sidebar_view.mjs`, `sidebar_styles.mjs`, `heatmap_page.mjs`).
+  - Split `deck_injector.mjs` (`3,771 → 74` lines), `heatmap_ui.mjs` (`2,962 → 111` lines), `ui.mjs` (`1,836 → 75` lines), and `optical_theme.mjs` (`1,624 → 422` lines) by responsibility into clean `.mjs` submodules paired with lightweight pure-Node assemblers—preserving zero third-party dependencies, 100% top-level export compatibility, self-contained browser-injected bundles, and automatic SHA-256 content-hash version guards across all submodules.
+  - Upgraded `reload.mjs` to watch nested submodule directories recursively while honoring `.update-in-progress` batch markers.
+- **Modern Native CSS Refactoring (`@layer` / `@container` / `light-dark()`)**:
+  - Adopted CSS Cascade Layers (`@layer`) and `light-dark()` across the Sidebar view (`views/sidebar_styles.mjs`), Prism Lens Shadow DOM (`deck/lens_styles.mjs`), Insights full dashboard & Home card Shadow DOMs (`heatmap_ui/styles.mjs`), and Overview Telemetry Shadow DOM (`overview_ui.mjs`), trimming redundant `!important` rules such as context overload tones.
+  - Replaced viewport `@media (max-width: ...)` queries in Insights full dashboard (`@container hm-page`) and Home card (`@container hm-home`) with true CSS Container Queries for accurate layout adaptation inside narrow split panes.
+  - Isolated plugin-owned Optical UI rules (prism halo layers, `::highlight` ink fade, sticky code headers, and fold buttons) into `@layer agy-optical-own` with `light-dark()` fallbacks in `optical/styles.mjs`, while preserving necessary `!important` guards on unlayered host overrides across all 4 optical palettes (Frost / Ivory / Noir / Graphite).
+
+---
+
 ## [v2.3.3](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.3) — 2026-12-28
 
 ### 中文
