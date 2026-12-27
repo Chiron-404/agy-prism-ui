@@ -219,6 +219,7 @@ Open **… → Plugins → Agy Prism UI** from the conversation header to view t
   powershell -ExecutionPolicy Bypass -File scripts\enable-cdp.ps1
   ```
 - **Manual setup**: On Windows, append ` --remote-debugging-port=0` to the shortcut's **Properties → Target**; on macOS, launch with `open -a Antigravity --args --remote-debugging-port=0`; on Linux, launch with `antigravity --remote-debugging-port=0` (or append `--remote-debugging-port=0` to the `Exec=` line in your `.desktop` entry).
+- **Connect to WSL on Windows Antigravity**: Install Linux **Node.js 24+** inside your WSL distribution and run `sh install.sh` there (Windows `node.exe` cannot run the WSL sidecar), enable `--remote-debugging-port=0` on Windows Antigravity, and set `networkingMode=mirrored` under `[wsl2]` in `%USERPROFILE%\.wslconfig` (run `wsl --shutdown` to apply) for full Prism Lens, Optical UI, and bidirectional Windows ↔ WSL cross-boundary Insights heatmap support.
 
 > **Security note**: This port listens only on localhost (`127.0.0.1`) and is not exposed to the network. While open, other local programs on your computer can also inspect or control Antigravity windows through it.
 

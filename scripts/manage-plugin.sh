@@ -38,6 +38,30 @@ trap 'exit 1' 1 2 15
 # Keep the marker present while replacing the installed files, including stale files.
 find "$DST" ! -path "$DST" -prune ! -name '.update-in-progress' -exec rm -rf -- {} +
 cp -R "$SRC/." "$DST/"
+
+is_wsl() {
+    [ -n "${WSL_DISTRO_NAME:-}" ] && return 0
+    [ -r /proc/version ] && grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null
+}
+
 say "Installed/updated Agy Prism UI (agy-prism-ui) at $DST
 Enable it in Antigravity Plugins on first install. Updates auto-restart a running reload-enabled version." "已安装/更新 Agy Prism UI（agy-prism-ui）到 $DST
 首次安装需在 Antigravity 的 Plugins 面板中启用。更新后，支持自动重载的插件会自动重启。"
+
+if is_wsl; then
+    NODE_BIN="$(command -v node 2>/dev/null || true)"
+    NODE_PLATFORM=""
+    NODE_MAJOR=""
+    if [ -n "$NODE_BIN" ]; then
+        NODE_INFO="$("$NODE_BIN" -p 'process.platform + ":" + process.versions.node.split(".")[0]' 2>/dev/null | tr -d '\r' || true)"
+        NODE_PLATFORM="${NODE_INFO%%:*}"
+        NODE_MAJOR="${NODE_INFO#*:}"
+    fi
+    case "$NODE_MAJOR" in
+        ""|*[!0-9]*) NODE_MAJOR=0 ;;
+    esac
+    if [ "$NODE_PLATFORM" != "linux" ] || [ "$NODE_MAJOR" -lt 24 ]; then
+        say "WSL notice: Linux Node.js 24+ is required inside WSL to run the sidecar (Windows node.exe cannot be used). Install Linux Node.js 24+ before enabling the plugin in Connect to WSL." "WSL 提示：在 Connect to WSL 模式下运行 Sidecar 需要在 WSL 内安装 Linux 版 Node.js 24+（不能使用 Windows 侧 node.exe）。请先在 WSL 内安装 Node.js 24+ 再启用插件。" >&2
+    fi
+    say "WSL note: this installs Agy Prism UI for Antigravity Connect to WSL ($DST). For Windows local mode, run install.bat on Windows." "WSL 说明：当前安装用于 Antigravity 的 Connect to WSL 模式（$DST）；Windows 本地模式请仍在 Windows 中运行 install.bat。"
+fi
