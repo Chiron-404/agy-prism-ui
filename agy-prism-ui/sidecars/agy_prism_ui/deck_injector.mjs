@@ -15,7 +15,7 @@ import {
   synthesizeSubagentSnapshotFromNode,
 } from './deck/subagent_pane.mjs';
 import { fmtK, fmtColK, quotaColor, makeRingSvg, formatGroupTitle, toView } from './deck/view_model.mjs';
-import { pageMount, DECK_DOM_VERSION } from './deck/page_mount.mjs';
+import { pageMount, isOverviewPanelVisible, DECK_DOM_VERSION } from './deck/page_mount.mjs';
 import { installRuntime, resolveHeatmapNavPlacement } from './deck/runtime.mjs';
 import {
   detectTargetRemoteScope,
@@ -48,6 +48,7 @@ export function buildRuntimeBundle(owner = INSTANCE_TS, scope = 'local', options
     resolveSubagentPaneInfo,
     synthesizeSubagentSnapshotFromNode,
     toView,
+    isOverviewPanelVisible,
     pageMount,
     installRuntime,
   ].map(fn => fn.toString()).join('\n');

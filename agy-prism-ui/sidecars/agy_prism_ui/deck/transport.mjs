@@ -58,7 +58,17 @@ return function startDeckInjector(inspect, options = {}) {
   };
   const connect = async target => {
     const ws = new WebSocket(target.webSocketDebuggerUrl);
-    const entry = { ws, pending: new Map(), nextId: 1, lastPayload: '', lastPath: '', timeouts: 0 };
+    const entry = {
+      ws,
+      pending: new Map(),
+      nextId: 1,
+      lastPayload: '',
+      lastPath: '',
+      lastSubagentPayload: '',
+      lastSubagentConvId: '',
+      lastRuntimeId: null,
+      timeouts: 0,
+    };
     await new Promise((resolve, reject) => {
       const fail = message => { clearTimeout(timer); retire(entry, target.id); reject(new Error(message)); };
       const timer = setTimeout(() => fail('ws timeout'), 3000);
@@ -380,10 +390,19 @@ return function startDeckInjector(inspect, options = {}) {
             if (!installed || stopped) continue;
             entry.lastPayload = '';
             entry.lastHeatmapSig = '';
+            entry.lastSubagentPayload = '';
+            entry.lastSubagentConvId = '';
             state = await evaluate(entry, `globalThis.__agyPrismDeck?.readState(${owner},${scopeArg})??null`, target.id);
           }
           if (isScopeConflict(state)) { rejectOtherScope(entry, target); continue; }
           if (state === 'superseded') return await supersede();
+          if (state?.owner === owner && state.runtimeId != null && entry.lastRuntimeId !== state.runtimeId) {
+            entry.lastPayload = '';
+            entry.lastHeatmapSig = '';
+            entry.lastSubagentPayload = '';
+            entry.lastSubagentConvId = '';
+            entry.lastRuntimeId = state.runtimeId;
+          }
           if (state?.owner === owner && (webPort > 0 || (scope !== 'local' && hasConversation))) {
             const rawPorts = Array.isArray(state.pluginIframePorts)
               ? [...new Set(state.pluginIframePorts.map(Number).filter(p => Number.isFinite(p) && p > 0))]
@@ -560,9 +579,10 @@ return function startDeckInjector(inspect, options = {}) {
       else return false;
     }
 
+    const expectedPath = src ? (`/c/${src}`) : String(chosen.info.path || '').toLowerCase();
     const ok = await evaluate(
       chosen.entry,
-      `(() => { const d = globalThis.__agyPrismDeck; if (!d || d.owner !== ${owner} || (d.scope && d.scope !== ${scopeArg})) return false; return Boolean(d.navigateToConversation?.(${JSON.stringify(id)})); })()`,
+      `(() => { const d = globalThis.__agyPrismDeck; if (!d || d.owner !== ${owner} || (d.scope && d.scope !== ${scopeArg})) return false; if (String(location.pathname || '').toLowerCase() !== ${JSON.stringify(expectedPath)}) return false; return Boolean(d.navigateToConversation?.(${JSON.stringify(id)})); })()`,
       chosen.targetId,
     );
     return Boolean(ok);

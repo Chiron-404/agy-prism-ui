@@ -137,6 +137,7 @@ export function buildDeckLensCss(tooltipCss = '') {
           #deck-metrics-strip .dk-expand-btn:hover,
           #deck-metrics-strip .dk-expand-btn:focus-visible { background: rgba(142, 142, 147, 0.14); color: var(--foreground, #18181b); outline: none; }
           #deck-metrics-strip .dk-expand-btn:focus-visible { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--primary, #2563eb) 60%, transparent); }
+          #deck-metrics-strip .dk-expand-btn[hidden] { display: none; }
           #deck-metrics-strip .dk-summary-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-bottom: 6.5px; }
           #deck-metrics-strip .dk-used-pct { font-size: 13.5px; font-weight: 400; color: var(--muted-foreground, #8e8e93); }
           #deck-metrics-strip .dk-used-pct > [data-k="usedPctText"] { font-weight: 500; color: var(--foreground, #18181b); color: color-mix(in srgb, var(--foreground, #18181b) 88%, transparent); }
@@ -213,7 +214,10 @@ export function buildDeckLensCss(tooltipCss = '') {
             background: radial-gradient(240px circle at var(--dk-px, 50%) var(--dk-py, 0%), rgba(56, 189, 248, 0.45), rgba(66, 133, 244, 0.34) 38%, rgba(155, 114, 203, 0.22) 68%, transparent 88%);
           }
           #deck-metrics-strip .dk-pop:hover::before { opacity: 0.40; }
+          #deck-metrics-strip:not([data-pinned]) .dk-grp:hover:not([data-dismissed="true"])::after,
+          #deck-metrics-strip .dk-grp[data-pinned="true"]:not([data-dismissed="true"])::after { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 10px; pointer-events: auto; }
           #deck-metrics-strip .dk-grp:hover .dk-pop { display: block; }
+          #deck-metrics-strip:not([data-pinned]) .dk-grp:hover:not([data-dismissed="true"]) .dk-pop { pointer-events: auto; }
           #deck-metrics-strip .dk-grp[data-pinned="true"] .dk-pop { display: block; pointer-events: auto; }
           #deck-metrics-strip[data-pinned] .dk-grp:not([data-pinned="true"]):hover .dk-pop { display: none; }
           #deck-metrics-strip .dk-grp[data-dismissed="true"] .dk-pop { display: none; }

@@ -7,6 +7,24 @@ import { buildDeckLensCss } from './lens_styles.mjs';
 const _nodePresentation = createPresentation();
 const { escapeHtml, html, rawHtml, safeSvg, setSafeHtml } = _nodePresentation;
 
+export function isOverviewPanelVisible(el) {
+  if (!el) return false;
+  let cur = el;
+  for (let d = 0; d < 16 && cur && (cur.nodeType == null || cur.nodeType === 1); d++) {
+    if (cur.hidden || cur.getAttribute?.('aria-hidden') === 'true') return false;
+    if (typeof getComputedStyle === 'function') {
+      const cs = getComputedStyle(cur);
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse')) return false;
+    }
+    cur = cur.parentElement;
+  }
+  if (typeof el.getClientRects === 'function' && typeof getComputedStyle === 'function') {
+    const docRect = document.documentElement?.getBoundingClientRect?.();
+    if (docRect && (docRect.width > 0 || docRect.height > 0) && el.getClientRects().length === 0) return false;
+  }
+  return true;
+}
+
 export function pageMount(d, mountOpts = {}) {
   if (window.__deckOwnerTs && d.instanceTs && d.instanceTs < window.__deckOwnerTs) {
     return 'superseded';
@@ -18,6 +36,8 @@ export function pageMount(d, mountOpts = {}) {
   const footerLeftSel = HS.composerFooterLeft || '.agy-composer-footer > div:first-child';
   const cancelBtnSel = HS.cancelButton || '[data-testid="input-cancel-button"]';
   const permTriggerSel = HS.permissionsTrigger || '[data-testid="permissions-selector-trigger"]';
+  const overviewToggleSel = HS.overviewToggle || '[data-testid="toggle-overview-panel"]';
+  const overviewPanelSel = HS.overviewPanel || '[data-testid="overview-panel"]';
   const hostId = mountOpts.hostId || 'agy-prism-host';
   const cleanupKey = mountOpts.cleanupKey || '__agyPrismCleanup';
   const isSubagentHost = hostId === 'agy-prism-subagent-host';
@@ -35,6 +55,21 @@ export function pageMount(d, mountOpts = {}) {
 
   const release = (node) => {
     if (!node) return;
+    if (node._leavingEls) {
+      for (const el of node._leavingEls) {
+        if (el?._leaving) {
+          try { el._leaving.cancel(); } catch {}
+          el._leaving = null;
+        }
+      }
+      node._leavingEls.clear();
+    }
+    for (const el of node.querySelectorAll?.('[data-el]') || []) {
+      if (el?._leaving) {
+        try { el._leaving.cancel(); } catch {}
+        el._leaving = null;
+      }
+    }
     if (Array.isArray(node._elevatedAncestors)) {
       for (const el of node._elevatedAncestors) {
         el?.removeAttribute?.('data-agy-dk-elevated');
@@ -46,8 +81,14 @@ export function pageMount(d, mountOpts = {}) {
     if (node._onOutsidePointerDown) document.removeEventListener('pointerdown', node._onOutsidePointerDown);
     document.removeEventListener('keydown', node._onEscape);
     if (node._onResize) window.removeEventListener('resize', node._onResize);
+    node._onOutsideClick = null;
+    node._onOutsidePointerDown = null;
+    node._onEscape = null;
+    node._onResize = null;
     node._modelObserver?.disconnect();
+    node._modelObserver = null;
     node._resizeObserver?.disconnect();
+    node._resizeObserver = null;
     node._tipDispose?.();
     node._tipDispose = null;
     if (node._layoutRaf) cancelAnimationFrame(node._layoutRaf);
@@ -55,12 +96,15 @@ export function pageMount(d, mountOpts = {}) {
     node._layoutForce = false;
     node._layoutSig = '';
     node._layoutFooter = null;
+    node._heightKey = '';
     node._turboTarget?.removeAttribute('data-deck-turbo-collapsed');
+    node._turboTarget = null;
     const classes = ['dk-fl-squeezed', 'dk-model-squeezed', 'dk-model-squeezed-hard', 'dk-squeeze-box', 'dk-squeeze-item'];
     for (const footer of new Set([node._observedFooterLeft, footerLeft])) {
       if (!footer) continue;
       for (const element of [footer, ...footer.querySelectorAll(classes.map(c => '.' + c).join(','))]) element.classList.remove(...classes);
     }
+    node._observedFooterLeft = null;
   };
   // A late legacy injector may recreate its light-DOM strip after migration.
   // Remove it on every pass, not only when initializing the shadow host.
@@ -409,9 +453,13 @@ export function pageMount(d, mountOpts = {}) {
         }
       });
     }
-    const openOverviewBtn = root.querySelector('[data-el="btnOpenOverview"]');
-    openOverviewBtn?.addEventListener('click', (event) => {
+    const openOverviewFromCtx = (event) => {
       event.stopPropagation();
+      const fromSubagent = isSubagentHost || root.getRootNode?.()?.host?.id === 'agy-prism-subagent-host';
+      const opened = fromSubagent
+        ? globalThis.__agyPrismDeck?.openOverviewTelemetry?.({ forceOpen: true, sourcePane: 'subagent' })
+        : globalThis.__agyPrismDeck?.openOverviewTelemetry?.({ forceOpen: true });
+      if (!opened) return;
       const ctxGrp = root.querySelector('[data-el="grpCtx"]');
       closePinned(true);
       if (ctxGrp) {
@@ -419,8 +467,11 @@ export function pageMount(d, mountOpts = {}) {
         ctxGrp.querySelector('.dk-pill')?.setAttribute('aria-expanded', 'false');
       }
       syncElevation(false);
-      globalThis.__agyPrismDeck?.openOverviewTelemetry?.({ forceOpen: true });
-    });
+    };
+    const openOverviewBtn = root.querySelector('[data-el="btnOpenOverview"]');
+    openOverviewBtn?.addEventListener('click', openOverviewFromCtx);
+    const ctxPill = root.querySelector('[data-el="grpCtx"] .dk-pill');
+    ctxPill?.addEventListener('dblclick', openOverviewFromCtx);
     const modelPopEl = root.querySelector('[data-el="modelPop"]');
     modelPopEl?.addEventListener('click', (event) => {
       const btn = event.target?.closest?.('[data-nav-conv]');
@@ -533,6 +584,8 @@ export function pageMount(d, mountOpts = {}) {
     else if (openOverviewBtn.title !== labels.openOverviewTelemetry) openOverviewBtn.title = labels.openOverviewTelemetry;
     setAttr(openOverviewBtn, 'aria-label', labels.openOverviewTelemetry);
   }
+  const hideOpenOverview = !(document.querySelector(overviewToggleSel) || isOverviewPanelVisible(document.querySelector(overviewPanelSel)));
+  if (openOverviewBtn && openOverviewBtn.hidden !== hideOpenOverview) openOverviewBtn.hidden = hideOpenOverview;
   setAttr(root.querySelector('[data-el="grpQuota"] .dk-pill'), 'aria-label', labels.quota);
 
   const setK = (k, val) => {
@@ -605,6 +658,7 @@ export function pageMount(d, mountOpts = {}) {
     // Still collapsing: a later re-render hiding it again must not cut the animation short.
     if (el._leaving) {
       if (el.hidden) { el.hidden = false; return; }
+      root._leavingEls?.delete(el);
       el._leaving.cancel(); el._leaving = null;
     }
     const visible = !el.hidden;
@@ -628,7 +682,8 @@ export function pageMount(d, mountOpts = {}) {
       restore?.(p.text); // collapse what was shown, not the cleared value
       const out = el.animate([{ ...box(p.width, 1, 0), minWidth: '0px' }, { ...box(0, 0, -gap), minWidth: '0px' }], { ...timing, fill: 'forwards' });
       el._leaving = out;
-      out.onfinish = () => { el._leaving = null; el.hidden = true; out.cancel(); root._scheduleLayout?.(true); };
+      (root._leavingEls || (root._leavingEls = new Set())).add(el);
+      out.onfinish = () => { root._leavingEls?.delete(el); el._leaving = null; el.hidden = true; out.cancel(); if (root.isConnected) root._scheduleLayout?.(true); };
     } else if (Math.abs(width - p.width) > 0.5) {
       el.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: 'ease' });
     }
@@ -1069,6 +1124,6 @@ export function pageMount(d, mountOpts = {}) {
 }
 
 export const DECK_DOM_VERSION = createHash('sha256')
-  .update(`${buildDeckLensCss.toString()}\n${pageMount.toString()}`)
+  .update(`${buildDeckLensCss.toString()}\n${isOverviewPanelVisible.toString()}\n${pageMount.toString()}`)
   .digest('hex')
   .slice(0, 12);

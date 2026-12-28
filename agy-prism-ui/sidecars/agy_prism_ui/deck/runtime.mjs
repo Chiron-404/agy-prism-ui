@@ -7,7 +7,7 @@ import {
   synthesizeSubagentSnapshotFromNode,
 } from './subagent_pane.mjs';
 import { toView } from './view_model.mjs';
-import { pageMount } from './page_mount.mjs';
+import { pageMount, isOverviewPanelVisible } from './page_mount.mjs';
 
 const { html, safeSvg, setSafeHtml } = createPresentation();
 
@@ -91,7 +91,13 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
   let uiSyncRaf = 0;
   let uiObserver = null;
   let overviewExpanded = false;
-  let overviewScrollPending = false;
+  let overviewNavToken = 0;
+  let overviewPendingToken = 0;
+  let overviewPendingPath = '';
+  let overviewOwnerPath = '';
+  let overviewOpeningAt = 0;
+  let overviewSourcePane = 'main';
+  let overviewTargetSubagentId = '';
   let overviewScrollRaf = 0;
   let overviewOpenRaf = 0;
   let overviewOpenTimer = 0;
@@ -112,16 +118,17 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
     const all = Array.from(document.querySelectorAll(footerLeftSel));
     const routeIsSubagent = Boolean(data && dataPath === location.pathname && data.subagentMeta?.isSubagent);
     if (routeIsSubagent) {
+      const subCandidate = all.length > 1 ? all[1] : null;
       return {
         mainFooterLeft: all[0] || null,
-        subagentFooterLeft: all.length > 1 ? all[1] : null,
+        subagentFooterLeft: isOverviewPanelVisible(subCandidate) ? subCandidate : null,
       };
     }
     let mainFooterLeft = null;
     let subagentFooterLeft = null;
     for (const fl of all) {
       if (isSubagentComposerEl(fl)) {
-        if (!subagentFooterLeft) subagentFooterLeft = fl;
+        if (!subagentFooterLeft && isOverviewPanelVisible(fl)) subagentFooterLeft = fl;
       } else if (!mainFooterLeft) {
         mainFooterLeft = fl;
       }
@@ -147,22 +154,28 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
     return m ? m[1] : '';
   };
 
-  const mountSubagentPane = (subagentFooterLeft) => {
-    if (!subagentFooterLeft) {
-      window.__agyPrismSubagentCleanup?.();
-      return;
-    }
+  const resolveActiveSubagentData = (subagentFooterLeft) => {
+    if (!subagentFooterLeft) return { convId: '', sourceData: null, paneInfo: null, matched: null, parentId: '' };
     const parentId = currentParentConvId();
     const activeParentData = (data && dataPath === location.pathname) ? data : null;
     const paneInfo = resolveSubagentPaneInfo(subagentFooterLeft, activeParentData?.subagents, parentId);
     const matched = paneInfo.matchedAgent;
     const resolvedId = paneInfo.convId || '';
+    const liveData = (resolvedId && subagentData && subagentConvId === resolvedId) ? subagentData : null;
+    const sourceData = liveData || (matched ? synthesizeSubagentSnapshotFromNode(matched, activeParentData, parentId) : null);
+    return { convId: resolvedId, sourceData, paneInfo, matched, parentId };
+  };
+
+  const mountSubagentPane = (subagentFooterLeft) => {
+    if (!subagentFooterLeft) {
+      window.__agyPrismSubagentCleanup?.();
+      return;
+    }
+    const { convId: resolvedId, sourceData, paneInfo, matched, parentId } = resolveActiveSubagentData(subagentFooterLeft);
     if (resolvedId && subagentConvId !== resolvedId) {
       subagentData = null;
       subagentConvId = resolvedId;
     }
-    const liveData = (resolvedId && subagentData && subagentConvId === resolvedId) ? subagentData : null;
-    const sourceData = liveData || (matched ? synthesizeSubagentSnapshotFromNode(matched, activeParentData, parentId) : null);
     if (!sourceData) {
       window.__agyPrismSubagentCleanup?.();
       return;
@@ -206,9 +219,20 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
 
   const syncOverviewTelemetry = () => {
     if (disposed) return;
+    if ((overviewPendingToken && location.pathname !== overviewPendingPath) || (overviewOwnerPath && location.pathname !== overviewOwnerPath)) {
+      overviewPendingToken = 0;
+      overviewPendingPath = '';
+      overviewOwnerPath = '';
+      overviewExpanded = false;
+      overviewSourcePane = 'main';
+      overviewTargetSubagentId = '';
+    }
     const ovUi = globalThis.__agyPrismOverviewUI;
     if (!ovUi) return;
     const ovPanel = document.querySelector(overviewPanelSel);
+    if (isOverviewPanelVisible(ovPanel)) {
+      overviewOpeningAt = 0;
+    }
     const scrollBody = ovPanel?.children?.[1];
     if (!scrollBody) {
       if (lastOverviewHost && !lastOverviewHost.isConnected) {
@@ -237,24 +261,59 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
     if (host.parentElement !== scrollBody || scrollBody.lastElementChild !== host) {
       scrollBody.appendChild(host);
     }
-    const activeData = (data && dataPath === location.pathname) ? data : null;
+    let activeData = (data && dataPath === location.pathname) ? data : null;
+    let footerModelText = readFooterModelText();
+    let overviewConvPath = location.pathname;
+    if (overviewSourcePane === 'subagent') {
+      const { subagentFooterLeft } = locateComposerFooters();
+      const subInfo = resolveActiveSubagentData(subagentFooterLeft);
+      if (subagentFooterLeft && isOverviewPanelVisible(subagentFooterLeft) && subInfo.sourceData && (!overviewTargetSubagentId || subInfo.convId === overviewTargetSubagentId)) {
+        activeData = subInfo.sourceData;
+        const effectiveSubId = subInfo.convId || overviewTargetSubagentId || '';
+        overviewConvPath = effectiveSubId ? ('/c/' + effectiveSubId) : (location.pathname + '#subagent');
+        let subText = '';
+        for (const child of subagentFooterLeft.children) {
+          if (child.id !== 'agy-prism-host' && child.id !== 'agy-prism-subagent-host' && child.textContent) {
+            subText += ' ' + child.textContent.trim();
+          }
+        }
+        footerModelText = subText.trim() || footerModelText;
+      } else {
+        overviewSourcePane = 'main';
+        overviewTargetSubagentId = '';
+      }
+    }
     ovUi.renderOverviewTelemetry(host, activeData, {
       prefs: activeData?.prefs || opticalPrefs,
-      footerModelText: readFooterModelText(),
-      convPath: location.pathname,
+      footerModelText,
+      convPath: overviewConvPath,
       expanded: overviewExpanded,
       onNavigate: navigateToConversation,
       onToggle: () => {
         overviewExpanded = !overviewExpanded;
+        overviewOwnerPath = location.pathname;
+        if (!overviewExpanded) {
+          overviewPendingToken = 0;
+          overviewPendingPath = '';
+          overviewOpeningAt = 0;
+          overviewSourcePane = 'main';
+          overviewTargetSubagentId = '';
+        }
         syncOverviewTelemetry();
       },
     });
-    if (overviewScrollPending && overviewExpanded) {
-      overviewScrollPending = false;
+    if (overviewPendingToken && overviewExpanded && location.pathname === overviewPendingPath && isOverviewPanelVisible(ovPanel)) {
+      const tok = overviewPendingToken;
+      const targetPath = overviewPendingPath;
       if (overviewScrollRaf) cancelAnimationFrame(overviewScrollRaf);
       overviewScrollRaf = requestAnimationFrame(() => {
         overviewScrollRaf = 0;
-        if (!disposed) host.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+        const livePanel = document.querySelector(overviewPanelSel);
+        const hostConnected = host.isConnected !== undefined ? Boolean(host.isConnected) : Boolean(host.parentElement);
+        if (disposed || !hostConnected || !isOverviewPanelVisible(livePanel) || overviewPendingToken !== tok || location.pathname !== targetPath) return;
+        overviewPendingToken = 0;
+        overviewPendingPath = '';
+        host.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
       });
     }
   };
@@ -675,6 +734,16 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
       api.ownsActiveConv = false;
       subagentData = null;
       subagentConvId = '';
+      const overviewBelongsHere = overviewOwnerPath === location.pathname
+        || (overviewPendingToken && overviewPendingPath === location.pathname);
+      if (!overviewBelongsHere) {
+        overviewExpanded = false;
+        overviewPendingToken = 0;
+        overviewPendingPath = '';
+        overviewOwnerPath = '';
+        overviewSourcePane = 'main';
+        overviewTargetSubagentId = '';
+      }
       window.__agyPrismCleanup?.();
       window.__agyPrismSubagentCleanup?.();
       syncOverviewTelemetry();
@@ -723,25 +792,76 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
     openOverviewTelemetry(opts = {}) {
       if (disposed) return false;
       const ovBtn = document.querySelector(overviewToggleSel);
-      if (!ovBtn) return false;
-      const isOvOpen = ovBtn.getAttribute('aria-pressed') === 'true';
+      const ovPanelEl = document.querySelector(overviewPanelSel);
+      const panelVisible = isOverviewPanelVisible(ovPanelEl);
+      if (!ovBtn && !panelVisible) return false;
+      if (heatmapOpen) {
+        heatmapOpen = false;
+        heatmapOpenUpdate = false;
+        ensureHeatmapChrome();
+      }
+      const isOvOpen = panelVisible;
       if (!opts?.forceOpen && isOvOpen && overviewExpanded) {
-        ovBtn.click();
+        overviewExpanded = false;
+        overviewPendingToken = 0;
+        overviewPendingPath = '';
+        overviewOwnerPath = location.pathname;
+        overviewOpeningAt = 0;
+        overviewSourcePane = 'main';
+        overviewTargetSubagentId = '';
+        if (ovBtn) ovBtn.click();
+        syncOverviewTelemetry();
         return true;
       }
+      if (opts?.sourcePane === 'subagent') {
+        const { subagentFooterLeft } = locateComposerFooters();
+        const subInfo = resolveActiveSubagentData(subagentFooterLeft);
+        const resolvedSubId = subInfo.convId || subagentConvId || '';
+        if (subagentFooterLeft && (subInfo.sourceData || resolvedSubId)) {
+          overviewSourcePane = 'subagent';
+          overviewTargetSubagentId = resolvedSubId;
+        } else {
+          overviewSourcePane = 'main';
+          overviewTargetSubagentId = '';
+        }
+      } else {
+        overviewSourcePane = 'main';
+        overviewTargetSubagentId = '';
+      }
+      const tok = ++overviewNavToken;
+      const targetPath = location.pathname;
+      const ovBtnAcknowledgesOpen = Boolean(
+        ovBtn && (
+          ovBtn.getAttribute?.('aria-pressed') === 'true' ||
+          ovBtn.getAttribute?.('aria-expanded') === 'true' ||
+          ovBtn.getAttribute?.('data-state') === 'open'
+        ),
+      );
+      const openingPending = Boolean(
+        overviewOpeningAt &&
+        (Date.now() - overviewOpeningAt) < 1000 &&
+        ovBtnAcknowledgesOpen,
+      );
       overviewExpanded = true;
-      overviewScrollPending = true;
-      if (!isOvOpen) ovBtn.click();
+      overviewPendingToken = tok;
+      overviewPendingPath = targetPath;
+      overviewOwnerPath = targetPath;
+      if (ovBtn && !isOvOpen && !openingPending) {
+        overviewOpeningAt = Date.now();
+        ovBtn.click();
+      }
       syncOverviewTelemetry();
       if (overviewOpenRaf) cancelAnimationFrame(overviewOpenRaf);
       overviewOpenRaf = requestAnimationFrame(() => {
         overviewOpenRaf = 0;
-        if (!disposed) syncOverviewTelemetry();
+        if (disposed || overviewPendingToken !== tok || location.pathname !== targetPath) return;
+        syncOverviewTelemetry();
       });
       if (overviewOpenTimer) clearTimeout(overviewOpenTimer);
       overviewOpenTimer = setTimeout(() => {
         overviewOpenTimer = 0;
-        if (!disposed) syncOverviewTelemetry();
+        if (disposed || overviewPendingToken !== tok || location.pathname !== targetPath) return;
+        syncOverviewTelemetry();
       }, 120);
       return true;
     },
@@ -889,6 +1009,10 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
     dispose() {
       if (disposed) return;
       disposed = true;
+      overviewPendingToken = 0;
+      overviewPendingPath = '';
+      overviewOwnerPath = '';
+      overviewOpeningAt = 0;
       if (timer) { clearInterval(timer); timer = 0; }
       if (uiSyncRaf) { cancelAnimationFrame(uiSyncRaf); uiSyncRaf = 0; }
       if (uiSyncTimer) { clearTimeout(uiSyncTimer); uiSyncTimer = 0; }
