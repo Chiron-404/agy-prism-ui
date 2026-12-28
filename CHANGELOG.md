@@ -6,6 +6,22 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v3.0.0-pre2-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre2-dev) — 2026-12-28 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v3.0.0-pre2` 全部 Prism Lens 跳转修复与 v3.0 生命周期加固，并完整保留 Dev Console 三标签页（`统计 | 设置 | 开发`）、`__agyPrismExt` 扩展总线、`custom.css` 自定义样式与 `updater.clearCache()`：
+  - **上下文与输出速率 Prism Lens → `Overview → Telemetry` 交互修复**：新增未钉住态 10px 悬停桥接与 `pointer-events: auto`（限定 `#deck-metrics-strip:not([data-pinned])`）、双击直达 `Overview → Telemetry`、按路由自动隐藏无 Overview 页面上的 `⤢` 按钮（0 空闲 DOM 写入）。
+  - **Overview 状态机、子代理分栏与传输层加固**：打开 Overview 前自动关闭 Insights 遮罩，改为基于真实面板可见性（`isOverviewPanelVisible()`）判断状态，补充跨路由异步展开防重入保护、按路径/令牌隔离的滚动队列、隐藏子代理分栏回退主会话、原地 `DECK_DOM_VERSION` 升级观察器重置与退场动画取消，以及重装/`runtimeId` 切换时的子代理缓存失效与 `navigateToConversation` 路径复核。
+
+### English
+
+- Losslessly ports all `v3.0.0-pre2` Prism Lens navigation fixes and v3.0 lifecycle hardening while preserving the 3-tab Dev Console (`Statistics | Settings | Dev`), `__agyPrismExt` extension bus, `custom.css` customization, and `updater.clearCache()`:
+  - **Context & Speed Prism Lens → `Overview → Telemetry` Fixes**: Added a scoped 10px `::after` hover bridge and `pointer-events: auto` for unpinned hover popovers (`#deck-metrics-strip:not([data-pinned])`), double-click shortcut to open `Overview → Telemetry`, and route-aware hiding of `⤢` when Overview controls are absent (0 idle DOM mutations).
+  - **Overview State Machine, Subagent Pane & Transport Hardening**: Auto-closes active Insights overlay before opening Overview, checks real panel visibility (`isOverviewPanelVisible()`), adds cross-route async-reveal protection and token/path-scoped pending scroll isolation, reverts hidden subagent panes cleanly to parent telemetry, resets observers and cancels pending leave animations on in-place `DECK_DOM_VERSION` upgrades, and invalidates subagent transport caches / revalidates `expectedPath` before `navigateToConversation`.
+
+---
+
 ## [v3.0.0-pre-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre-dev) — 2026-12-28 (Dev Channel)
 
 ### 中文
