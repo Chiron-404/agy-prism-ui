@@ -72,7 +72,8 @@ test('reload detects changes inside nested submodule directories', async t => {
   let reloads = 0;
   const stop = startSelfReloadWatcher(directory, () => reloads++, { pollMs: 10, settleMs: 30 });
   t.after(stop);
-  writeFileSync(join(subDir, 'styles.mjs'), 'export const CSS = "b";');
+  await delay(25);
+  writeFileSync(join(subDir, 'styles.mjs'), 'export const CSS = "updated";');
   for (let i = 0; i < 100 && reloads === 0; i++) await delay(10);
   assert.equal(reloads, 1);
 });
