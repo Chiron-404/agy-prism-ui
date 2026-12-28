@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import zlib from 'node:zlib';
@@ -556,6 +556,103 @@ test('updater persists apiRateLimitUntil on 403 and skips redundant REST API cal
     assert.equal(s3.state, 'available');
     assert.equal(apiCalls, 2);
     assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).apiRateLimitUntil, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('applyUpdate enforces concurrency lock, validates modular ESM import graph, and preserves backup on partial rollback', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-upd-p1-'));
+  try {
+    const pluginDir = join(dir, 'plugins', 'agy-prism-ui');
+    mkdirSync(join(pluginDir, 'sidecars', 'agy_prism_ui', 'ui'), { recursive: true });
+    writeFileSync(join(pluginDir, 'plugin.json'), '{"version":"2.3.3"}');
+    writeFileSync(join(pluginDir, 'sidecars', 'agy_prism_ui', 'sidecar.json'), JSON.stringify({ command: 'node', args: ['server.mjs'] }));
+    writeFileSync(join(pluginDir, 'sidecars', 'agy_prism_ui', 'server.mjs'), "import './ui/core.mjs';\n");
+    writeFileSync(join(pluginDir, 'sidecars', 'agy_prism_ui', 'ui', 'core.mjs'), 'export const oldCore = 1;\n');
+
+    // 1) Incomplete modular package missing an imported nested ESM module must be rejected before modifying pluginDir
+    const brokenZip = buildTestZip([
+      { name: 'agy-prism-ui/plugin.json', content: '{"version":"3.0.0"}' },
+      { name: 'agy-prism-ui/sidecars/agy_prism_ui/sidecar.json', content: JSON.stringify({ command: 'node', args: ['server.mjs'] }) },
+      { name: 'agy-prism-ui/sidecars/agy_prism_ui/server.mjs', content: "import './ui/core.mjs';\n" },
+    ]);
+    const brokenSha = createHash('sha256').update(brokenZip).digest('hex');
+    const brokenUpdater = createUpdater({
+      pluginDir,
+      currentVersion: '2.3.3',
+      statePath: join(dir, 'state_broken.json'),
+      getPrefs: () => ({ updateChannel: 'stable', autoCheckUpdates: true }),
+      fetchImpl: async (url) => url.includes('/releases?')
+        ? new Response(JSON.stringify([{ tag_name: 'v3.0.0', prerelease: false, draft: false, assets: [{ name: 'pkg.zip', size: brokenZip.length, browser_download_url: 'https://github.com/Chiron-404/agy-prism-ui/releases/download/v3.0.0/pkg.zip', digest: `sha256:${brokenSha}` }] }]), { status: 200 })
+        : new Response(brokenZip, { status: 200 }),
+    });
+    await assert.rejects(() => brokenUpdater.applyUpdate({ channel: 'stable' }), /missing imported module/i);
+    assert.equal(JSON.parse(readFileSync(join(pluginDir, 'plugin.json'), 'utf8')).version, '2.3.3');
+    assert.equal(existsSync(join(pluginDir, 'sidecars', 'agy_prism_ui', 'ui', 'core.mjs')), true);
+
+    // 2) Concurrent applyUpdate() calls before check finishes must not bypass lock; existing marker must not be removed by rejected caller
+    const goodZip = buildTestZip([
+      { name: 'agy-prism-ui/plugin.json', content: '{"version":"3.0.1"}' },
+      { name: 'agy-prism-ui/sidecars/agy_prism_ui/sidecar.json', content: JSON.stringify({ command: 'node', args: ['server.mjs'] }) },
+      { name: 'agy-prism-ui/sidecars/agy_prism_ui/server.mjs', content: "import './ui/core.mjs';\n" },
+      { name: 'agy-prism-ui/sidecars/agy_prism_ui/ui/core.mjs', content: 'export const newCore = 2;\n' },
+      { name: 'agy-prism-ui/sidecars/agy_prism_ui/ui/extra.mjs', content: 'export const extra = 3;\n' },
+    ]);
+    const goodSha = createHash('sha256').update(goodZip).digest('hex');
+    let downloads = 0;
+    const concUpdater = createUpdater({
+      pluginDir,
+      currentVersion: '2.3.3',
+      statePath: join(dir, 'state_conc.json'),
+      getPrefs: () => ({ updateChannel: 'stable', autoCheckUpdates: true }),
+      fetchImpl: async (url) => {
+        if (url.includes('/releases?')) {
+          await new Promise(r => setTimeout(r, 30));
+          return new Response(JSON.stringify([{ tag_name: 'v3.0.1', prerelease: false, draft: false, assets: [{ name: 'pkg.zip', size: goodZip.length, browser_download_url: 'https://github.com/Chiron-404/agy-prism-ui/releases/download/v3.0.1/pkg.zip', digest: `sha256:${goodSha}` }] }]), { status: 200 });
+        }
+        downloads++;
+        return new Response(goodZip, { status: 200 });
+      },
+    });
+    const [r1, r2] = await Promise.allSettled([
+      concUpdater.applyUpdate({ channel: 'stable' }),
+      concUpdater.applyUpdate({ channel: 'stable' }),
+    ]);
+    assert.equal(downloads, 1);
+    assert.equal([r1, r2].filter(r => r.status === 'fulfilled').length, 1);
+    assert.equal([r1, r2].filter(r => r.status === 'rejected').length, 1);
+
+    // 3) Partial rollback failure restores all unlocked files, removes unlocked new files, and preserves backup dir
+    writeFileSync(join(pluginDir, 'plugin.json'), '{"version":"2.3.3"}');
+    writeFileSync(join(pluginDir, 'sidecars', 'agy_prism_ui', 'ui', 'core.mjs'), 'export const oldCore = 1;\n');
+    rmSync(join(pluginDir, 'sidecars', 'agy_prism_ui', 'ui', 'extra.mjs'), { force: true });
+    let failOnce = true;
+    const rbUpdater = createUpdater({
+      pluginDir,
+      currentVersion: '2.3.3',
+      statePath: join(dir, 'state_rb.json'),
+      getPrefs: () => ({ updateChannel: 'stable', autoCheckUpdates: true }),
+      copyFileImpl: async (src, dst) => {
+        if (dst.endsWith('core.mjs')) {
+          if (failOnce) {
+            failOnce = false;
+            throw new Error('EBUSY locked core.mjs during install');
+          }
+          throw new Error('EBUSY locked core.mjs during rollback');
+        }
+        mkdirSync(join(dst, '..'), { recursive: true });
+        writeFileSync(dst, readFileSync(src));
+      },
+      fetchImpl: async (url) => url.includes('/releases?')
+        ? new Response(JSON.stringify([{ tag_name: 'v3.0.1', prerelease: false, draft: false, assets: [{ name: 'pkg.zip', size: goodZip.length, browser_download_url: 'https://github.com/Chiron-404/agy-prism-ui/releases/download/v3.0.1/pkg.zip', digest: `sha256:${goodSha}` }] }]), { status: 200 })
+        : new Response(goodZip, { status: 200 }),
+    });
+    await assert.rejects(() => rbUpdater.applyUpdate({ channel: 'stable' }), /rollback incomplete; backup preserved/i);
+    assert.equal(JSON.parse(readFileSync(join(pluginDir, 'plugin.json'), 'utf8')).version, '2.3.3');
+    assert.equal(existsSync(join(pluginDir, 'sidecars', 'agy_prism_ui', 'ui', 'extra.mjs')), false);
+    const parentEntries = readdirSync(join(dir, 'plugins')).filter(n => n.startsWith('.agy-prism-update-'));
+    assert.equal(parentEntries.length, 1, 'backup workDir must be preserved when rollback is incomplete');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -7,11 +7,13 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import { debugCatch } from './debug.mjs';
@@ -469,6 +471,102 @@ async function copyWithRetry(src, dst) {
   }
 }
 
+function stripJsCommentsForImportScan(source) {
+  let out = '';
+  let i = 0;
+  const n = source.length;
+  while (i < n) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (ch === '/' && next === '/') {
+      while (i < n && source[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) i++;
+      i += 2;
+      out += ' ';
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+export function validateStagedEsmGraph(rootDir, entryRel = join('sidecars', 'agy_prism_ui', 'server.mjs')) {
+  const absRoot = resolve(rootDir);
+  const visited = new Set();
+  const queue = [resolve(absRoot, entryRel)];
+  const importRe = /(?:^|[^\w$.])(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"](\.[^'"]+)['"]|\bimport\s*\(\s*['"](\.[^'"]+)['"]\s*\)/gm;
+
+  while (queue.length > 0) {
+    const filePath = queue.pop();
+    if (visited.has(filePath)) continue;
+    if (filePath !== absRoot && !filePath.startsWith(absRoot + sep)) {
+      throw new Error(`Update package module escapes plugin root: ${relative(absRoot, filePath)}`);
+    }
+    if (!existsSync(filePath) || !lstatSync(filePath).isFile()) {
+      throw new Error(`Update package missing imported module: ${relative(absRoot, filePath)}`);
+    }
+    visited.add(filePath);
+    if (!/\.(mjs|js|cjs)$/i.test(filePath)) continue;
+    const cleaned = stripJsCommentsForImportScan(readFileSync(filePath, 'utf8'));
+    importRe.lastIndex = 0;
+    let m;
+    while ((m = importRe.exec(cleaned)) !== null) {
+      const spec = m[1] || m[2];
+      if (!spec || (!spec.startsWith('./') && !spec.startsWith('../'))) continue;
+      const target = resolve(dirname(filePath), spec);
+      if (!visited.has(target)) queue.push(target);
+    }
+  }
+  return visited.size;
+}
+
+function pruneEmptyDirs(baseDir, currentDir = baseDir) {
+  let entries;
+  try {
+    entries = readdirSync(currentDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
+    const full = join(currentDir, entry.name);
+    pruneEmptyDirs(baseDir, full);
+  }
+  if (currentDir !== baseDir) {
+    try {
+      if (readdirSync(currentDir).length === 0) rmdirSync(currentDir);
+    } catch {}
+  }
+}
+
+function acquireUpdateMarker(markerPath, tag, staleMs = 5 * 60_000) {
+  const content = `Updating to ${tag}\n`;
+  try {
+    writeFileSync(markerPath, content, { encoding: 'utf8', flag: 'wx' });
+    return true;
+  } catch (err) {
+    if (err?.code !== 'EEXIST') throw err;
+    let isStale = false;
+    try {
+      const st = statSync(markerPath);
+      if (Date.now() - st.mtimeMs > staleMs) isStale = true;
+    } catch {
+      isStale = true;
+    }
+    if (!isStale) {
+      throw new Error('Another update is already in progress (.update-in-progress exists)');
+    }
+    try { rmSync(markerPath, { force: true }); } catch {}
+    writeFileSync(markerPath, content, { encoding: 'utf8', flag: 'wx' });
+    return true;
+  }
+}
+
 export function createUpdater(options = {}) {
   const pluginDir = resolve(options.pluginDir || join(homedir(), '.gemini', 'config', 'plugins', 'agy-prism-ui'));
   let currentVersion = String(options.currentVersion || '0.0.0');
@@ -728,36 +826,47 @@ export function createUpdater(options = {}) {
   async function applyUpdate({ channel } = {}) {
     const targetChannel = normalizeChannel(channel ?? activeChannel());
     if (applying) throw new Error('Update already in progress');
-    if (checkPromise) await checkPromise;
-
-    let target = persisted.latestByChannel?.[targetChannel] || null;
-    if (!target) {
-      await checkForUpdates({ channel: targetChannel });
-      target = persisted.latestByChannel?.[targetChannel] || null;
-    }
-    if (!target) {
-      throw new Error(`No release package found for channel: ${targetChannel}`);
-    }
-    if (!target.sha256 || !/^[0-9a-f]{64}$/i.test(target.sha256)) {
-      throw new Error(`Release ${target.tag} is missing a SHA-256 digest`);
-    }
-    if (!allowRepoOverride && existsSync(join(dirname(pluginDir), '.git')) && !existsSync(join(pluginDir, '.update-target-ok'))) {
-      throw new Error('Refusing self-update on source repository directory');
-    }
-    if (existsSync(pluginDir) && lstatSync(pluginDir).isSymbolicLink()) {
-      throw new Error(`Refusing self-update on symlinked plugin directory: ${pluginDir}`);
-    }
-
     applying = true;
     runtimeError = '';
-    const parentDir = dirname(pluginDir);
-    const workDir = join(parentDir, `.agy-prism-update-${process.pid}-${Date.now()}`);
-    const stageDir = join(workDir, 'stage');
-    const backupDir = join(workDir, 'backup');
-    const markerPath = join(pluginDir, '.update-in-progress');
+    const copyFileOp = typeof options.copyFileImpl === 'function' ? options.copyFileImpl : copyWithRetry;
+    const rmFileOp = typeof options.rmFileImpl === 'function'
+      ? options.rmFileImpl
+      : (p) => rmSync(p, { force: true });
+    let workDir = '';
+    let stageDir = '';
+    let backupDir = '';
+    let markerPath = '';
+    let ownsMarker = false;
     let swapped = false;
+    let preserveBackup = false;
 
     try {
+      if (checkPromise) await checkPromise;
+
+      let target = persisted.latestByChannel?.[targetChannel] || null;
+      if (!target) {
+        await checkForUpdates({ channel: targetChannel });
+        target = persisted.latestByChannel?.[targetChannel] || null;
+      }
+      if (!target) {
+        throw new Error(`No release package found for channel: ${targetChannel}`);
+      }
+      if (!target.sha256 || !/^[0-9a-f]{64}$/i.test(target.sha256)) {
+        throw new Error(`Release ${target.tag} is missing a SHA-256 digest`);
+      }
+      if (!allowRepoOverride && existsSync(join(dirname(pluginDir), '.git')) && !existsSync(join(pluginDir, '.update-target-ok'))) {
+        throw new Error('Refusing self-update on source repository directory');
+      }
+      if (existsSync(pluginDir) && lstatSync(pluginDir).isSymbolicLink()) {
+        throw new Error(`Refusing self-update on symlinked plugin directory: ${pluginDir}`);
+      }
+
+      const parentDir = dirname(pluginDir);
+      workDir = join(parentDir, `.agy-prism-update-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}`);
+      stageDir = join(workDir, 'stage');
+      backupDir = join(workDir, 'backup');
+      markerPath = join(pluginDir, '.update-in-progress');
+
       const downloadUrl = validateDownloadUrl(target.downloadUrl);
       const res = await fetchImpl(downloadUrl, {
         headers: { 'User-Agent': `agy-prism-ui/${currentVersion}` },
@@ -780,6 +889,7 @@ export function createUpdater(options = {}) {
           throw new Error(`Update package missing required file: ${req}`);
         }
       }
+      validateStagedEsmGraph(newRoot, join('sidecars', 'agy_prism_ui', 'server.mjs'));
 
       applyWindowsNonAsciiSidecarFix(
         join(newRoot, 'sidecars', 'agy_prism_ui', 'sidecar.json'),
@@ -791,6 +901,9 @@ export function createUpdater(options = {}) {
       const newFileSet = new Set(newFiles);
 
       mkdirSync(pluginDir, { recursive: true });
+      acquireUpdateMarker(markerPath, target.tag);
+      ownsMarker = true;
+
       const oldFiles = listFilesRelative(pluginDir);
       for (const rel of oldFiles) {
         const src = join(pluginDir, rel);
@@ -799,15 +912,23 @@ export function createUpdater(options = {}) {
         copyFileSync(src, bak);
       }
 
-      writeFileSync(markerPath, `Updating to ${target.tag}\n`, 'utf8');
       swapped = true;
       for (const rel of newFiles) {
-        await copyWithRetry(join(newRoot, rel), join(pluginDir, rel));
+        await copyFileOp(join(newRoot, rel), join(pluginDir, rel));
       }
+      const staleFailures = [];
       for (const rel of oldFiles) {
         if (!newFileSet.has(rel)) {
-          try { rmSync(join(pluginDir, rel), { force: true }); } catch {}
+          try {
+            await rmFileOp(join(pluginDir, rel));
+          } catch (rmErr) {
+            staleFailures.push(`${rel}: ${rmErr?.message || rmErr}`);
+          }
         }
+      }
+      pruneEmptyDirs(pluginDir);
+      if (staleFailures.length > 0) {
+        debugCatch('updater:stale-cleanup', new Error(staleFailures.join('; ')));
       }
 
       currentVersion = target.version || target.tag;
@@ -821,27 +942,57 @@ export function createUpdater(options = {}) {
       }
       return getStatus(targetChannel);
     } catch (err) {
+      const rollbackErrors = [];
       if (swapped && existsSync(backupDir)) {
-        try {
-          const currentFiles = listFilesRelative(pluginDir);
-          const backupFiles = listFilesRelative(backupDir);
-          const backupSet = new Set(backupFiles);
-          for (const rel of backupFiles) {
-            await copyWithRetry(join(backupDir, rel), join(pluginDir, rel));
+        const currentFiles = (() => {
+          try { return listFilesRelative(pluginDir); } catch { return []; }
+        })();
+        const backupFiles = (() => {
+          try { return listFilesRelative(backupDir); } catch { return []; }
+        })();
+        const backupSet = new Set(backupFiles);
+        for (const rel of backupFiles) {
+          try {
+            await copyFileOp(join(backupDir, rel), join(pluginDir, rel));
+          } catch (rbErr) {
+            rollbackErrors.push(`restore ${rel}: ${rbErr?.message || rbErr}`);
           }
-          for (const rel of currentFiles) {
-            if (!backupSet.has(rel)) {
-              try { rmSync(join(pluginDir, rel), { force: true }); } catch {}
+        }
+        for (const rel of currentFiles) {
+          if (!backupSet.has(rel)) {
+            try {
+              await rmFileOp(join(pluginDir, rel));
+            } catch (rbErr) {
+              rollbackErrors.push(`remove ${rel}: ${rbErr?.message || rbErr}`);
             }
           }
-        } catch {}
+        }
+        pruneEmptyDirs(pluginDir);
+        if (rollbackErrors.length > 0) {
+          preserveBackup = true;
+          debugCatch('updater:rollback-incomplete', new Error(rollbackErrors.join('; ')));
+        }
       }
-      runtimeError = err?.message || String(err);
+      const baseMsg = err?.message || String(err);
+      if (rollbackErrors.length > 0) {
+        const detail = `${baseMsg} (rollback incomplete; backup preserved at ${backupDir}: ${rollbackErrors[0]})`;
+        runtimeError = detail;
+        throw new Error(detail);
+      }
+      runtimeError = baseMsg;
       throw err;
     } finally {
       applying = false;
-      try { rmSync(markerPath, { force: true }); } catch {}
-      try { rmSync(workDir, { recursive: true, force: true }); } catch {}
+      if (ownsMarker && markerPath) {
+        try { rmSync(markerPath, { force: true }); } catch {}
+      }
+      if (workDir) {
+        if (preserveBackup) {
+          if (stageDir) { try { rmSync(stageDir, { recursive: true, force: true }); } catch {} }
+        } else {
+          try { rmSync(workDir, { recursive: true, force: true }); } catch {}
+        }
+      }
     }
   }
 

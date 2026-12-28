@@ -13,20 +13,22 @@ agy-prism-ui/
 ├── plugin.json                              # Plugin manifest & current version
 └── sidecars/agy_prism_ui/
     ├── sidecar.json                         # Sidecar entrypoint & restart_policy: "always"
-    ├── server.mjs                           # HTTP pages/APIs, SQLite protobuf telemetry, LS quota
-    ├── deck_injector.mjs                    # CDP WebSocket transport & renderer bundle injector
+    ├── server.mjs                           # HTTP pages/APIs, Dev Console endpoints, SQLite telemetry & LS quota
+    ├── views/                               # Sidebar HTML/CSS views & standalone Insights page (sidebar_view, sidebar_styles, heatmap_page)
+    ├── deck_injector.mjs                    # Pure-Node CDP runtime bundler & public deck entrypoint
+    ├── deck/                                # Modular deck submodules (constants, lens_styles, subagent_pane, view_model, page_mount, runtime, ownership, transport)
     ├── host_selectors.mjs                   # Centralized Antigravity Desktop host DOM selector registry
-    ├── optical_theme.mjs                    # Optical palettes, GPU prism halo, stream fade, code tools
-    ├── overview_ui.mjs                      # Right-hand Overview -> Telemetry drawer (Shadow DOM)
+    ├── optical_theme.mjs                    # Optical UI assembler (composes optical/: palettes, styles, halo, stream_code)
+    ├── overview_ui.mjs                      # Right-hand Overview -> Telemetry drawer (Shadow DOM + __agyPrismExt slots)
     ├── subagents.mjs                        # Subagent metadata decoder, 3-level tree & LRU DB cache
     ├── heatmap.mjs                          # Read-only SQLite aggregator, time-effective pricing & disk cache
-    ├── heatmap_ui.mjs                       # Insights Home card, 52-week dashboard, Appearance & Update popovers
+    ├── heatmap_ui.mjs                       # Insights renderer assembler (composes heatmap_ui/: themes_i18n, helpers, styles, day_popover, full_view, home_card)
     ├── quota_poller.mjs                     # 4-tier adaptive quota poller (.db/-wal watch, shared deadline)
-    ├── updater.mjs                          # 3-channel GitHub Releases checker & transactional hot-updater
-    ├── extensions.mjs                       # Dev channel runtime extension bus (globalThis.__agyPrismExt, v2)
+    ├── updater.mjs                          # 3-channel GitHub Releases checker, ESM import-graph validator & transactional hot-updater
+    ├── extensions.mjs                       # Dev channel runtime extension bus (globalThis.__agyPrismExt, v3)
     ├── dev_config.mjs                       # Dev custom config, CSS sanitizer & AI prompt generator
     ├── dev_console.mjs                      # 3-tab Dev Console UI, file-backed extension manager & diagnostics
-    ├── ui.mjs                               # Shared formatting, 4-locale dictionaries, tooltips & history renderer
+    ├── ui.mjs                               # Presentation assembler (composes ui/: locales, core, history_view, models_subagents_view, tooltips)
     ├── settings.mjs                         # Atomic settings store (~/.gemini/config/agy-prism-ui/settings.json)
     ├── model_routing.mjs                    # Orchestrator Plan/Execute/Direct routing & element codename parser
     ├── history.mjs / metrics.mjs / turn_metrics.mjs / turn_ui.mjs / errors.mjs
@@ -34,7 +36,7 @@ agy-prism-ui/
     ├── wsl_env.mjs                          # WSL detection, Windows CDP fallback, live-distro discovery & snapshot SQLite
     ├── sqlite_cache.mjs                     # Read-only .db + -wal joint stat cache
     ├── debug.mjs                            # Opt-in AGY_PRISM_DEBUG logger & bounded error counters
-    └── reload.mjs                           # Self-reload watcher (.update-in-progress aware)
+    └── reload.mjs                           # Recursive self-reload watcher (depth <= 5, .update-in-progress aware)
 ```
 
 ---

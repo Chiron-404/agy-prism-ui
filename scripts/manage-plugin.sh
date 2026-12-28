@@ -30,14 +30,47 @@ Preferences were kept. Reload open Antigravity pages to clear any remaining UI."
     exit 0
 fi
 
-mkdir -p -- "$DST"
+TX_ID="$$-$(date +%s 2>/dev/null || printf '0')"
+STAGE="$PLUGIN_ROOT/.agy-prism-ui-stage-$TX_ID"
+BACKUP="$PLUGIN_ROOT/.agy-prism-ui-backup-$TX_ID"
 MARKER="$DST/.update-in-progress"
-printf 'Updating Agy Prism UI\n' > "$MARKER"
-trap 'rm -f -- "$MARKER"' 0
+SWAPPED=0
+HAD_EXISTING=0
+[ -d "$DST" ] && HAD_EXISTING=1
+
+cleanup() {
+    rc=$?
+    if [ "$rc" -ne 0 ] && [ "$SWAPPED" -eq 1 ] && [ "$HAD_EXISTING" -eq 1 ] && [ -d "$BACKUP" ]; then
+        find "$DST" ! -path "$DST" -prune ! -name '.update-in-progress' -exec rm -rf -- {} + 2>/dev/null || true
+        cp -R "$BACKUP/." "$DST/" 2>/dev/null || true
+    fi
+    rm -f -- "$MARKER" 2>/dev/null || true
+    rm -rf -- "$STAGE" "$BACKUP" 2>/dev/null || true
+    exit "$rc"
+}
+trap cleanup 0
 trap 'exit 1' 1 2 15
+
+mkdir -p -- "$STAGE"
+cp -R "$SRC/." "$STAGE/"
+test -f "$STAGE/plugin.json" && test -f "$STAGE/sidecars/agy_prism_ui/server.mjs" || {
+    say 'Staged plugin package is incomplete.' '暂存的插件包不完整。' >&2
+    exit 1
+}
+
+if [ "$HAD_EXISTING" -eq 1 ]; then
+    mkdir -p -- "$BACKUP"
+    cp -R "$DST/." "$BACKUP/"
+    rm -f -- "$BACKUP/.update-in-progress"
+else
+    mkdir -p -- "$DST"
+fi
+
+printf 'Updating Agy Prism UI\n' > "$MARKER"
+SWAPPED=1
 # Keep the marker present while replacing the installed files, including stale files.
 find "$DST" ! -path "$DST" -prune ! -name '.update-in-progress' -exec rm -rf -- {} +
-cp -R "$SRC/." "$DST/"
+cp -R "$STAGE/." "$DST/"
 
 is_wsl() {
     [ -n "${WSL_DISTRO_NAME:-}" ] && return 0

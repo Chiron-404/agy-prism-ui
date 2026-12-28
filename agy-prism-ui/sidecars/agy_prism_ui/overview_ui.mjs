@@ -5,6 +5,9 @@ export function createOverviewRenderer(
 ) {
   const ovVer = String(version || '');
   const CSS = `
+@layer base, components, states;
+
+@layer base {
 :host {
   display: block;
   width: 100%;
@@ -18,6 +21,9 @@ export function createOverviewRenderer(
   -webkit-font-smoothing: antialiased;
 }
 *, *::before, *::after { box-sizing: border-box; }
+}
+
+@layer components {
 .ov-wrap {
   --agy-row-gap: 4px;
   --agy-section-gap: 7px;
@@ -283,12 +289,6 @@ export function createOverviewRenderer(
   font-weight: 500;
   color: color-mix(in srgb, var(--foreground, #0d1321) 88%, transparent);
 }
-.ov-wrap[data-context-tone="warning"] #ov-used-pct,
-.ov-wrap[data-context-tone="warning"] .ov-badge { color: light-dark(#d97706, #d4940a); }
-.ov-wrap[data-context-tone="warning"] .ov-badge { opacity: 0.92; }
-.ov-wrap[data-context-tone="error"] #ov-used-pct,
-.ov-wrap[data-context-tone="error"] .ov-badge { color: light-dark(#dc2626, #e06c75); }
-.ov-wrap[data-context-tone="error"] .ov-badge { opacity: 0.96; }
 .used-fraction {
   margin-left: auto;
   white-space: nowrap;
@@ -683,8 +683,8 @@ export function createOverviewRenderer(
 .hist-mtag[data-phase="execute"] { background: rgba(16, 185, 129, 0.16); color: light-dark(#059669, #34d399); }
 .ov-ext-root { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; }
 .ov-ext-root[hidden] { display: none; }
-.ov-ext-title { font-size: 11.5px; font-weight: 500; margin-bottom: 4px; color: var(--foreground, #0d1321); }
-.ov-ext-body { font-size: 11px; color: var(--muted-foreground, #64748b); word-break: break-word; }
+.ov-ext-title { font-size: 11.5px; font-weight: 500; margin-bottom: 4px; color: var(--foreground, light-dark(#0d1321, #f1f5f9)); }
+.ov-ext-body { font-size: 11px; color: var(--muted-foreground, light-dark(#64748b, #94a3b8)); word-break: break-word; }
 .ov-subagents {
   width: 100%;
   min-width: 0;
@@ -899,6 +899,16 @@ export function createOverviewRenderer(
   font-size: 9.5px;
   font-weight: 500;
   opacity: 0.78;
+}
+}
+
+@layer states {
+.ov-wrap[data-context-tone="warning"] #ov-used-pct,
+.ov-wrap[data-context-tone="warning"] .ov-badge { color: light-dark(#d97706, #d4940a); }
+.ov-wrap[data-context-tone="warning"] .ov-badge { opacity: 0.92; }
+.ov-wrap[data-context-tone="error"] #ov-used-pct,
+.ov-wrap[data-context-tone="error"] .ov-badge { color: light-dark(#dc2626, #e06c75); }
+.ov-wrap[data-context-tone="error"] .ov-badge { opacity: 0.96; }
 }
 `;
 

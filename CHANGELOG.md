@@ -6,6 +6,24 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v3.0.0-pre-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre-dev) — 2026-12-28 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v3.0.0-pre` 全部架构升级、现代 CSS 重构与稳定性加固，并完整保留 Dev Console 三标签页（`统计 | 设置 | 开发`）、`__agyPrismExt` 扩展总线、`custom.css` 自定义样式与 `updater.clearCache()`：
+  - **5 大核心模块拆分为 26 个纯净 `.mjs` 子模块 + 纯 Node 零依赖拼装架构**（`views/`、`deck/`、`heatmap_ui/`、`ui/`、`optical/`），升级 `reload.mjs` 支持嵌套子目录递归热重载（含启动时更新中恢复）。
+  - **现代原生 CSS 重构（`@layer` / `@container` / `light-dark()`）**：侧栏、Prism Lens、Insights 全页/首页卡片与 Overview Telemetry 全面引入原生级联分层、容器查询与 `light-dark()`；保留 Dev 扩展槽位与 `--hm-swatch` 自定义主题色盘。
+  - **更新事务完整性与多窗口并发加固**：`updater.mjs` 新增前置并发锁、独占标记归属、`validateStagedEsmGraph()` 递归 ESM 依赖校验与逐文件保底回滚；安装脚本改为暂存校验 + 失败回滚；修复 Home 折叠态热力图宽度与 Tooltip 销毁、多窗口更新/模型串窗、后台同步误清动作与畸形缓存泄漏等问题。
+
+### English
+
+- Losslessly ports all `v3.0.0-pre` modularization, native CSS modernization, and concurrency hardening while preserving the 3-tab Dev Console (`Statistics | Settings | Dev`), `__agyPrismExt` extension bus, `custom.css` customization, and `updater.clearCache()`:
+  - **5 Monoliths Split into 26 Zero-Dependency `.mjs` Submodules + Pure-Node Assemblers** (`views/`, `deck/`, `heatmap_ui/`, `ui/`, `optical/`), plus recursive hot-reload watching in `reload.mjs`.
+  - **Modern Native CSS (`@layer` / `@container` / `light-dark()`)**: Adopted across Sidebar, Prism Lens, Insights full/Home views, and Overview Telemetry while retaining Dev extension slots and `--hm-swatch` custom theme swatches.
+  - **Update Integrity & Multi-Window Hardening**: Adds immediate update concurrency lock, exclusive marker ownership, `validateStagedEsmGraph()` recursive ESM validation, per-file rollback with backup preservation, staged installer rollback, and fixes for collapsed Home heatmap sizing, Home optical tooltips, cross-window sync races, and malformed cache leaks.
+
+---
+
 ## [v2.3.3-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v2.3.3-dev) — 2026-12-28 (Dev Channel)
 
 ### 中文
