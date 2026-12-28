@@ -213,7 +213,7 @@ html[data-agy-opt-prism="1"] .surface-composer::after {
     animation: agy-opt-prism-rotate 4.2s linear infinite;
   }
 
-  /* Plugin-owned Streaming Ink Fade, Sticky Code Header, Fold Button & Wide Table Scroll */
+  /* Plugin-owned Streaming Ink Fade & Fold Button */
   html[data-agy-opt-motion="1"]::highlight(agy-ink-1) {
     color: color-mix(in srgb, var(--foreground, currentColor) 34%, transparent);
   }
@@ -222,17 +222,6 @@ html[data-agy-opt-prism="1"] .surface-composer::after {
   }
   html[data-agy-opt-motion="1"]::highlight(agy-ink-3) {
     color: color-mix(in srgb, var(--foreground, currentColor) 86%, transparent);
-  }
-  html[data-agy-opt-any="1"] :is([data-testid="agent-response"], [data-testid="planner-response-text"]) :has(> table) {
-    max-width: 100%;
-    overflow-x: auto;
-  }
-  html[data-agy-opt-code="1"] [data-agy-opt-sticky-head="1"] {
-    position: sticky;
-    top: 0;
-    z-index: 6;
-    background: color-mix(in srgb, var(--card, light-dark(#ffffff, #141721)) 88%, transparent);
-    backdrop-filter: blur(8px);
   }
   .agy-opt-fold-btn {
     display: inline-flex;
@@ -260,6 +249,19 @@ html[data-agy-opt-prism="1"] .surface-composer::after {
     justify-content: flex-end;
     margin-top: 4px;
   }
+}
+
+/* Host element layout overrides remain unlayered so unlayered host rules cannot defeat them */
+html[data-agy-opt-any="1"] :is([data-testid="agent-response"], [data-testid="planner-response-text"]) :has(> table) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+html[data-agy-opt-code="1"] [data-agy-opt-sticky-head="1"] {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: color-mix(in srgb, var(--card, light-dark(#ffffff, #141721)) 88%, transparent);
+  backdrop-filter: blur(8px);
 }
 
 html[data-agy-opt-prism="1"] .surface-composer[data-agy-opt-near="1"]::before {

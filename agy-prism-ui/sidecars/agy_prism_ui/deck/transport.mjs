@@ -9,7 +9,6 @@ import {
   PAGE_OWNERSHIP_PROBE_EXPR,
   evaluatePageOwnership,
 } from './ownership.mjs';
-import { toView } from './view_model.mjs';
 import {
   INSTANCE_TS,
   INTERVAL_MS,
@@ -40,10 +39,10 @@ return function startDeckInjector(inspect, options = {}) {
   let lastErr = '';
   let stopped = false;
   let busy = false;
-  let activeUpdateKey = '';
+  const lastUpdateKeyByTarget = new Map();
   // 'unknown' until the first lookup; the sidebar explains 'missing' / 'unreachable' / 'wsl_nat'.
   let cdpState = 'unknown';
-  let latestFooterModelText = '';
+  const footerModelByTarget = new Map();
   const logOnce = message => {
     if (lastErr !== message) { lastErr = message; console.error('[deck]', message); }
   };
@@ -54,6 +53,8 @@ return function startDeckInjector(inspect, options = {}) {
     entry.pending.clear();
     try { entry.ws.close(); } catch {}
     if (sockets.get(id) === entry) sockets.delete(id);
+    lastUpdateKeyByTarget.delete(id);
+    footerModelByTarget.delete(id);
   };
   const connect = async target => {
     const ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -428,9 +429,9 @@ return function startDeckInjector(inspect, options = {}) {
           }
           if (typeof options.runUpdateAction === 'function' && state?.owner === owner && state.pendingUpdateAction) {
             const act = state.pendingUpdateAction;
-            const updateKey = `${state.runtimeId ?? 0}:${act.seq}`;
-            if (updateKey !== activeUpdateKey) {
-              activeUpdateKey = updateKey;
+            const updateKey = `${target.id}:${state.runtimeId ?? 0}:${act.seq}`;
+            if (updateKey !== lastUpdateKeyByTarget.get(target.id)) {
+              lastUpdateKeyByTarget.set(target.id, updateKey);
               void Promise.resolve(options.runUpdateAction(act)).catch(err => {
                 logOnce('update action failed: ' + (err?.message || err));
               });
@@ -477,8 +478,15 @@ return function startDeckInjector(inspect, options = {}) {
             entry.lastSubagentConvId = '';
           }
           if (state.hasFooter === false) continue;
-          if (typeof state.footerModelText === 'string') latestFooterModelText = state.footerModelText;
           const convId = extractConvIdFromPath(state.path);
+          if (typeof state.footerModelText === 'string') {
+            footerModelByTarget.set(target.id, {
+              text: state.footerModelText,
+              convId: convId ? convId.toLowerCase() : '',
+              focused: Boolean(state.focused),
+              updatedAt: Date.now(),
+            });
+          }
           const ownsConv = Boolean(convId && hasConversation && hasConversation(convId));
           const data = await inspect(convId, true);
           if (!data || data.error || stopped) continue;
@@ -559,8 +567,24 @@ return function startDeckInjector(inspect, options = {}) {
     );
     return Boolean(ok);
   };
+  const selectedModelText = (requestedConvId = '') => {
+    const req = typeof requestedConvId === 'string' ? requestedConvId.trim().toLowerCase() : '';
+    const entries = [...footerModelByTarget.values()];
+    if (entries.length === 0) return '';
+    const pickBest = (list) => {
+      if (!list.length) return null;
+      list.sort((a, b) => (Number(b.focused) - Number(a.focused)) || (b.updatedAt - a.updatedAt));
+      return list[0];
+    };
+    if (req) {
+      const exact = pickBest(entries.filter(e => e.convId === req));
+      if (exact) return exact.text;
+    }
+    const best = pickBest(entries.filter(e => e.text)) || pickBest(entries);
+    return best ? best.text : '';
+  };
   const timer = setInterval(tick, INTERVAL_MS);
   console.log('[deck] injector started, scope:', scope, 'port file:', options.portFile || PORT_FILE);
-  return { tick, stop, navigateToConversation, status: () => cdpState, selectedModelText: () => latestFooterModelText };
+  return { tick, stop, navigateToConversation, status: () => cdpState, selectedModelText };
 }
 }

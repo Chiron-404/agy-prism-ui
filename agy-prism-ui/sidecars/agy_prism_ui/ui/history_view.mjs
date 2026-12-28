@@ -114,7 +114,8 @@ export function createHistoryPresentation(core) {
       if (sRow) setTooltip(sRow, `${labels.sessionTime}: ${durStr} · ${labels.modelTime}: ${formatSessionSeconds(summary.totalModelDurationSec)} · ${summary.requestCount || requests.length} ${labels.reqsUnit} · ${labels.totalUsage}: ${formatTokens(summary.totalSessionTokens || 0)}`);
       const aRow = block.querySelector('[data-history-row="avg"]');
       if (aRow) setTooltip(aRow, `${labels.avgSpeed}: ${Number.isFinite(summary.avgTps) ? summary.avgTps.toFixed(1) + ' tok/s' : '—'} · ${labels.streamSpeed}: ${streamText} · ${labels.peakSpeed}: ${Number.isFinite(summary.peakTps) ? summary.peakTps.toFixed(1) + ' tok/s' : '—'}`);
-      const sparkKey = `${requests.length}:${maxLimit}:${requests.at(-1)?.requestIndex}:${requests.at(-1)?.contextTokens}:${requests.at(-1)?.tps?.toFixed?.(1)}`;
+      const sparkSamples = requests.slice(-16).map(r => `${r.requestIndex}:${r.contextTokens}:${Number.isFinite(r.tps) ? r.tps.toFixed(1) : ''}`).join(',');
+      const sparkKey = `${requests.length}:${maxLimit}:${summary.compactionThresholdTokens || 0}:${Number.isFinite(summary.avgTps) ? summary.avgTps.toFixed(1) : ''}:${sparkSamples}`;
       if (block.dataset.sparkKey !== sparkKey) {
         block.dataset.sparkKey = sparkKey;
         const cCell = block.querySelector('[data-history="ctxSpark"]');

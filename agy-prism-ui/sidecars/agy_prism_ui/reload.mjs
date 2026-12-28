@@ -35,12 +35,13 @@ export function startSelfReloadWatcher(directory, onChanged, { pollMs = 1000, se
     }
   };
   let baseline = snapshot();
+  const startedUnavailable = baseline === null;
   let pending = null;
   let changedAt = 0;
   const timer = setInterval(() => {
     const current = snapshot();
     if (current === null || current === baseline) { pending = null; return; }
-    if (baseline === null) { baseline = current; return; }
+    if (baseline === null && !startedUnavailable) { baseline = current; return; }
     if (current !== pending) { pending = current; changedAt = Date.now(); return; }
     if (Date.now() - changedAt < settleMs) return;
     clearInterval(timer);

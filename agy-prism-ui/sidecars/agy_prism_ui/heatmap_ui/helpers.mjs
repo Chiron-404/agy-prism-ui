@@ -396,10 +396,10 @@ export function createHeatmapHelpers({ THEMES, DEFAULT_THEME, MONTHS, SUPPORTED_
     return list[dt.getDay()] || '';
   }
   function pickDefaultDay(bucket) {
-    const days = bucket?.weeks52?.days || [];
-    const active = days.filter(d => !d.f && d.t > 0);
+    const days = Array.isArray(bucket?.weeks52?.days) ? bucket.weeks52.days : [];
+    const active = days.filter(d => d && !d.f && d.t > 0);
     if (active.length > 0) return active[active.length - 1];
-    return bucket?.activity?.peakDay || days.find(d => !d.f) || null;
+    return bucket?.activity?.peakDay || days.find(d => d && !d.f) || null;
   }
 
   function buildHeatmapSvg(weeks52, theme, dark, compact = false, paletteOverride = null, lang = 'zh-CN') {
@@ -419,7 +419,7 @@ export function createHeatmapHelpers({ THEMES, DEFAULT_THEME, MONTHS, SUPPORTED_
     for (let col = 0; col < 52; col++) {
       const idx = col * 7;
       const cellData = days[idx];
-      if (!cellData) continue;
+      if (!cellData || typeof cellData.d !== 'string') continue;
       const m = parseInt(cellData.d.slice(5, 7), 10) - 1;
       if (m !== lastMonth) {
         if (col === 0 || col >= 2) {

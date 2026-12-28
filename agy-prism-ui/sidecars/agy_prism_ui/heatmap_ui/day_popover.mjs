@@ -5,15 +5,12 @@ export function createDayPopoverModule(h) {
     hmT,
     hmFmt,
     html,
-    rawHtml,
     safeCssColor,
     clearEl,
     setSafeHtml,
     fmtTok,
     fmtUsd,
-    getLevelColor,
     fmtCountUnit,
-    formatCompactDay,
     getWeekdayLabel,
   } = h;
   function buildDayPopSafe(day, palette, lang = 'zh-CN') {

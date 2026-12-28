@@ -9,7 +9,8 @@ export function createHeatmapPage({ getHeatmapRendererScript }) {
   <title>Insights · Agy Prism UI</title>
   <style>
     @layer base {
-      html, body { margin: 0; padding: 0; height: 100%; background: var(--background, #f8fafc); color: var(--foreground, #0f172a); font-family: "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+      :root { color-scheme: light dark; }
+      html, body { margin: 0; padding: 0; height: 100%; background: var(--background, light-dark(#f8fafc, #0b1120)); color: var(--foreground, light-dark(#0f172a, #f1f5f9)); font-family: "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
       #heatmap-root { height: 100%; }
     }
   </style>

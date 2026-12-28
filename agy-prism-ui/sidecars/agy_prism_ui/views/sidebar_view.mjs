@@ -378,7 +378,11 @@ networkingMode=mirrored</code></pre></li>
     });
     presentation.bindOpticalTooltips?.(document);
     function syncOpticalSurface(nextPrefs) {
-      const isDark = document.body.classList.contains('vscode-dark') || Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+      const isDark = document.body.classList.contains('vscode-dark')
+        ? true
+        : document.body.classList.contains('vscode-light')
+          ? false
+          : Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
       const picked = isDark ? nextPrefs?.opticalDarkTheme : nextPrefs?.opticalLightTheme;
       const valid = isDark ? ['obsidian', 'warm'] : ['crystal', 'alabaster'];
       if (valid.includes(picked)) document.body.dataset.optSurface = picked;
@@ -610,7 +614,10 @@ networkingMode=mirrored</code></pre></li>
       presentation.applyQuotaTooltips(root, labels);
     }
 
+    let refreshSeq = 0;
+    let appliedRefreshSeq = 0;
     async function refresh() {
+      const mySeq = ++refreshSeq;
       const requestedSettingsEpoch = settingsEpoch;
       try {
         const urlParams = new URLSearchParams(window.location.search);
@@ -623,6 +630,8 @@ networkingMode=mirrored</code></pre></li>
         const headers = token ? { 'X-Sidecar-Token': token } : {};
         const res = await fetch('/api/context' + qStr, { method: 'GET', headers });
         const d = await res.json();
+        if (mySeq < appliedRefreshSeq) return;
+        appliedRefreshSeq = mySeq;
         if (d.error) return;
         if (d.uiVersion && d.uiVersion !== __AGY_UI_VERSION__) {
           window.location.reload();

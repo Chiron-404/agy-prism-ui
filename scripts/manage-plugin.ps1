@@ -285,15 +285,50 @@ if ($Action -eq 'uninstall') {
 if (-not (Test-Path -LiteralPath (Join-Path $source 'plugin.json'))) {
     throw (Format-Bilingual "Source plugin manifest missing: $source\plugin.json" "缺少源插件清单：$source\plugin.json")
 }
-New-Item -ItemType Directory -Path $destination -Force | Out-Null
+if (-not (Test-Path -LiteralPath (Join-Path $source 'sidecars\agy_prism_ui\server.mjs'))) {
+    throw (Format-Bilingual "Source sidecar entry missing: $source\sidecars\agy_prism_ui\server.mjs" "缺少源 Sidecar 入口：$source\sidecars\agy_prism_ui\server.mjs")
+}
+$txId = "$PID-$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
+$stageDir = Join-Path $pluginRoot ".agy-prism-ui-stage-$txId"
+$backupDir = Join-Path $pluginRoot ".agy-prism-ui-backup-$txId"
+New-Item -ItemType Directory -Path $pluginRoot -Force | Out-Null
+$hadExisting = Test-Path -LiteralPath $destination
+$swapped = $false
+$preserveBackup = $false
 $marker = Join-Path $destination '.update-in-progress'
-Set-Content -LiteralPath $marker -Value 'Updating Agy Prism UI' -Encoding ASCII
+$ownsMarker = $false
 try {
-    & robocopy.exe $source $destination /MIR /XJ /XF .update-in-progress /NFL /NDL /NJH /NJS /NP /R:2 /W:1
+    New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+    & robocopy.exe $source $stageDir /MIR /XJ /XF .update-in-progress /NFL /NDL /NJH /NJS /NP /R:2 /W:1
+    if ($LASTEXITCODE -ge 8) { throw (Format-Bilingual "Plugin staging failed (robocopy exit code $LASTEXITCODE)." "插件暂存复制失败（robocopy 退出码 $LASTEXITCODE）。") }
+    if (-not (Test-Path -LiteralPath (Join-Path $stageDir 'plugin.json')) -or -not (Test-Path -LiteralPath (Join-Path $stageDir 'sidecars\agy_prism_ui\server.mjs'))) {
+        throw (Format-Bilingual "Staged plugin package is incomplete." "暂存的插件包不完整。")
+    }
+    Set-InstalledSidecarCommand (Join-Path $stageDir 'sidecars\agy_prism_ui\sidecar.json')
+
+    if ($hadExisting) {
+        New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+        & robocopy.exe $destination $backupDir /MIR /XJ /XF .update-in-progress /NFL /NDL /NJH /NJS /NP /R:2 /W:1
+        if ($LASTEXITCODE -ge 8) { throw (Format-Bilingual "Existing plugin backup failed (robocopy exit code $LASTEXITCODE)." "备份现有插件失败（robocopy 退出码 $LASTEXITCODE）。") }
+    } else {
+        New-Item -ItemType Directory -Path $destination -Force | Out-Null
+    }
+
+    Set-Content -LiteralPath $marker -Value 'Updating Agy Prism UI' -Encoding ASCII
+    $ownsMarker = $true
+    $swapped = $true
+    & robocopy.exe $stageDir $destination /MIR /XJ /XF .update-in-progress /NFL /NDL /NJH /NJS /NP /R:2 /W:1
     if ($LASTEXITCODE -ge 8) { throw (Format-Bilingual "Plugin copy failed (robocopy exit code $LASTEXITCODE)." "插件复制失败（robocopy 退出码 $LASTEXITCODE）。") }
-    Set-InstalledSidecarCommand (Join-Path $destination 'sidecars\agy_prism_ui\sidecar.json')
+} catch {
+    if ($swapped -and $hadExisting -and (Test-Path -LiteralPath $backupDir)) {
+        & robocopy.exe $backupDir $destination /MIR /XJ /XF .update-in-progress /NFL /NDL /NJH /NJS /NP /R:2 /W:1
+        if ($LASTEXITCODE -ge 8) { $preserveBackup = $true }
+    }
+    throw
 } finally {
-    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    if ($ownsMarker) { Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $preserveBackup) { Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 Say @("Installed/updated Agy Prism UI (agy-prism-ui) at $destination", 'Enable it in Antigravity Plugins on first install. Updates auto-restart a running reload-enabled version.') @("已安装/更新 Agy Prism UI（agy-prism-ui）到 $destination", '首次安装需在 Antigravity 的 Plugins 面板中启用。更新后，支持自动重载的插件会自动重启。')
 if ($SyncWsl) {

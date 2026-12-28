@@ -167,7 +167,7 @@ export function createModelsSubagentsPresentation(core) {
       return;
     }
     const sm = v.subagentMeta;
-    const key = JSON.stringify([v.phase, v.displayName, v.effortLabel, v.thinkVal, v.thinkDur, v.thinkingRatio, v.replyVal, v.liveRunning, v.readyPending, v.breakdown.length, v.breakdown.map(b => `${b.phase}:${b.shortName}:${b.effort}:${b.requests}:${b.thinkingTokens}`).join(','), sm?.role || '', sm?.typeName || '', sm?.requestedModel || '', sm?.parentConversationId || '', t.stepModel]);
+    const key = JSON.stringify([v.phase, v.modelId || '', v.displayName, v.effortLabel, v.thinkVal, v.thinkDur, v.thinkingRatio, v.replyVal, v.liveRunning, v.readyPending, v.breakdown.length, v.breakdown.map(b => `${b.phase}:${b.displayName}:${b.shortName}:${b.effort}:${b.requests}:${b.thinkingTokens}:${b.replyTokens}`).join(','), sm?.role || '', sm?.typeName || '', sm?.requestedModel || '', sm?.parentConversationId || '', t.stepModel]);
     if (container._modelPopKey === key) return;
     container._modelPopKey = key;
 
@@ -208,7 +208,7 @@ export function createModelsSubagentsPresentation(core) {
     }
     if (container.hidden) container.hidden = false;
     const sm = v.subagentMeta;
-    const key = JSON.stringify([v.phase, v.displayName, v.effortLabel, v.thinkVal, v.thinkDur, v.thinkingRatio, v.liveRunning, v.readyPending, v.breakdown.map(b => `${b.phase}:${b.shortName}:${b.effort}:${b.requests}:${b.thinkingTokens}`).join(','), sm?.role || '', sm?.typeName || '', sm?.requestedModel || '', sm?.parentConversationId || '', typeof onNavigate === 'function', t.stepModel]);
+    const key = JSON.stringify([v.phase, v.modelId || '', v.displayName, v.effortLabel, v.thinkVal, v.thinkDur, v.thinkingRatio, v.liveRunning, v.readyPending, v.breakdown.map(b => `${b.phase}:${b.displayName}:${b.shortName}:${b.effort}:${b.requests}:${b.thinkingTokens}:${b.replyTokens}`).join(','), sm?.role || '', sm?.typeName || '', sm?.requestedModel || '', sm?.parentConversationId || '', typeof onNavigate === 'function', t.stepModel]);
     if (container._stepModelKey === key) return;
     container._stepModelKey = key;
 

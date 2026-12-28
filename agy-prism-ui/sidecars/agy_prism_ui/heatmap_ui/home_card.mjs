@@ -28,7 +28,7 @@ export function createHomeHeatmapCard(h, dayPop, styles) {
 
   function getHomeCells(bucket, collapsed) {
     const count = collapsed ? 14 : 84;
-    const nonFuture = (bucket?.weeks52?.days || []).filter(d => !d.f);
+    const nonFuture = (Array.isArray(bucket?.weeks52?.days) ? bucket.weeks52.days : []).filter(d => d && !d.f);
     if (nonFuture.length >= count) return nonFuture.slice(-count);
     const pad = Array.from({ length: count - nonFuture.length }, () => ({ d: '', t: 0, i: 0, c: 0, o: 0, n: 0, l: 0 }));
     return pad.concat(nonFuture);
@@ -129,8 +129,6 @@ export function createHomeHeatmapCard(h, dayPop, styles) {
         return;
       }
     }
-    root._hmHomeKey = renderKey;
-    root._hmHomeShellKey = shellKey;
     root._tipDispose?.();
     root._tipDispose = null;
 
@@ -161,10 +159,6 @@ export function createHomeHeatmapCard(h, dayPop, styles) {
     if (root._hmHomeNearCleanup) {
       root._hmHomeNearCleanup();
       root._hmHomeNearCleanup = null;
-    }
-    if (root._tipDispose) {
-      root._tipDispose();
-      root._tipDispose = null;
     }
     let applyNearAt = null;
     let bodyAnimCleanup = null;
@@ -409,6 +403,8 @@ export function createHomeHeatmapCard(h, dayPop, styles) {
         }
       }
     });
+    root._hmHomeKey = renderKey;
+    root._hmHomeShellKey = shellKey;
   }
 
   return {

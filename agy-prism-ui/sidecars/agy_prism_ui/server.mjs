@@ -853,11 +853,15 @@ if (isMain && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
   app.page('/', () => UI_HTML);
   app.page('/ui.html', () => UI_HTML);
   app.page('/heatmap', () => HEATMAP_HTML);
-  app.api('/api/context', async (data) => ({
-    ...await inspectConversation(data?.conversationId || app.config.conversationId),
-    deckCdp: deckInjector?.status?.() ?? 'unknown',
-    composerModelText: deckInjector?.selectedModelText?.() || '',
-  }), 'GET');
+  app.api('/api/context', async (data) => {
+    const reqConvId = data?.conversationId || app.config.conversationId;
+    const result = await inspectConversation(reqConvId);
+    return {
+      ...result,
+      deckCdp: deckInjector?.status?.() ?? 'unknown',
+      composerModelText: deckInjector?.selectedModelText?.(result?.conversationId || reqConvId) || '',
+    };
+  }, 'GET');
   app.api('/api/heatmap', async (data) => await heatmapAggregator.getProgressiveSnapshotAsync({ force: data?.force === '1' || data?.force === true, waitMs: 400 }), 'GET');
   app.api('/api/settings', () => settingsStore.read(), 'GET');
   app.api('/api/settings', (data) => settingsStore.update(data), 'POST');

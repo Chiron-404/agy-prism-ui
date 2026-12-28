@@ -2,7 +2,7 @@
 import { createPresentation } from '../ui.mjs';
 import { INSTANCE_TS } from './constants.mjs';
 
-const { escapeHtml, html, rawHtml, safeSvg, formatTokens, appearance, formatReset, cacheView } = createPresentation();
+const { html, safeSvg, formatTokens, appearance, formatReset, cacheView } = createPresentation();
 
 export function fmtK(n) {
   return formatTokens(n);
@@ -185,6 +185,3 @@ export function toView(d, options = {}) {
     instanceTs: INSTANCE_TS,
   };
 }
-
-// Installed once in each renderer. Clocks/layout keep updating without a CDP
-// payload, and navigation clears old data before the next server snapshot.

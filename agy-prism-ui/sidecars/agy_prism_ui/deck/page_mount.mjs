@@ -3,10 +3,9 @@
 import { createHash } from 'node:crypto';
 import { createPresentation } from '../ui.mjs';
 import { buildDeckLensCss } from './lens_styles.mjs';
-import { toView } from './view_model.mjs';
-import { isSubagentComposerEl, resolveSubagentPaneInfo, synthesizeSubagentSnapshotFromNode } from './subagent_pane.mjs';
 
-const { escapeHtml, html, rawHtml, safeSvg, setSafeHtml } = createPresentation();
+const _nodePresentation = createPresentation();
+const { escapeHtml, html, rawHtml, safeSvg, setSafeHtml } = _nodePresentation;
 
 export function pageMount(d, mountOpts = {}) {
   if (window.__deckOwnerTs && d.instanceTs && d.instanceTs < window.__deckOwnerTs) {
@@ -27,7 +26,7 @@ export function pageMount(d, mountOpts = {}) {
     window[cleanupKey]?.();
     return 'no-footer';
   }
-  const presentation = globalThis.__agyPrismPresentation;
+  const presentation = globalThis.__agyPrismPresentation || (typeof _nodePresentation !== 'undefined' ? _nodePresentation : null);
   const setData = (el, k, v) => { if (el?.dataset && el.dataset[k] !== v) el.dataset[k] = v; };
   const setAttr = (el, k, v) => { if (el && el.getAttribute(k) !== v) el.setAttribute(k, v); };
   const delAttr = (el, k) => { if (el && el.hasAttribute(k)) el.removeAttribute(k); };
@@ -308,12 +307,13 @@ export function pageMount(d, mountOpts = {}) {
       if (pinned) {
         pinned.removeAttribute('data-pinned');
         if (dismiss) pinned.dataset.dismissed = 'true';
-        pinned.querySelector('.dk-pill').setAttribute('aria-expanded', 'false');
+        pinned.querySelector('.dk-pill')?.setAttribute('aria-expanded', 'false');
       }
       root._pinnedGroup = null;
       root.removeAttribute('data-pinned');
       syncElevation(false);
     };
+    root._closePinned = closePinned;
     root._layoutPopovers = (grp = root._pinnedGroup || root.querySelector('.dk-grp:hover')) => {
       const pop = grp?.querySelector('.dk-pop');
       if (!pop && root.dataset.panelLayout !== 'matched') {
@@ -476,10 +476,7 @@ export function pageMount(d, mountOpts = {}) {
   const hideQuotaGroup = Boolean(d.cloudPaygo || isSubagentView);
   if (grpQuota && grpQuota.hidden !== hideQuotaGroup) grpQuota.hidden = hideQuotaGroup;
   if (root._pinnedGroup?.hidden) {
-    root._pinnedGroup.removeAttribute('data-pinned');
-    root._pinnedGroup.querySelector('.dk-pill').setAttribute('aria-expanded', 'false');
-    root._pinnedGroup = null;
-    root.removeAttribute('data-pinned');
+    root._closePinned?.(false);
   }
   root._refreshCacheTooltip = () => {
     const cacheRow = root.querySelector('[data-el="rowCacheHit"]');
@@ -581,10 +578,7 @@ export function pageMount(d, mountOpts = {}) {
     if (grpModel.hidden !== !mv) grpModel.hidden = !mv;
     if (!mv) {
       if (root._pinnedGroup === grpModel) {
-        grpModel.removeAttribute('data-pinned');
-        grpModel.querySelector('.dk-pill')?.setAttribute('aria-expanded', 'false');
-        root._pinnedGroup = null;
-        root.removeAttribute('data-pinned');
+        root._closePinned?.(false);
       }
       setK('pillModel', '');
       setK('pillEffort', '');
@@ -1078,4 +1072,3 @@ export const DECK_DOM_VERSION = createHash('sha256')
   .update(`${buildDeckLensCss.toString()}\n${pageMount.toString()}`)
   .digest('hex')
   .slice(0, 12);
-

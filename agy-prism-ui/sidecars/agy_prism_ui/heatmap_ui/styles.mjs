@@ -472,7 +472,6 @@ export function createHeatmapStyles() {
             .hm-home-expanded { grid-template-columns: minmax(0, 1fr); }
           }
           .hm-home-collapsed { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-          .hm-home-collapsed .hm-home-svg { width: 280px; flex-shrink: 0; }
         }
 
         @layer components {
@@ -530,6 +529,7 @@ export function createHeatmapStyles() {
             border: 1px solid var(--border, light-dark(rgba(25,45,85,0.06), rgba(200,220,255,0.08)));
           }
           .hm-home-svg { width: 100%; height: auto; display: block; overflow: visible; }
+          .hm-home-collapsed .hm-home-svg { width: min(280px, 100%); flex-shrink: 0; }
           .hm-cell { cursor: pointer; transition: opacity 100ms ease; }
           .hm-cell:hover { stroke: ${accent}; stroke-width: 1.4; }
           .hm-home-side { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; }

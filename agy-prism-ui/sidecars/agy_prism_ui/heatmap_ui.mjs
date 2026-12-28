@@ -80,8 +80,11 @@ const HEATMAP_BUNDLE_SOURCE = [
   assembleHeatmapRenderer.toString(),
 ].join('\n');
 
+const HEATMAP_SCRIPT_TEMPLATE =
+  `if (globalThis.__agyPrismHeatmapUI?.version !== __VER__) globalThis.__agyPrismHeatmapUI = (() => {\n${HEATMAP_BUNDLE_SOURCE}\nreturn assembleHeatmapRenderer({ THEMES, DEFAULT_THEME, MONTHS, SUPPORTED_HM_LOCALES, HM_I18N, createHeatmapHelpers, createHeatmapStyles, createDayPopoverModule, createFullHeatmapView, createHomeHeatmapCard }, ${JSON.stringify(PLUGIN_VERSION)}, __VER__);\n})();`;
+
 export const HEATMAP_UI_VERSION = createHash('sha256')
-  .update(`${HEATMAP_BUNDLE_SOURCE}\n${PLUGIN_VERSION}`)
+  .update(HEATMAP_SCRIPT_TEMPLATE)
   .digest('hex')
   .slice(0, 12);
 
@@ -108,4 +111,4 @@ export function createHeatmapRenderer(
 }
 
 export const getHeatmapRendererScript = () =>
-  `if (globalThis.__agyPrismHeatmapUI?.version !== ${JSON.stringify(HEATMAP_UI_VERSION)}) globalThis.__agyPrismHeatmapUI = (() => {\n${HEATMAP_BUNDLE_SOURCE}\nreturn assembleHeatmapRenderer({ THEMES, DEFAULT_THEME, MONTHS, SUPPORTED_HM_LOCALES, HM_I18N, createHeatmapHelpers, createHeatmapStyles, createDayPopoverModule, createFullHeatmapView, createHomeHeatmapCard }, ${JSON.stringify(PLUGIN_VERSION)}, ${JSON.stringify(HEATMAP_UI_VERSION)});\n})();`;
+  HEATMAP_SCRIPT_TEMPLATE.replaceAll('__VER__', JSON.stringify(HEATMAP_UI_VERSION));

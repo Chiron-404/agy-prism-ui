@@ -81,9 +81,15 @@ export function createOpticalStreamCodeController({ getPrefs, hostSel }) {
 
   function recordInkTextNode(node) {
     const len = node?.nodeValue?.length || 0;
-    if (len === 0) return false;
+    if (len === 0) {
+      seenTextLengths.set(node, 0);
+      return false;
+    }
     const prev = seenTextLengths.get(node) ?? 0;
-    if (len <= prev) return false;
+    if (len <= prev) {
+      if (len < prev) seenTextLengths.set(node, len);
+      return false;
+    }
     seenTextLengths.set(node, len);
     try {
       const range = document.createRange();
@@ -262,7 +268,45 @@ export function createOpticalStreamCodeController({ getPrefs, hostSel }) {
       if (prevState?.prevSib && prevState.prevSib !== prevSib && observedCodeHeads.has(prevState.prevSib)) {
         unobserveCodeHead(prevState.prevSib);
       }
-      const foldDone = alreadyBound || Boolean(prevState?.doneFold);
+      const trackedBtn = prevState?.btn || null;
+      const trackedBar = prevState?.bar || null;
+      const trackedHost = prevState?.hostEl || null;
+      const barIntact = Boolean(
+        trackedBar
+        && trackedBar.isConnected !== false
+        && (pre.nextElementSibling === undefined || pre.nextElementSibling === trackedBar)
+      );
+      const hostIntact = Boolean(
+        trackedHost
+        && trackedHost.isConnected !== false
+        && trackedHost === prevSib
+        && (typeof trackedHost.contains !== 'function' || trackedHost.contains(trackedBtn))
+      );
+      const controlIntact = Boolean(
+        trackedBtn
+        && trackedBtn.isConnected !== false
+        && (trackedBar ? barIntact : hostIntact)
+      );
+      let foldDone = false;
+      if (alreadyBound) {
+        if (controlIntact && prevState?.doneFold) {
+          foldDone = true;
+        } else {
+          // Control was detached (e.g. header replaced) or pre was invalidated: clear stale state so it rebuilds cleanly.
+          trackedBtn?.remove?.();
+          trackedBar?.remove?.();
+          if (pre.nextElementSibling?.classList?.contains?.('agy-opt-fold-bar')) {
+            pre.nextElementSibling.remove();
+          }
+          if (prevSib?.querySelector) {
+            for (const staleBtn of prevSib.querySelectorAll(':scope > .agy-opt-fold-btn')) staleBtn.remove();
+          }
+          pre.removeAttribute('data-agy-opt-code-bound');
+          pre.removeAttribute('data-agy-opt-folded');
+        }
+      } else if (prevState?.doneFold && !trackedBtn) {
+        foldDone = true;
+      }
       const nonHeaderSib = !prevSib || alreadySticky || Boolean(prevSib.classList?.contains?.('agy-opt-fold-bar')) || NON_HEADER_TAGS.has(prevSib.tagName);
       const headDone = nonHeaderSib || Boolean(prevState?.headDone && prevState.prevSib === prevSib && observedCodeHeads.has(prevSib));
       if (foldDone && headDone) continue;
@@ -281,18 +325,19 @@ export function createOpticalStreamCodeController({ getPrefs, hostSel }) {
       }
 
       if (foldDone) {
-        codePreState.set(pre, { doneFold: true, prevSib, headDone: nextHeadDone });
+        codePreState.set(pre, { ...(prevState || {}), doneFold: true, prevSib, headDone: nextHeadDone });
         continue;
       }
 
       const lines = countLinesFast(pre.textContent || '');
       if (lines < 36) {
-        codePreState.set(pre, { doneFold: true, prevSib, headDone: nextHeadDone });
+        pre.removeAttribute('data-agy-opt-folded');
+        pre.removeAttribute('data-agy-opt-code-bound');
+        codePreState.set(pre, { doneFold: true, prevSib, headDone: nextHeadDone, btn: null, bar: null, hostEl: null, lines });
         continue;
       }
 
       pre.setAttribute('data-agy-opt-code-bound', '1');
-      codePreState.set(pre, { doneFold: true, prevSib, headDone: nextHeadDone });
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'agy-opt-fold-btn';
@@ -304,25 +349,30 @@ export function createOpticalStreamCodeController({ getPrefs, hostSel }) {
         const curLang = getPrefs().language;
         const activeLang = ['en', 'zh-CN', 'zh-TW', 'ja'].includes(curLang) ? curLang : 'zh-CN';
         const isFolded = pre.getAttribute('data-agy-opt-folded') === '1';
+        const curLines = Number(btn.dataset.agyOptLines) || lines;
         if (isFolded) {
           pre.removeAttribute('data-agy-opt-folded');
-          btn.textContent = formatFoldLabel(false, lines, activeLang);
+          btn.textContent = formatFoldLabel(false, curLines, activeLang);
         } else {
           const topBefore = pre.getBoundingClientRect().top;
           pre.setAttribute('data-agy-opt-folded', '1');
-          btn.textContent = formatFoldLabel(true, lines, activeLang);
+          btn.textContent = formatFoldLabel(true, curLines, activeLang);
           const delta = pre.getBoundingClientRect().top - topBefore;
           if (Math.abs(delta) > 4) pre.scrollIntoView?.({ block: 'nearest' });
         }
       });
+      let bar = null;
+      let hostEl = null;
       if (hasHead) {
         prevSib.appendChild(btn);
+        hostEl = prevSib;
       } else {
-        const bar = document.createElement('div');
+        bar = document.createElement('div');
         bar.className = 'agy-opt-fold-bar';
         bar.appendChild(btn);
         pre.insertAdjacentElement('afterend', bar);
       }
+      codePreState.set(pre, { doneFold: true, prevSib, headDone: nextHeadDone, btn, bar, hostEl, lines });
     }
   }
 

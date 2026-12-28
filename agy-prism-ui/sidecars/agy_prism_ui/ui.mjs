@@ -47,8 +47,11 @@ const PRESENTATION_BUNDLE_SOURCE = [
   assemblePresentation.toString(),
 ].join('\n');
 
+const PRESENTATION_SCRIPT_TEMPLATE =
+  `if (globalThis.__agyPrismPresentation?.version !== __VER__) globalThis.__agyPrismPresentation = (() => {\n${PRESENTATION_BUNDLE_SOURCE}\nreturn assemblePresentation({ DICTIONARIES, SUPPORTED_LOCALES, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, createPresentationCore, createHistoryPresentation, createModelsSubagentsPresentation }, createTurnPresentation, __VER__);\n})();`;
+
 export const PRESENTATION_VERSION = createHash('sha256')
-  .update(PRESENTATION_BUNDLE_SOURCE)
+  .update(PRESENTATION_SCRIPT_TEMPLATE)
   .digest('hex')
   .slice(0, 12);
 
@@ -72,4 +75,4 @@ export function createPresentation(
 }
 
 export const getPresentationScript = () =>
-  `if (globalThis.__agyPrismPresentation?.version !== ${JSON.stringify(PRESENTATION_VERSION)}) globalThis.__agyPrismPresentation = (() => {\n${PRESENTATION_BUNDLE_SOURCE}\nreturn assemblePresentation({ DICTIONARIES, SUPPORTED_LOCALES, OPTICAL_TOOLTIP_CSS, bindOpticalTooltips, createPresentationCore, createHistoryPresentation, createModelsSubagentsPresentation }, createTurnPresentation, ${JSON.stringify(PRESENTATION_VERSION)});\n})();`;
+  PRESENTATION_SCRIPT_TEMPLATE.replaceAll('__VER__', JSON.stringify(PRESENTATION_VERSION));

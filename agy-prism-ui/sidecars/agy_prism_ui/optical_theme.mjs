@@ -398,8 +398,11 @@ const OPTICAL_BUNDLE_SOURCE = [
   assembleOpticalThemeEngine.toString(),
 ].join('\n');
 
+const OPTICAL_SCRIPT_TEMPLATE =
+  `if (globalThis.__agyPrismOptical?.version !== __VER__) { try { globalThis.__agyPrismOptical?.dispose?.(); } catch {} globalThis.__agyPrismOptical = (() => {\n${OPTICAL_BUNDLE_SOURCE}\nreturn assembleOpticalThemeEngine({ DEFAULT_OPTICAL, LIGHT_PALETTES, DARK_PALETTES, paletteBlock, buildOpticalCss, createOpticalHaloController, createOpticalStreamCodeController }, __VER__);\n})(); }`;
+
 export const OPTICAL_THEME_VERSION = createHash('sha256')
-  .update(OPTICAL_BUNDLE_SOURCE)
+  .update(OPTICAL_SCRIPT_TEMPLATE)
   .digest('hex')
   .slice(0, 12);
 
@@ -419,4 +422,4 @@ export function createOpticalThemeEngine(version = OPTICAL_THEME_VERSION) {
 }
 
 export const getOpticalThemeScript = () =>
-  `if (globalThis.__agyPrismOptical?.version !== ${JSON.stringify(OPTICAL_THEME_VERSION)}) { try { globalThis.__agyPrismOptical?.dispose?.(); } catch {} globalThis.__agyPrismOptical = (() => {\n${OPTICAL_BUNDLE_SOURCE}\nreturn assembleOpticalThemeEngine({ DEFAULT_OPTICAL, LIGHT_PALETTES, DARK_PALETTES, paletteBlock, buildOpticalCss, createOpticalHaloController, createOpticalStreamCodeController }, ${JSON.stringify(OPTICAL_THEME_VERSION)});\n})(); }`;
+  OPTICAL_SCRIPT_TEMPLATE.replaceAll('__VER__', JSON.stringify(OPTICAL_THEME_VERSION));

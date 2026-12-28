@@ -76,3 +76,18 @@ test('reload detects changes inside nested submodule directories', async t => {
   for (let i = 0; i < 100 && reloads === 0; i++) await delay(10);
   assert.equal(reloads, 1);
 });
+
+test('reload schedules one settled reload when started while an update is already in progress', async t => {
+  const { root, directory } = fixture(t);
+  const marker = join(root, '.update-in-progress');
+  writeFileSync(marker, 'installing');
+  let reloads = 0;
+  const stop = startSelfReloadWatcher(directory, () => reloads++, { pollMs: 10, settleMs: 30 });
+  t.after(stop);
+  await delay(50);
+  assert.equal(reloads, 0);
+  writeFileSync(join(directory, 'server.mjs'), '// updated mid-start');
+  rmSync(marker);
+  for (let i = 0; i < 100 && reloads === 0; i++) await delay(10);
+  assert.equal(reloads, 1);
+});

@@ -1,5 +1,15 @@
 // In-page Electron renderer runtime: polling, subagent panes, Overview Telemetry, Insights chrome, and heartbeat lease.
 // Serialized into the Electron renderer by deck_injector.mjs (buildRuntimeBundle).
+import { createPresentation } from '../ui.mjs';
+import {
+  isSubagentComposerEl,
+  resolveSubagentPaneInfo,
+  synthesizeSubagentSnapshotFromNode,
+} from './subagent_pane.mjs';
+import { toView } from './view_model.mjs';
+import { pageMount } from './page_mount.mjs';
+
+const { html, safeSvg, setSafeHtml } = createPresentation();
 
 export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceTakeover = false, scopeLeaseMs = 15000) {
   const leaseMs = Number.isFinite(scopeLeaseMs) ? scopeLeaseMs : 15000;
@@ -40,8 +50,28 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
   let heatmapData = null;
   try {
     const rawCache = localStorage.getItem('agyPrismUi.hmCacheV1') || localStorage.getItem('agyCapsule.hmCacheV1');
-    if (rawCache) heatmapData = JSON.parse(rawCache);
-  } catch {}
+    if (rawCache) {
+      const parsed = JSON.parse(rawCache);
+      const isValidBucket = (b) => {
+        if (!b || typeof b !== 'object') return false;
+        const days = b.weeks52?.days;
+        if (days !== undefined && (!Array.isArray(days) || !days.every(d => d && typeof d === 'object' && typeof d.d === 'string'))) return false;
+        const l14 = b.last14Days;
+        if (l14 !== undefined && (!Array.isArray(l14) || !l14.every(d => d && typeof d === 'object'))) return false;
+        const mon = b.monthly;
+        if (mon !== undefined && (!Array.isArray(mon) || !mon.every(m => m && typeof m === 'object'))) return false;
+        return true;
+      };
+      if (parsed && typeof parsed === 'object' && parsed.sources && typeof parsed.sources === 'object'
+        && Object.values(parsed.sources).every(b => b == null || isValidBucket(b))) {
+        heatmapData = parsed;
+      } else {
+        try { localStorage.removeItem('agyPrismUi.hmCacheV1'); } catch {}
+      }
+    }
+  } catch {
+    try { localStorage.removeItem('agyPrismUi.hmCacheV1'); } catch {}
+  }
   let heatmapOpen = false;
   let heatmapOpenUpdate = false;
   let heatmapOpenedPath = '';
@@ -62,6 +92,11 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
   let uiObserver = null;
   let overviewExpanded = false;
   let overviewScrollPending = false;
+  let overviewScrollRaf = 0;
+  let overviewOpenRaf = 0;
+  let overviewOpenTimer = 0;
+  let homeAttachRaf = 0;
+  let homeAttachTimer = 0;
   let lastOverviewHost = null;
   let lastHomeHost = null;
   let lastPageHost = null;
@@ -216,8 +251,10 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
     });
     if (overviewScrollPending && overviewExpanded) {
       overviewScrollPending = false;
-      requestAnimationFrame(() => {
-        host.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      if (overviewScrollRaf) cancelAnimationFrame(overviewScrollRaf);
+      overviewScrollRaf = requestAnimationFrame(() => {
+        overviewScrollRaf = 0;
+        if (!disposed) host.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
       });
     }
   };
@@ -419,12 +456,16 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
         },
       });
       if (needsAttach) {
-        requestAnimationFrame(() => {
-          if (homeHost?.isConnected) {
+        if (homeAttachRaf) cancelAnimationFrame(homeAttachRaf);
+        if (homeAttachTimer) clearTimeout(homeAttachTimer);
+        homeAttachRaf = requestAnimationFrame(() => {
+          homeAttachRaf = 0;
+          if (!disposed && homeHost?.isConnected) {
             homeHost.style.opacity = '1';
             homeHost.style.transform = 'translateY(0)';
-            setTimeout(() => {
-              if (homeHost?.isConnected && homeHost.style.opacity === '1') {
+            homeAttachTimer = setTimeout(() => {
+              homeAttachTimer = 0;
+              if (!disposed && homeHost?.isConnected && homeHost.style.opacity === '1') {
                 homeHost.style.transform = '';
               }
             }, 260);
@@ -649,10 +690,7 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
     }
     mountSubagentPane(subagentFooterLeft);
   };
-  const timer = setInterval(run, 1000);
-  globalThis.__agyPrismOptical?.apply(opticalPrefs || {});
-  ensureHeatmapChrome();
-  syncOverviewTelemetry();
+  let timer = 0;
   const touchLease = () => {
     lastPingAt = Date.now();
     api.lastPingAt = lastPingAt;
@@ -695,8 +733,16 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
       overviewScrollPending = true;
       if (!isOvOpen) ovBtn.click();
       syncOverviewTelemetry();
-      requestAnimationFrame(syncOverviewTelemetry);
-      setTimeout(syncOverviewTelemetry, 120);
+      if (overviewOpenRaf) cancelAnimationFrame(overviewOpenRaf);
+      overviewOpenRaf = requestAnimationFrame(() => {
+        overviewOpenRaf = 0;
+        if (!disposed) syncOverviewTelemetry();
+      });
+      if (overviewOpenTimer) clearTimeout(overviewOpenTimer);
+      overviewOpenTimer = setTimeout(() => {
+        overviewOpenTimer = 0;
+        if (!disposed) syncOverviewTelemetry();
+      }, 120);
       return true;
     },
     readState(caller, callerScope = null) {
@@ -784,9 +830,16 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
       touchLease();
-      opticalPrefs = prefs || null;
-      if (ackSeq === null || ackSeq === settingsPatchSeq) {
+      const incoming = prefs && typeof prefs === 'object' ? prefs : null;
+      if (ackSeq !== null && ackSeq === settingsPatchSeq) {
         pendingSettingsPatch = null;
+        opticalPrefs = incoming;
+      } else if (pendingSettingsPatch) {
+        opticalPrefs = incoming
+          ? { ...incoming, ...pendingSettingsPatch }
+          : { ...(opticalPrefs || {}), ...pendingSettingsPatch };
+      } else {
+        opticalPrefs = incoming;
       }
       globalThis.__agyPrismOptical?.apply(opticalPrefs || {});
       ensureHeatmapChrome();
@@ -799,7 +852,7 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
       if (caller !== owner || disposed) return false;
       touchLease();
       updateStatus = next || null;
-      if (ackSeq === null || ackSeq === updateActionSeq) {
+      if (ackSeq !== null && ackSeq === updateActionSeq) {
         pendingUpdateAction = null;
       }
       ensureHeatmapChrome();
@@ -836,9 +889,14 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
     dispose() {
       if (disposed) return;
       disposed = true;
-      clearInterval(timer);
-      if (uiSyncRaf) cancelAnimationFrame(uiSyncRaf);
-      if (uiSyncTimer) clearTimeout(uiSyncTimer);
+      if (timer) { clearInterval(timer); timer = 0; }
+      if (uiSyncRaf) { cancelAnimationFrame(uiSyncRaf); uiSyncRaf = 0; }
+      if (uiSyncTimer) { clearTimeout(uiSyncTimer); uiSyncTimer = 0; }
+      if (overviewScrollRaf) { cancelAnimationFrame(overviewScrollRaf); overviewScrollRaf = 0; }
+      if (overviewOpenRaf) { cancelAnimationFrame(overviewOpenRaf); overviewOpenRaf = 0; }
+      if (overviewOpenTimer) { clearTimeout(overviewOpenTimer); overviewOpenTimer = 0; }
+      if (homeAttachRaf) { cancelAnimationFrame(homeAttachRaf); homeAttachRaf = 0; }
+      if (homeAttachTimer) { clearTimeout(homeAttachTimer); homeAttachTimer = 0; }
       if (uiObserver) uiObserver.disconnect();
       document.removeEventListener('visibilitychange', onUiVisibilityChange);
       document.removeEventListener('pointerover', onSidebarPointerOver, true);
@@ -876,6 +934,15 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
       }
     },
   };
+  try {
+    timer = setInterval(run, 1000);
+    globalThis.__agyPrismOptical?.apply(opticalPrefs || {});
+    ensureHeatmapChrome();
+    syncOverviewTelemetry();
+  } catch (err) {
+    api.dispose();
+    throw err;
+  }
   globalThis.__agyPrismDeck = api;
   return true;
 }
@@ -950,4 +1017,3 @@ export function resolveHeatmapNavPlacement(doc, getStyleFn = null) {
   }
   return { cust: null, navParent: null, anchorRow: null };
 }
-

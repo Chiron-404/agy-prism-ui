@@ -28,7 +28,7 @@ export function createFullHeatmapView(h, dayPop, styles) {
     build14DaySvg,
     buildMonthlySvg,
   } = h;
-  const { bindDayPopover, cleanupHeatmapRoot } = dayPop;
+  const { bindDayPopover } = dayPop;
   const { buildFullHeatmapCss } = styles;
 
   function buildFullHtml(data, { source = 'all', themeName = loadSavedTheme(), dark = detectDarkMode(), showClose = true, prefs = null, optOpen = false, hasOpticalControl = false, updateStatus = null, updOpen = false, hasUpdateControl = false } = {}) {
@@ -40,7 +40,6 @@ export function createFullHeatmapView(h, dayPop, styles) {
     const accent = dark ? theme.accentDark : theme.accent;
     const totals = bucket?.totals || { totalTokens: 0, inputTokens: 0, cacheTokens: 0, outputTokens: 0, cacheHitRate: 0, conversationCount: 0, mainCount: 0, subagentCount: 0 };
     const activity = bucket?.activity || { activeDays: 0, currentStreak: 0, longestStreak: 0, peakDay: null };
-    const defaultDay = pickDefaultDay(bucket);
 
     const style = buildFullHeatmapCss({
       accent,
@@ -196,7 +195,6 @@ export function createFullHeatmapView(h, dayPop, styles) {
       }
       return;
     }
-    root._hmRenderKey = renderKey;
     root._tipDispose?.();
     root._tipDispose = null;
 
@@ -357,6 +355,7 @@ export function createFullHeatmapView(h, dayPop, styles) {
       callbacks.onClose?.();
     });
     root._tipDispose = globalThis.__agyPrismPresentation?.bindOpticalTooltips?.(root) || null;
+    root._hmRenderKey = renderKey;
   }
 
   return {

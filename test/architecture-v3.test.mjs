@@ -380,6 +380,111 @@ test('serialized Insights renderFullHeatmap and renderHomeHeatmapCard bind all i
   homeNodes['[data-hm-home="update"]'].dispatch('click');
   homeNodes['[data-hm-home="toggle"]'].dispatch('click');
   assert.deepEqual(homeEvents, ['open', 'update']);
+  assert.equal(typeof homeRoot._tipDispose, 'function', 'Home card must keep its optical tooltip disposer active');
   sandbox.__agyPrismHeatmapUI.cleanupHeatmapRoot(homeRoot);
   sandbox.__agyPrismHeatmapUI.cleanupHeatmapRoot(fullRoot);
+
+  // Collapsed Home SVG rule must sit in @layer components after .hm-home-svg so it is not overridden by width: 100%
+  const homeHtml = sandbox.__agyPrismHeatmapUI.buildHomeHtml(sampleData, { dark: false, collapsed: true });
+  const compLayerIdx = homeHtml.indexOf('@layer components {');
+  const genericSvgIdx = homeHtml.indexOf('.hm-home-svg { width: 100%;');
+  const collapsedSvgIdx = homeHtml.indexOf('.hm-home-collapsed .hm-home-svg { width: min(280px, 100%);');
+  assert.ok(compLayerIdx > 0 && genericSvgIdx > compLayerIdx && collapsedSvgIdx > genericSvgIdx);
+});
+
+test('runtime preserves pending user actions on unsolicited sync, discards malformed cache, and revalidates iframe takeover path', () => {
+  // 1) authoritative_iframe takeover must abort when navigation moved away from EXPECTED_PATH
+  const takeoverBundle = buildRuntimeBundle(2000, 'wsl:Ubuntu', {
+    webPort: 55111,
+    forceTakeover: true,
+    takeoverReason: 'authoritative_iframe',
+    expectedPrevOwner: 1000,
+    expectedPath: '/',
+  });
+  const iframeEl = {
+    getAttribute: () => 'plugin://agy-prism-ui--agy_prism_ui-55111/ui.html',
+    hidden: false,
+    style: {},
+    closest: () => null,
+  };
+  let disposedPrev = false;
+  const navSandbox = {
+    globalThis: {},
+    location: { pathname: '/c/11111111-2222-3333-4444-555555555555' },
+    document: { querySelectorAll: () => [iframeEl] },
+    Date,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    RegExp,
+  };
+  navSandbox.globalThis = navSandbox;
+  navSandbox.__agyPrismDeck = {
+    owner: 1000,
+    scope: 'local',
+    lastPingAt: Date.now(),
+    ownsActiveConv: false,
+    dispose() { disposedPrev = true; },
+  };
+  const takeoverResult = vm.runInNewContext(takeoverBundle.code, navSandbox);
+  assert.equal(takeoverResult, 'other_scope');
+  assert.equal(disposedPrev, false);
+
+  // 2) Runtime discards malformed cached heatmap JSON and preserves pending actions across unsolicited background pushes
+  let removedBadCache = false;
+  const docEl = { dataset: {}, style: { setProperty() {}, getPropertyValue() { return ''; } }, addEventListener() {}, removeEventListener() {} };
+  const rtSandbox = {
+    globalThis: {},
+    window: {},
+    location: { pathname: '/' },
+    localStorage: {
+      getItem: (k) => (k === 'agyPrismUi.hmCacheV1' ? JSON.stringify({ sources: { all: { weeks52: { days: [null] } } } }) : null),
+      setItem() {},
+      removeItem: (k) => { if (k === 'agyPrismUi.hmCacheV1') removedBadCache = true; },
+    },
+    document: {
+      hidden: false,
+      documentElement: docEl,
+      body: null,
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    URL,
+    URLSearchParams,
+    Intl,
+    Date,
+    Math,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+    WeakMap,
+    Symbol,
+    RegExp,
+    Error,
+    console,
+    setTimeout: () => 1,
+    clearTimeout() {},
+    setInterval: () => 1,
+    clearInterval() {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+  };
+  rtSandbox.globalThis = rtSandbox;
+  rtSandbox.window = rtSandbox;
+  const rtBundle = buildRuntimeBundle(3000, 'local', { webPort: 55111 });
+  assert.equal(vm.runInNewContext(rtBundle.code, rtSandbox), true);
+  assert.equal(removedBadCache, true, 'malformed cached heatmap payload must be discarded');
+  assert.equal(rtSandbox.__agyPrismDeck.applyOptical({ language: 'en' }, 3000, null, 'local'), true);
+  assert.equal(rtSandbox.__agyPrismDeck.applyUpdateStatus({ state: 'idle' }, 3000, null, 'local'), true);
+  rtSandbox.__agyPrismDeck.dispose();
 });
