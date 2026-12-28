@@ -174,6 +174,23 @@ test('updater classifies v3.0.0-pre on the preview channel without affecting sta
   assert.equal(selectReleaseForChannel(releases, 'preview')?.tag, 'v3.0.0-pre');
   assert.equal(selectReleaseForChannel(releases, 'stable')?.tag, 'v2.3.3');
   assert.equal(selectReleaseForChannel(releases, 'dev')?.tag, 'v2.3.3-dev');
+
+  // Pre-release iteration v3.0.0-pre2 / v3.0.0-pre2-dev outranks v3.0.0-pre / v3.0.0-pre-dev while staying below v3.0.0 / v3.0.0-dev
+  assert.equal(parseReleaseVersion('v3.0.0-pre2')?.channel, 'preview');
+  assert.ok(compareVersions('v3.0.0-pre2', 'v3.0.0-pre') > 0);
+  assert.ok(compareVersions('v3.0.0', 'v3.0.0-pre2') > 0);
+  assert.equal(parseReleaseVersion('v3.0.0-pre2-dev')?.channel, 'dev');
+  assert.ok(compareVersions('v3.0.0-pre2-dev', 'v3.0.0-pre-dev') > 0);
+  assert.ok(compareVersions('v3.0.0-dev', 'v3.0.0-pre2-dev') > 0);
+  const pre2Releases = [
+    ...releases,
+    { tag_name: 'v3.0.0-pre2', prerelease: true, draft: false, assets: mkZip('v3.0.0-pre2') },
+    { tag_name: 'v3.0.0-pre-dev', prerelease: true, draft: false, assets: mkZip('v3.0.0-pre-dev') },
+    { tag_name: 'v3.0.0-pre2-dev', prerelease: true, draft: false, assets: mkZip('v3.0.0-pre2-dev') },
+  ];
+  assert.equal(selectReleaseForChannel(pre2Releases, 'preview')?.tag, 'v3.0.0-pre2');
+  assert.equal(selectReleaseForChannel(pre2Releases, 'dev')?.tag, 'v3.0.0-pre2-dev');
+  assert.equal(selectReleaseForChannel(pre2Releases, 'stable')?.tag, 'v2.3.3');
 });
 
 test('serialized Insights renderFullHeatmap and renderHomeHeatmapCard bind all interactive buttons without ReferenceError', () => {

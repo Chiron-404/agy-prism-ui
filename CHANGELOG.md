@@ -6,6 +6,28 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v3.0.0-pre2](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre2) — 2026-12-28 *(Preview)*
+
+### 中文
+
+- **修复上下文与输出速率 Prism Lens 跳转 `Overview → Telemetry` 失效与悬停交互死区（`deck/lens_styles.mjs`、`deck/page_mount.mjs`）**：
+  - 为未钉住态的底栏透镜弹窗补充作用域限定的 10px 悬停桥接（`::after`）与 `pointer-events: auto`（限定 `#deck-metrics-strip:not([data-pinned])`，不干扰已钉住的相邻透镜），修复鼠标从上下文/速率底栏移向右上角 `⤢` 展开按钮时穿过间隙触发 `mouseleave` 关闭弹窗的问题。
+  - 为上下文与输出速率底栏透镜新增**双击直达 `Overview → Telemetry`** 快捷交互（保留单击钉住/收起浮窗）；仅在 `openOverviewTelemetry()` 成功后关闭弹窗，并按当前路由自动隐藏或显示无 Overview 面板页面上的 `⤢` 按钮（空闲态保持 0 DOM 写入）。
+- **Overview 导航状态机、子代理分栏与 v3.0 生命周期加固（`deck/runtime.mjs`、`deck/page_mount.mjs`、`deck/transport.mjs`）**：
+  - 打开 Overview 前自动关闭已展开的 Insights 遮罩，改为基于真实面板可见性（`isOverviewPanelVisible()`）判断开关状态，并补充跨路由异步展开防重入保护（`overviewOpeningAt`）与按路径/令牌隔离的滚动队列，避免快速切页或异步渲染期间误关面板或滚动串台。
+  - 增强右侧子代理分栏展开 `Overview → Telemetry` 时的会话切换与隐藏分栏回退主会话逻辑；修复 `DECK_DOM_VERSION` 原地热升级时观察器未重置及退场动画卸载后残留调度问题；在传输层补全重装/`runtimeId` 切换时的子代理缓存失效与 `navigateToConversation` 路径复核。
+
+### English
+
+- **Fixed Context & Speed Prism Lens → `Overview → Telemetry` Navigation & Hover Dead-Zone (`deck/lens_styles.mjs`, `deck/page_mount.mjs`)**:
+  - Added a scoped 10px `::after` hover bridge and `pointer-events: auto` for unpinned hover popovers (gated by `#deck-metrics-strip:not([data-pinned])` so pinned sibling lenses are never intercepted), fixing premature `mouseleave` dismissal when moving from the footer pill to the top-right `⤢` expand button.
+  - Added a **double-click shortcut** on the Context & Speed footer pill to jump straight to `Overview → Telemetry` (preserving single-click pin/unpin), dismissed the popover only after `openOverviewTelemetry()` succeeds, and hid `⤢` automatically on routes without Overview controls (0 idle DOM mutations).
+- **Overview State Machine, Subagent Pane & v3.0 Lifecycle Hardening (`deck/runtime.mjs`, `deck/page_mount.mjs`, `deck/transport.mjs`)**:
+  - Automatically closes an active Insights overlay before opening Overview, checks real panel visibility (`isOverviewPanelVisible()`) instead of relying on stale toggle attributes, and adds cross-route async-reveal protection (`overviewOpeningAt`) plus token/path-scoped pending scroll isolation.
+  - Improved subagent-pane Overview Telemetry switching and hidden-pane fallback to the parent conversation; reset observers and canceled pending leave animations cleanly on in-place `DECK_DOM_VERSION` upgrades; invalidated subagent transport caches on bundle reinstall/`runtimeId` change and unconditionally revalidated `expectedPath` before `navigateToConversation`.
+
+---
+
 ## [v3.0.0-pre](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre) — 2026-12-28 *(Preview)*
 
 ### 中文
