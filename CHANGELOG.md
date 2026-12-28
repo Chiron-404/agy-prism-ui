@@ -17,18 +17,24 @@ This file documents user-facing feature additions, visual refinements, and stabi
 - **现代原生 CSS 重构（`@layer` / `@container` / `light-dark()`）**：
   - 在侧栏视图（`views/sidebar_styles.mjs`）、Prism Lens Shadow DOM（`deck/lens_styles.mjs`）、Insights 全页与首页卡片 Shadow DOM（`heatmap_ui/styles.mjs`）及 Overview Telemetry Shadow DOM（`overview_ui.mjs`）引入 `@layer` 级联分层与 `light-dark()`，移除上下文告警等处的冗余 `!important`。
   - Insights 全页（`@container hm-page`）与首页活动条（`@container hm-home`）改用容器查询替代视口 `@media (max-width: ...)`，在窄分栏或侧边停靠场景下实现真正的容器级自适应排版。
-  - 在 `optical/styles.mjs` 中将插件自有规则（棱镜流光层、流式渐现 `::highlight`、吸顶代码头与折叠按钮）收口至 `@layer agy-optical-own` 并使用 `light-dark()` 回退色，同时审慎保留宿主强覆盖区必要 `!important`，确保 4 套光学主题（Frost / Ivory / Noir / Graphite）跨宿主版本稳定呈现。
+  - 在 `optical/styles.mjs` 中将插件自有规则（棱镜流光层、流式渐现 `::highlight` 与折叠按钮）收口至 `@layer agy-optical-own` 并使用 `light-dark()` 回退色，同时保持宿主覆盖区（含吸顶代码头与宽表横向滚动）位于未分层规则中，确保 4 套光学主题（Frost / Ivory / Noir / Graphite）跨宿主版本稳定呈现。
+- **更新事务完整性与多窗口并发加固（`updater.mjs`、`scripts/`、`deck/`、`heatmap_ui/`、`optical/`、`reload.mjs`、`views/`）**：
+  - `updater.mjs` 前置并发更新锁、独占 `.update-in-progress` 标记归属、引入 `validateStagedEsmGraph()` 在落盘前递归校验模块化 ESM 导入图完整性，并升级逐文件回滚（失败时保留备份目录并上报）与底向上空目录清理；安装脚本（`manage-plugin.ps1` / `manage-plugin.sh`）改为同级暂存校验 + 失败回滚。
+  - 修复 Home 卡片折叠态热力图 CSS 层级覆盖与光学 Tooltip 重复销毁问题、多窗口更新按钮与 Composer 模型串窗问题、后台状态同步误清待提交操作、畸形热力图本地缓存导致运行时初始化泄漏、`authoritative_iframe` 接管路径复验、长代码块折叠按钮脱离重建，以及侧栏明暗主题优先级与响应乱序防护。
 
 ### English
 
 - **Modular Core Architecture & Zero-Dependency Pure-Node Assembly (`views/`, `deck/`, `heatmap_ui/`, `ui/`, `optical/`, `reload.mjs`)**:
   - Extracted embedded `UI_HTML` / `HEATMAP_HTML` and sidebar stylesheets from `server.mjs` (`2,459 → 907` lines) into standalone `views/` modules (`sidebar_view.mjs`, `sidebar_styles.mjs`, `heatmap_page.mjs`).
   - Split `deck_injector.mjs` (`3,771 → 74` lines), `heatmap_ui.mjs` (`2,962 → 111` lines), `ui.mjs` (`1,836 → 75` lines), and `optical_theme.mjs` (`1,624 → 422` lines) by responsibility into clean `.mjs` submodules paired with lightweight pure-Node assemblers—preserving zero third-party dependencies, 100% top-level export compatibility, self-contained browser-injected bundles, and automatic SHA-256 content-hash version guards across all submodules.
-  - Upgraded `reload.mjs` to watch nested submodule directories recursively while honoring `.update-in-progress` batch markers.
+  - Upgraded `reload.mjs` to watch nested submodule directories recursively while honoring `.update-in-progress` batch markers and recovering when started mid-update.
 - **Modern Native CSS Refactoring (`@layer` / `@container` / `light-dark()`)**:
   - Adopted CSS Cascade Layers (`@layer`) and `light-dark()` across the Sidebar view (`views/sidebar_styles.mjs`), Prism Lens Shadow DOM (`deck/lens_styles.mjs`), Insights full dashboard & Home card Shadow DOMs (`heatmap_ui/styles.mjs`), and Overview Telemetry Shadow DOM (`overview_ui.mjs`), trimming redundant `!important` rules such as context overload tones.
   - Replaced viewport `@media (max-width: ...)` queries in Insights full dashboard (`@container hm-page`) and Home card (`@container hm-home`) with true CSS Container Queries for accurate layout adaptation inside narrow split panes.
-  - Isolated plugin-owned Optical UI rules (prism halo layers, `::highlight` ink fade, sticky code headers, and fold buttons) into `@layer agy-optical-own` with `light-dark()` fallbacks in `optical/styles.mjs`, while preserving necessary `!important` guards on unlayered host overrides across all 4 optical palettes (Frost / Ivory / Noir / Graphite).
+  - Isolated plugin-owned Optical UI rules (prism halo layers, `::highlight` ink fade, and fold buttons) into `@layer agy-optical-own` with `light-dark()` fallbacks in `optical/styles.mjs`, while keeping unlayered host overrides (including sticky code headers and wide-table horizontal scroll) safely protected across all 4 optical palettes (Frost / Ivory / Noir / Graphite).
+- **Update Integrity & Multi-Window Concurrency Hardening (`updater.mjs`, `scripts/`, `deck/`, `heatmap_ui/`, `optical/`, `reload.mjs`, `views/`)**:
+  - Hardened `updater.mjs` with an immediate pre-await concurrency lock, exclusive `.update-in-progress` marker ownership, `validateStagedEsmGraph()` recursive ESM import-graph validation prior to file swap, per-file rollback with backup preservation on partial failure, and bottom-up empty-directory pruning; upgraded `manage-plugin.ps1` / `manage-plugin.sh` to validate staged directories and roll back on copy failures.
+  - Fixed collapsed Home heatmap CSS layer precedence and duplicate tooltip disposal, per-target multi-window update action & composer model isolation, unsolicited sync preserving pending user actions, malformed cached heatmap validation & exception-safe runtime init rollback, `authoritative_iframe` path revalidation, folded code-block recovery when headers detach, explicit sidebar light/dark precedence, and out-of-order sidebar response protection.
 
 ---
 
