@@ -6,6 +6,22 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v3.0.0-pre3-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre3-dev) — 2026-12-29 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v3.0.0-pre3` 全部 Insights IDE 会话归类修复与 WSL 跨端探测修复，并完整保留 Dev Console 三标签页（`统计 | 设置 | 开发`）、`__agyPrismExt` 扩展总线、`custom.css` 自定义样式与 `updater.clearCache()`：
+  - **VS Code / IDE 会话精准归入 `IDE` 标签页（`heatmap.mjs`）**：读取单会话只读 `trajectory_meta.source`（`22` VS Code / `23` Visual Studio / `20` Cider → `ide`；`17` → `cli`；其余回退目录默认来源，并透传瞬态 SQLite 锁/I/O 错误）；磁盘缓存升级至 `v4` 并校验目录键 `sourceKey` 与合法来源白名单，升级 `v3 → v4` 时保留离线跨端（如已停止 WSL）会话的临时记录并在重新上线后自动重分类。
+  - **WSL `/root/.gemini` `EPERM` 探测修复（`wsl_env.mjs`）**：将多用户家目录与 `/root/.gemini` 的权限拒绝（`EPERM` / `EACCES`）视为正常的无权访问跳过（瞬态 `EIO` 仍保持非权威保护），避免运行中 WSL 发行版被误判为离线缓存或跳过已删会话清理，并修正 POSIX 路径拼接兼容 Linux CI。
+
+### English
+
+- Losslessly ports all `v3.0.0-pre3` Insights IDE session classification and WSL cross-boundary discovery fixes while preserving the 3-tab Dev Console (`Statistics | Settings | Dev`), `__agyPrismExt` extension bus, `custom.css` customization, and `updater.clearCache()`:
+  - **Accurate `IDE` Tab Attribution for VS Code / IDE Sessions (`heatmap.mjs`)**: Reads per-conversation `trajectory_meta.source` strictly read-only (`22` VS Code / `23` Visual Studio / `20` Cider → `ide`; `17` → `cli`; others fall back to directory default while propagating transient SQLite errors); upgrades disk cache to `v4` with validated `sourceKey` and source allowlists, retaining offline cross-boundary `v3` records provisionally until their remote distro comes back online.
+  - **WSL `/root/.gemini` `EPERM` Liveness Fix (`wsl_env.mjs`)**: Treats `EPERM` / `EACCES` on multi-user home and `/root/.gemini` probes as expected permission denials rather than distro failures (keeping transient `EIO` non-authoritative), and normalizes share path joining for Linux portability.
+
+---
+
 ## [v3.0.0-pre2-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre2-dev) — 2026-12-28 (Dev Channel)
 
 ### 中文

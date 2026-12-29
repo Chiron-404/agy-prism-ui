@@ -371,7 +371,7 @@ test('withReadOnlySqlite snapshots WAL databases safely and heatmap preserves of
   assert.equal(snap1.sources.app.totals.totalTokens, 7500);
 
   const persisted = JSON.parse(readFileSync(cachePath, 'utf8'));
-  assert.equal(persisted.version, 3);
+  assert.equal(persisted.version, 4);
   const wslEntries = Object.values(persisted.entries).filter(e => e.origin === 'wsl:Ubuntu-24.04');
   assert.equal(wslEntries.length, 2);
 
@@ -552,6 +552,170 @@ test('peer cache hits 0-byte-WAL DBs, uses SQLite header fingerprint for rollbac
   wslAgg.clearCache();
   const wslSnapAfterEdit = await wslAgg.getSnapshotAsync({ force: true, nowMs: nowMs + 1000 });
   assert.equal(wslSnapAfterEdit.sources.all.totals.totalTokens, 8500, 'changed v1 header and changed v2 mtime must both invalidate peer cache');
+});
+
+test('discoverCrossBoundaryGeminiRootsAsync tolerates EPERM on /root/.gemini while keeping EIO non-authoritative, and peer cache preserves IDE source from app dir', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-wsl-eperm-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  // 1) Simulate \\wsl.localhost\Ubuntu-24.04 where /home/ubuntu/.gemini exists and /root/.gemini throws EPERM
+  const fakeShare = join(dir, 'wsl-share');
+  const ubuntuGemini = join(fakeShare, 'Ubuntu-24.04', 'home', 'ubuntu', '.gemini');
+  const rootGemini = join(fakeShare, 'Ubuntu-24.04', 'root', '.gemini');
+  mkdirSync(ubuntuGemini, { recursive: true });
+  mkdirSync(join(fakeShare, 'Ubuntu-24.04', 'root'), { recursive: true });
+
+  const makeStatStub = (rootErrCode) => (targetPath) => {
+    if (targetPath === rootGemini) {
+      throw Object.assign(new Error(`${rootErrCode}: ${targetPath}`), { code: rootErrCode });
+    }
+    return { isFile: () => false, isDirectory: () => true };
+  };
+
+  const epermRes = await discoverCrossBoundaryGeminiRootsAsync({
+    platform: 'win32',
+    runningDistros: ['Ubuntu-24.04'],
+    wslShareRoots: [fakeShare],
+    statSyncImpl: makeStatStub('EPERM'),
+  });
+  assert.equal(epermRes.roots.length, 1);
+  assert.equal(epermRes.roots[0].rootDir, ubuntuGemini);
+  assert.equal(epermRes.activeOrigins.has('wsl:Ubuntu-24.04'), true, 'EPERM on /root/.gemini must not drop activeOrigins');
+
+  const eioRes = await discoverCrossBoundaryGeminiRootsAsync({
+    platform: 'win32',
+    runningDistros: ['Ubuntu-24.04'],
+    wslShareRoots: [fakeShare],
+    statSyncImpl: makeStatStub('EIO'),
+  });
+  assert.equal(eioRes.activeOrigins.has('wsl:Ubuntu-24.04'), false, 'transient EIO on /root/.gemini must remain non-authoritative');
+
+  // 2) Cross-boundary peer cache hits an IDE conversation stored inside antigravity/conversations (sourceKey='app', record.source='ide')
+  const wslGemini = join(dir, 'wsl-ide-gemini');
+  const wslAppDir = join(wslGemini, 'antigravity', 'conversations');
+  const wslCachePath = join(wslGemini, 'config', 'agy-prism-ui', 'heatmap-cache-v1.json');
+  const winLocalApp = join(dir, 'win-local-app');
+  const winCachePath = join(dir, 'win-cache.json');
+  mkdirSync(wslAppDir, { recursive: true });
+  mkdirSync(winLocalApp, { recursive: true });
+
+  const nowMs = new Date(2026, 11, 29, 22, 0, 0).getTime();
+  const sec = Math.floor(nowMs / 1000);
+  const ideDbPath = join(wslAppDir, 'e3033218-6d84-449f-992c-eaf67181a996.db');
+  {
+    const db = new DatabaseSync(ideDbPath);
+    db.exec(`
+      PRAGMA journal_mode=DELETE;
+      CREATE TABLE trajectory_meta (trajectory_id TEXT, cascade_id TEXT, trajectory_type INTEGER, source INTEGER);
+      CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB);
+      CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+    `);
+    db.prepare('INSERT INTO trajectory_meta VALUES (?, ?, ?, ?)').run('t1', 'e3033218-6d84-449f-992c-eaf67181a996', 4, 22);
+    db.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(0, buildStepMeta(sec));
+    db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(0, buildGenRow({ stepIndices: [0], uncachedIn: 3000, reply: 500 }));
+    db.close();
+  }
+
+  const peerProducer = createHeatmapAggregator({
+    sources: [{ key: 'app', dir: wslAppDir }],
+    summariesPath: '',
+    cachePath: wslCachePath,
+    ttlMs: 0,
+    persistMinIntervalMs: 0,
+    enableCrossBoundary: false,
+  });
+  const prodSnap = await peerProducer.getSnapshotAsync({ force: true, nowMs });
+  assert.equal(prodSnap.counts.ide, 1);
+
+  // Inject a sentinel total in peer cache to prove Windows hits peer cache via sourceKey='app' while retaining record.source='ide'
+  const peerJson = JSON.parse(readFileSync(wslCachePath, 'utf8'));
+  const dayKey = Object.keys(peerJson.entries[ideDbPath].record.days)[0];
+  peerJson.entries[ideDbPath].record.days[dayKey].total = 9999;
+  writeFileSync(wslCachePath, JSON.stringify(peerJson));
+
+  const winConsumer = createHeatmapAggregator({
+    sources: [{ key: 'app', dir: winLocalApp }],
+    summariesPath: '',
+    cachePath: winCachePath,
+    ttlMs: 0,
+    persistMinIntervalMs: 0,
+    crossBoundaryDiscover: async () => ({
+      roots: [{ origin: 'wsl:Ubuntu-24.04', rootDir: wslGemini, crossBoundary: true }],
+      activeOrigins: new Set(['wsl:Ubuntu-24.04']),
+      scannedCrossBoundary: true,
+    }),
+  });
+  const winSnap = await winConsumer.getSnapshotAsync({ force: true, nowMs });
+  assert.equal(winSnap.counts.ide, 1);
+  assert.equal(winSnap.sources.ide.totals.totalTokens, 9999, 'peer cache must match dirKey=app and preserve record.source=ide');
+
+  // 3) Malformed v4 peer cache (prototype source 'constructor' or missing sourceKey) must be ignored and reparsed cleanly
+  const badPeer = JSON.parse(readFileSync(wslCachePath, 'utf8'));
+  badPeer.entries[ideDbPath].record.source = 'constructor';
+  writeFileSync(wslCachePath, JSON.stringify(badPeer));
+  winConsumer.clearCache();
+  const snapBadSource = await winConsumer.getSnapshotAsync({ force: true, nowMs: nowMs + 1000 });
+  assert.equal(snapBadSource.counts.ide, 1);
+  assert.equal(snapBadSource.sources.ide.totals.totalTokens, 3500, 'invalid peer record.source must be rejected and reparsed from SQLite');
+
+  const noDirKeyPeer = JSON.parse(readFileSync(wslCachePath, 'utf8'));
+  noDirKeyPeer.entries[ideDbPath].record.source = 'ide';
+  delete noDirKeyPeer.entries[ideDbPath].sourceKey;
+  noDirKeyPeer.entries[ideDbPath].record.days[dayKey].total = 8888;
+  writeFileSync(wslCachePath, JSON.stringify(noDirKeyPeer));
+  winConsumer.clearCache();
+  const snapMissingKey = await winConsumer.getSnapshotAsync({ force: true, nowMs: nowMs + 2000 });
+  assert.equal(snapMissingKey.counts.ide, 1);
+  assert.equal(snapMissingKey.sources.ide.totals.totalTokens, 3500, 'peer entry without valid sourceKey must be reparsed instead of guessing dirKey');
+
+  // 4) Upgrading a v3 disk cache with an OFFLINE remote WSL record retains it provisionally, then reclassifies it once WSL is online
+  const v3CachePath = join(dir, 'v3-offline-upgrade.json');
+  const ideStamp = `${readFileSync(wslCachePath, 'utf8') ? JSON.parse(readFileSync(wslCachePath, 'utf8')).entries[ideDbPath].stamp : ''}`;
+  writeFileSync(v3CachePath, JSON.stringify({
+    version: 3,
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    entries: {
+      [ideDbPath]: {
+        stamp: ideStamp,
+        summaryBased: false,
+        origin: 'wsl:Ubuntu-24.04',
+        record: {
+          id: 'e3033218-6d84-449f-992c-eaf67181a996',
+          source: 'app',
+          isSubagent: false,
+          days: { [dayKey]: { in: 3000, cache: 0, out: 500, think: 0, total: 3500, costUsd: 0.02, reqs: 1 } },
+        },
+      },
+    },
+  }), 'utf8');
+
+  let wslUp = false;
+  const v3Upgrader = createHeatmapAggregator({
+    sources: [{ key: 'app', dir: winLocalApp }],
+    summariesPath: '',
+    cachePath: v3CachePath,
+    ttlMs: 0,
+    persistMinIntervalMs: 0,
+    crossBoundaryDiscover: async () => (wslUp
+      ? { roots: [{ origin: 'wsl:Ubuntu-24.04', rootDir: wslGemini, crossBoundary: true }], activeOrigins: new Set(['wsl:Ubuntu-24.04']), scannedCrossBoundary: true }
+      : { roots: [], activeOrigins: new Set(), scannedCrossBoundary: true }),
+  });
+  const offlineUpgraded = await v3Upgrader.getSnapshotAsync({ force: true, nowMs: nowMs + 3000 });
+  assert.equal(offlineUpgraded.counts.all, 1, 'offline v3 remote entry must be retained during v3 -> v4 upgrade');
+  assert.equal(offlineUpgraded.counts.app, 1);
+  assert.equal(offlineUpgraded.origins.items.find(i => i.id === 'wsl:Ubuntu-24.04')?.status, 'cached');
+  const upgradedDisk = JSON.parse(readFileSync(v3CachePath, 'utf8'));
+  assert.equal(upgradedDisk.version, 4);
+  assert.equal(upgradedDisk.entries[ideDbPath].needsReclassify, true);
+
+  // When WSL comes back online, the provisional entry is automatically reparsed & reclassified into 'ide'
+  wslUp = true;
+  const onlineReclassified = await v3Upgrader.getSnapshotAsync({ force: true, nowMs: nowMs + 4000 });
+  assert.equal(onlineReclassified.counts.ide, 1, 'provisional v3 remote entry must reclassify to ide once WSL is accessible');
+  assert.equal(onlineReclassified.counts.app, 0);
+  const finalDisk = JSON.parse(readFileSync(v3CachePath, 'utf8'));
+  assert.equal(finalDisk.entries[ideDbPath].needsReclassify, undefined);
+  assert.equal(finalDisk.entries[ideDbPath].record.source, 'ide');
 });
 
 test('progressive heatmap snapshot returns immediately during slow scan and publishes cross-boundary origins UI', async t => {

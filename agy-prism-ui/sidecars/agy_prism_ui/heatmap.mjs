@@ -741,11 +741,53 @@ export function resolveCacheEstimate(cacheModels = null, modelId = '', modelName
   return finalizeCacheModel(key, label, family, emptyCounts, 'prior');
 }
 
+const VALID_HEATMAP_SOURCES = new Set(['app', 'ide', 'cli']);
+const TRAJECTORY_SOURCE_IDE = new Set([
+  20, // CORTEX_TRAJECTORY_SOURCE_CIDER
+  22, // CORTEX_TRAJECTORY_SOURCE_VSCODE
+  23, // CORTEX_TRAJECTORY_SOURCE_VISUAL_STUDIO
+]);
+const TRAJECTORY_SOURCE_CLI = 17; // CORTEX_TRAJECTORY_SOURCE_CLI
+
+export function resolveConversationSource(rawSource, fallbackSource = 'app') {
+  if (typeof rawSource === 'number' && Number.isFinite(rawSource)) {
+    if (TRAJECTORY_SOURCE_IDE.has(rawSource)) return 'ide';
+    if (rawSource === TRAJECTORY_SOURCE_CLI) return 'cli';
+  } else if (typeof rawSource === 'string') {
+    const trimmed = rawSource.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const num = Number(trimmed);
+      if (TRAJECTORY_SOURCE_IDE.has(num)) return 'ide';
+      if (num === TRAJECTORY_SOURCE_CLI) return 'cli';
+    } else {
+      const upper = trimmed.toUpperCase();
+      if (
+        upper === 'CORTEX_TRAJECTORY_SOURCE_VSCODE'
+        || upper === 'CORTEX_TRAJECTORY_SOURCE_VISUAL_STUDIO'
+        || upper === 'CORTEX_TRAJECTORY_SOURCE_CIDER'
+      ) {
+        return 'ide';
+      }
+      if (upper === 'CORTEX_TRAJECTORY_SOURCE_CLI') return 'cli';
+    }
+  }
+  return fallbackSource;
+}
+
 function parseConversationHeatmapFromDb(db, id, source, fallbackMs, subagentIds) {
     const hasGen = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gen_metadata'").get();
     if (!hasGen) return null;
     const gens = db.prepare('SELECT idx, data FROM gen_metadata ORDER BY idx').all();
     if (!gens.length) return null;
+
+    let resolvedSource = source;
+    const metaCols = db.prepare('PRAGMA table_info(trajectory_meta)').all();
+    if (metaCols.some(c => c.name === 'source')) {
+      const metaRow = db.prepare('SELECT source FROM trajectory_meta LIMIT 1').get();
+      if (metaRow && metaRow.source !== undefined && metaRow.source !== null) {
+        resolvedSource = resolveConversationSource(metaRow.source, source);
+      }
+    }
 
     let isSubagent = subagentIds.has(id);
     if (!isSubagent) {
@@ -876,7 +918,7 @@ function parseConversationHeatmapFromDb(db, id, source, fallbackMs, subagentIds)
     }
 
     if (!hasUsage) return null;
-    return { id, source, isSubagent, days, cacheStats };
+    return { id, source: resolvedSource, isSubagent, days, cacheStats };
 }
 
 export function readConversationHeatmapRecord(dbPath, source = 'app', subagentIds = new Set(), options = {}) {
@@ -1155,7 +1197,7 @@ export function buildHeatmapData(records = [], nowMs = Date.now(), extra = {}) {
   const byConversation = {};
   for (const r of records) {
     if (!r) continue;
-    if (bySource[r.source]) bySource[r.source].push(r);
+    if (Object.hasOwn(bySource, r.source)) bySource[r.source].push(r);
     if (r.id && r.days) {
       let t = 0;
       let i = 0;
@@ -1203,7 +1245,7 @@ export function buildHeatmapData(records = [], nowMs = Date.now(), extra = {}) {
   return result;
 }
 
-const HEATMAP_DISK_CACHE_VERSION = 3;
+const HEATMAP_DISK_CACHE_VERSION = 4;
 
 function recordTotalTokens(rec) {
   if (!rec || !rec.days) return 0;
@@ -1392,7 +1434,7 @@ export function createHeatmapAggregator(options = {}) {
   function isValidCachedRecord(rec) {
     if (rec === null) return true;
     if (!isPlainObject(rec)) return false;
-    if (typeof rec.id !== 'string' || typeof rec.source !== 'string') return false;
+    if (typeof rec.id !== 'string' || !VALID_HEATMAP_SOURCES.has(rec.source)) return false;
     if (!isPlainObject(rec.days)) return false;
     for (const dayVal of Object.values(rec.days)) {
       if (!isPlainObject(dayVal)) return false;
@@ -1423,7 +1465,8 @@ export function createHeatmapAggregator(options = {}) {
     if (!cachePath || !existsSync(cachePath)) return;
     try {
       const raw = JSON.parse(readFileSync(cachePath, 'utf8'));
-      if (!isPlainObject(raw) || raw.version !== HEATMAP_DISK_CACHE_VERSION || !isPlainObject(raw.entries)) {
+      const isLegacyV3 = isPlainObject(raw) && raw.version === 3 && isPlainObject(raw.entries);
+      if (!isPlainObject(raw) || (!isLegacyV3 && raw.version !== HEATMAP_DISK_CACHE_VERSION) || !isPlainObject(raw.entries)) {
         return;
       }
       if (raw.tz && raw.tz !== cacheTimeZone) {
@@ -1432,10 +1475,30 @@ export function createHeatmapAggregator(options = {}) {
       for (const [full, entry] of Object.entries(raw.entries)) {
         if (!isPlainObject(entry) || typeof entry.stamp !== 'string' || !entry.stamp) continue;
         if (!isValidCachedRecord(entry.record)) continue;
+        const entryOrigin = typeof entry.origin === 'string' && entry.origin ? entry.origin : 'local';
+        if (isLegacyV3) {
+          // Preserve offline cross-boundary v3 entries as provisional fallbacks while forcing
+          // reclassification as soon as their DBs become accessible.
+          if (entryOrigin === 'local' || !entry.record) continue;
+          fileCache.set(full, {
+            stamp: entry.stamp,
+            summaryBased: Boolean(entry.summaryBased),
+            origin: entryOrigin,
+            sourceKey: VALID_HEATMAP_SOURCES.has(entry.sourceKey) ? entry.sourceKey : '',
+            needsReclassify: true,
+            hdr: typeof entry.hdr === 'string' ? entry.hdr : '',
+            hdrTried: Boolean(entry.hdrTried || entry.hdr),
+            record: entry.record,
+          });
+          diskDirty = true;
+          continue;
+        }
         fileCache.set(full, {
           stamp: entry.stamp,
           summaryBased: Boolean(entry.summaryBased),
-          origin: typeof entry.origin === 'string' && entry.origin ? entry.origin : 'local',
+          origin: entryOrigin,
+          sourceKey: VALID_HEATMAP_SOURCES.has(entry.sourceKey) ? entry.sourceKey : '',
+          needsReclassify: Boolean(entry.needsReclassify),
           hdr: typeof entry.hdr === 'string' ? entry.hdr : '',
           hdrTried: Boolean(entry.hdrTried || entry.hdr),
           record: entry.record,
@@ -1453,6 +1516,8 @@ export function createHeatmapAggregator(options = {}) {
         stamp: entry.stamp,
         summaryBased: Boolean(entry.summaryBased),
         origin: entry.origin || 'local',
+        ...(VALID_HEATMAP_SOURCES.has(entry.sourceKey) ? { sourceKey: entry.sourceKey } : {}),
+        ...(entry.needsReclassify ? { needsReclassify: true } : {}),
         ...(entry.hdr ? { hdr: entry.hdr } : entry.hdrTried ? { hdrTried: true } : {}),
         record: entry.record,
       };
@@ -1577,10 +1642,12 @@ export function createHeatmapAggregator(options = {}) {
         if (raw.tz && raw.tz !== cacheTimeZone) continue;
         for (const entry of Object.values(raw.entries)) {
           if (!isPlainObject(entry) || (entry.origin && entry.origin !== 'local')) continue;
+          if (entry.needsReclassify) continue;
+          if (!VALID_HEATMAP_SOURCES.has(entry.sourceKey)) continue;
           if (!isValidCachedRecord(entry.record) || !entry.record) continue;
           const meta = parseStampMeta(entry.stamp);
           if (!meta || meta.hasWal) continue;
-          const mapKey = `${root.origin}|${root.rootDir}|${entry.record.source}|${entry.record.id}`;
+          const mapKey = `${root.origin}|${root.rootDir}|${entry.sourceKey}|${entry.record.id}`;
           byOriginRootSourceId.set(mapKey, { meta, entry });
         }
       } catch (err) {
@@ -1758,7 +1825,7 @@ export function createHeatmapAggregator(options = {}) {
     } else if (!inSummaries && summaryBased) {
       return false;
     }
-    fileCache.set(item.full, { stamp, summaryBased, origin: item.origin, hdr: verifiedHdr, hdrTried: Boolean(verifiedHdr), record: rec });
+    fileCache.set(item.full, { stamp, summaryBased, origin: item.origin, sourceKey: item.key, hdr: verifiedHdr, hdrTried: Boolean(verifiedHdr), record: rec });
     state.dirty = true;
     state.records.push({ record: rec, origin: item.origin });
     return true;
@@ -1788,14 +1855,14 @@ export function createHeatmapAggregator(options = {}) {
       }
       return;
     }
-    if (cached && cached.stamp === stamp) {
+    if (cached && cached.stamp === stamp && !cached.needsReclassify) {
       const rec = cached.record;
       if (!rec) return;
       const hdr = maybeBackfillLocalHeader(full, stamp, cached, crossBoundary, state);
       const inSummaries = subagentIds.has(rec.id);
       if (inSummaries && !rec.isSubagent) {
         const updated = { ...rec, isSubagent: true };
-        fileCache.set(full, { stamp, summaryBased: true, origin, hdr, hdrTried: Boolean(cached.hdrTried || hdr), record: updated });
+        fileCache.set(full, { stamp, summaryBased: true, origin, sourceKey: key, hdr, hdrTried: Boolean(cached.hdrTried || hdr), record: updated });
         state.dirty = true;
         state.records.push({ record: updated, origin });
         return;
@@ -1803,8 +1870,8 @@ export function createHeatmapAggregator(options = {}) {
       if (!inSummaries && cached.summaryBased) {
         // Subagent status previously came from summaries DB and is no longer there; re-read DB once.
       } else {
-        if (cached.origin !== origin) {
-          fileCache.set(full, { ...cached, origin, hdr });
+        if (cached.origin !== origin || cached.sourceKey !== key) {
+          fileCache.set(full, { ...cached, origin, sourceKey: key, hdr });
           state.dirty = true;
         }
         state.records.push({ record: rec, origin });
@@ -1829,6 +1896,7 @@ export function createHeatmapAggregator(options = {}) {
         stamp,
         summaryBased,
         origin,
+        sourceKey: key,
         hdr: hdrBefore,
         hdrTried: Boolean(metaBefore && !metaBefore.hasWal),
         record,
@@ -1852,14 +1920,14 @@ export function createHeatmapAggregator(options = {}) {
       }
       return;
     }
-    if (cached && cached.stamp === stamp) {
+    if (cached && cached.stamp === stamp && !cached.needsReclassify) {
       const rec = cached.record;
       if (!rec) return;
       const hdr = maybeBackfillLocalHeader(full, stamp, cached, crossBoundary, state);
       const inSummaries = subagentIds.has(rec.id);
       if (inSummaries && !rec.isSubagent) {
         const updated = { ...rec, isSubagent: true };
-        fileCache.set(full, { stamp, summaryBased: true, origin, hdr, hdrTried: Boolean(cached.hdrTried || hdr), record: updated });
+        fileCache.set(full, { stamp, summaryBased: true, origin, sourceKey: key, hdr, hdrTried: Boolean(cached.hdrTried || hdr), record: updated });
         state.dirty = true;
         state.records.push({ record: updated, origin });
         return;
@@ -1867,8 +1935,8 @@ export function createHeatmapAggregator(options = {}) {
       if (!inSummaries && cached.summaryBased) {
         // Subagent status previously came from summaries DB and is no longer there; re-read DB once.
       } else {
-        if (cached.origin !== origin) {
-          fileCache.set(full, { ...cached, origin, hdr });
+        if (cached.origin !== origin || cached.sourceKey !== key) {
+          fileCache.set(full, { ...cached, origin, sourceKey: key, hdr });
           state.dirty = true;
         }
         state.records.push({ record: rec, origin });
@@ -1900,6 +1968,7 @@ export function createHeatmapAggregator(options = {}) {
         stamp,
         summaryBased,
         origin,
+        sourceKey: key,
         hdr: hdrBefore,
         hdrTried: Boolean(metaBefore && !metaBefore.hasWal),
         record,
@@ -2106,7 +2175,9 @@ export function createHeatmapAggregator(options = {}) {
       for (const item of items) {
         const id = basename(item.full, '.db');
         const hasPeerCandidate = Boolean(item.crossBoundary && peerCache?.has(`${item.origin}|${item.rootDir || ''}|${item.key}|${id}`));
-        if (!item.crossBoundary || fileCache.has(item.full) || hasPeerCandidate) {
+        const cachedEntry = fileCache.get(item.full);
+        const hasReadyCache = Boolean(cachedEntry && !cachedEntry.needsReclassify);
+        if (!item.crossBoundary || hasReadyCache || hasPeerCandidate) {
           fastItems.push(item);
         } else {
           slowItems.push(item);

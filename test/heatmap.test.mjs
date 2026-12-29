@@ -13,6 +13,7 @@ import {
   normalizeCacheModelKey,
   readConversationHeatmapRecord,
   resolveCacheEstimate,
+  resolveConversationSource,
 } from '../agy-prism-ui/sidecars/agy_prism_ui/heatmap.mjs';
 import { createHeatmapRenderer, HEATMAP_UI_VERSION, getHeatmapRendererScript } from '../agy-prism-ui/sidecars/agy_prism_ui/heatmap_ui.mjs';
 
@@ -1167,7 +1168,7 @@ test('createHeatmapAggregator persists disk record cache across restarts and run
     assert.equal(snapA.sources.all.totals.subagentCount, 0);
 
     const persisted = JSON.parse(readFileSync(cachePath, 'utf8'));
-    assert.equal(persisted.version, 3);
+    assert.equal(persisted.version, 4);
     assert.equal(Object.keys(persisted.entries).length, 2);
 
     // New aggregator instance reloads from disk cache and self-heals subagent status from summaries DB
@@ -1202,7 +1203,7 @@ test('createHeatmapAggregator persists disk record cache across restarts and run
     const db1Path = join(appDir, '11111111-1111-1111-1111-111111111111.db');
     const st1 = statSync(db1Path);
     writeFileSync(cachePath, JSON.stringify({
-      version: 3,
+      version: 4,
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       entries: {
         [db1Path]: {
@@ -1249,14 +1250,14 @@ test('createHeatmapAggregator persists disk record cache across restarts and run
     assert.equal(snapVer.sources.all.totals.conversationCount, 4);
     assert.equal(snapVer.sources.all.totals.totalCostUsd, 0.07, 'stale v1 disk cache cost must be recomputed under v2 rates');
     const upgradedDisk = JSON.parse(readFileSync(cachePath, 'utf8'));
-    assert.equal(upgradedDisk.version, 3);
+    assert.equal(upgradedDisk.version, 4);
 
-    // clearCache followed immediately by sync getSnapshot must NOT lose the newly persisted v3 cache on next tick
+    // clearCache followed immediately by sync getSnapshot must NOT lose the newly persisted v4 cache on next tick
     aggVer.clearCache();
     aggVer.getSnapshot({ nowMs: nowMs + 2600 });
     await new Promise(r => setImmediate(r));
     assert.equal(existsSync(cachePath), true, 'delayed clearCache unlink must not delete a newly persisted sync cache');
-    assert.equal(JSON.parse(readFileSync(cachePath, 'utf8')).version, 3);
+    assert.equal(JSON.parse(readFileSync(cachePath, 'utf8')).version, 4);
 
     // Timezone mismatch invalidates stale disk cache entries
     upgradedDisk.tz = 'Etc/GMT+12';
@@ -1290,6 +1291,132 @@ test('createHeatmapAggregator persists disk record cache across restarts and run
     }
     const badTsRec = readConversationHeatmapRecord(badTsDbPath, 'app');
     assert.ok(!('1970-01-01' in badTsRec.days), 'truncated nested varint must not decode timestamp from outer bytes');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('trajectory_meta.source classifies VS Code / Visual Studio / Cider conversations in antigravity dir as IDE and invalidates v3 cache', async () => {
+  assert.equal(resolveConversationSource(22, 'app'), 'ide');
+  assert.equal(resolveConversationSource(23, 'app'), 'ide');
+  assert.equal(resolveConversationSource(20, 'app'), 'ide');
+  assert.equal(resolveConversationSource('22', 'app'), 'ide');
+  assert.equal(resolveConversationSource('CORTEX_TRAJECTORY_SOURCE_VSCODE', 'app'), 'ide');
+  assert.equal(resolveConversationSource('CORTEX_TRAJECTORY_SOURCE_VISUAL_STUDIO', 'app'), 'ide');
+  assert.equal(resolveConversationSource('CORTEX_TRAJECTORY_SOURCE_CIDER', 'app'), 'ide');
+  assert.equal(resolveConversationSource(17, 'app'), 'cli');
+  assert.equal(resolveConversationSource('CORTEX_TRAJECTORY_SOURCE_CLI', 'app'), 'cli');
+  assert.equal(resolveConversationSource(1, 'app'), 'app');
+  assert.equal(resolveConversationSource(1, 'ide'), 'ide');
+  assert.equal(resolveConversationSource(0, 'cli'), 'cli');
+  assert.equal(resolveConversationSource(null, 'app'), 'app');
+
+  const dir = mkdtempSync(join(tmpdir(), 'agy-hm-ide-'));
+  const appDir = join(dir, 'antigravity', 'conversations');
+  const cachePath = join(dir, 'heatmap-cache-v1.json');
+  mkdirSync(appDir, { recursive: true });
+
+  const nowMs = new Date(2026, 11, 29, 22, 0, 0).getTime();
+  const sec = Math.floor(nowMs / 1000);
+  const writeMetaConv = (id, metaSource, tokens) => {
+    const dbPath = join(appDir, `${id}.db`);
+    const db = new DatabaseSync(dbPath);
+    try {
+      db.exec(`
+        CREATE TABLE trajectory_meta (trajectory_id TEXT, cascade_id TEXT, trajectory_type INTEGER, source INTEGER);
+        CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB);
+        CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+      `);
+      db.prepare('INSERT INTO trajectory_meta VALUES (?, ?, ?, ?)').run(`t-${id}`, id, 4, metaSource);
+      db.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(0, buildStepMeta(sec));
+      db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(0, buildGenRow({
+        stepIndices: [0],
+        modelId: 'gemini-4-neon',
+        modelName: 'Gemini Neon (High)',
+        uncachedIn: tokens,
+        cachedIn: 0,
+        think: 0,
+        reply: 200,
+      }));
+    } finally {
+      db.close();
+    }
+    return dbPath;
+  };
+
+  try {
+    const vscodeDb = writeMetaConv('e3033218-6d84-449f-992c-eaf67181a996', 22, 4000);
+    writeMetaConv('53cf04b8-e310-494d-a357-081ab675f49c', 1, 2000);
+    writeMetaConv('57a87851-ed57-4b76-b833-7bf19bf1a93b', 17, 1000);
+
+    // Seed a legacy v3 disk cache where the VS Code conversation was misclassified as 'app'
+    const st = statSync(vscodeDb);
+    writeFileSync(cachePath, JSON.stringify({
+      version: 3,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      entries: {
+        [vscodeDb]: {
+          stamp: `${st.mtimeMs}:${st.size}:`,
+          summaryBased: false,
+          origin: 'local',
+          record: {
+            id: 'e3033218-6d84-449f-992c-eaf67181a996',
+            source: 'app',
+            isSubagent: false,
+            days: { '2026-12-29': { in: 4000, cache: 0, out: 200, think: 0, total: 4200, costUsd: 0.01, reqs: 1 } },
+          },
+        },
+      },
+    }), 'utf8');
+
+    const agg = createHeatmapAggregator({
+      sources: [{ key: 'app', dir: appDir }],
+      summariesPath: '',
+      cachePath,
+      ttlMs: 0,
+      persistMinIntervalMs: 0,
+    });
+    const snap = await agg.getSnapshotAsync({ force: true, nowMs });
+    assert.equal(snap.counts.all, 3);
+    assert.equal(snap.counts.ide, 1, 'VS Code conversation (source=22) in antigravity dir must classify as ide');
+    assert.equal(snap.counts.app, 1, 'Cascade desktop conversation (source=1) stays app');
+    assert.equal(snap.counts.cli, 1, 'CLI conversation (source=17) classifies as cli');
+    assert.equal(snap.sources.ide.totals.totalTokens, 4200);
+    assert.equal(snap.sources.app.totals.totalTokens, 2200);
+    assert.equal(snap.sources.cli.totals.totalTokens, 1200);
+
+    const disk = JSON.parse(readFileSync(cachePath, 'utf8'));
+    assert.equal(disk.version, 4);
+    assert.equal(disk.entries[vscodeDb].sourceKey, 'app');
+    assert.equal(disk.entries[vscodeDb].record.source, 'ide');
+
+    // SQLite error while querying trajectory_meta must propagate (returning undefined) instead of caching fallback 'app'
+    const brokenMetaDb = join(appDir, '66666666-6666-6666-6666-666666666666.db');
+    {
+      const db = new DatabaseSync(brokenMetaDb);
+      try {
+        db.exec(`
+          CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB);
+          CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+          CREATE VIEW trajectory_meta AS SELECT 22 AS source FROM nonexistent_missing_table;
+        `);
+        db.prepare('INSERT INTO steps (idx, metadata) VALUES (?, ?)').run(0, buildStepMeta(sec));
+        db.prepare('INSERT INTO gen_metadata (idx, data) VALUES (?, ?)').run(0, buildGenRow({ stepIndices: [0], uncachedIn: 500, reply: 100 }));
+      } finally {
+        db.close();
+      }
+    }
+    assert.equal(readConversationHeatmapRecord(brokenMetaDb, 'app'), undefined, 'SQLite error reading trajectory_meta must return undefined instead of fallback app');
+
+    // buildHeatmapData safely ignores prototype-chain source values like 'constructor'
+    const safeProto = buildHeatmapData([{
+      id: 'proto-1',
+      source: 'constructor',
+      isSubagent: false,
+      days: { '2026-12-29': { in: 100, cache: 0, out: 50, think: 0, total: 150, costUsd: 0.01, reqs: 1 } },
+    }], nowMs);
+    assert.equal(safeProto.sources.all.totals.totalTokens, 150);
+    assert.equal(safeProto.counts.app, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
