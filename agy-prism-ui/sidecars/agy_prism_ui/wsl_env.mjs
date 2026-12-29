@@ -341,12 +341,15 @@ export async function listRunningWslDistrosAsync(options = {}) {
   return list;
 }
 
-function statExistsAuthoritative(targetPath) {
+function statExistsAuthoritative(targetPath, { allowPermissionDenied = false, statSyncImpl = statSync } = {}) {
   try {
-    statSync(targetPath);
+    statSyncImpl(targetPath);
     return { exists: true, authoritative: true };
   } catch (err) {
     if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') {
+      return { exists: false, authoritative: true };
+    }
+    if (allowPermissionDenied && (err?.code === 'EPERM' || err?.code === 'EACCES')) {
       return { exists: false, authoritative: true };
     }
     return { exists: false, authoritative: false };
@@ -355,6 +358,7 @@ function statExistsAuthoritative(targetPath) {
 
 export async function discoverCrossBoundaryGeminiRootsAsync(options = {}) {
   const platform = options.platform ?? process.platform;
+  const statSyncImpl = options.statSyncImpl ?? statSync;
   const roots = [];
   const activeOrigins = new Set();
 
@@ -379,7 +383,7 @@ export async function discoverCrossBoundaryGeminiRootsAsync(options = {}) {
       const origin = `wsl:${distro}`;
       let distroBase = '';
       for (const share of wslShareRoots) {
-        const candidate = `${share}\\${distro}`;
+        const candidate = share.startsWith('\\\\') ? `${share}\\${distro}` : join(share, distro);
         if (existsSync(candidate)) {
           distroBase = candidate;
           break;
@@ -395,7 +399,7 @@ export async function discoverCrossBoundaryGeminiRootsAsync(options = {}) {
         for (const ent of entries) {
           if (!ent.isDirectory()) continue;
           const gDir = join(homeDir, ent.name, '.gemini');
-          const probe = statExistsAuthoritative(gDir);
+          const probe = statExistsAuthoritative(gDir, { allowPermissionDenied: true, statSyncImpl });
           if (!probe.authoritative) {
             homeAuth = false;
           } else if (probe.exists) {
@@ -407,7 +411,7 @@ export async function discoverCrossBoundaryGeminiRootsAsync(options = {}) {
       }
 
       const rootGDir = join(distroBase, 'root', '.gemini');
-      const rootProbe = statExistsAuthoritative(rootGDir);
+      const rootProbe = statExistsAuthoritative(rootGDir, { allowPermissionDenied: true, statSyncImpl });
       if (rootProbe.exists) {
         roots.push({ origin, rootDir: rootGDir, crossBoundary: true });
       }
@@ -423,10 +427,10 @@ export async function discoverCrossBoundaryGeminiRootsAsync(options = {}) {
     const mountPrefix = String(options.mountPrefix || '/mnt').replace(/\/+$/, '');
     const winProfile = options.winProfileWsl ?? await resolveWindowsEnvVarInWsl('USERPROFILE', options);
     if (winProfile) {
-      const profProbe = statExistsAuthoritative(winProfile);
+      const profProbe = statExistsAuthoritative(winProfile, { statSyncImpl });
       if (profProbe.exists) {
         const gDir = join(winProfile, '.gemini');
-        const gProbe = statExistsAuthoritative(gDir);
+        const gProbe = statExistsAuthoritative(gDir, { statSyncImpl });
         if (gProbe.authoritative) {
           activeOrigins.add('windows');
           if (gProbe.exists) {
@@ -439,7 +443,7 @@ export async function discoverCrossBoundaryGeminiRootsAsync(options = {}) {
       let allAuth = authoritative && dirs.length > 0;
       for (const userDir of dirs) {
         const gDir = join(userDir, '.gemini');
-        const gProbe = statExistsAuthoritative(gDir);
+        const gProbe = statExistsAuthoritative(gDir, { allowPermissionDenied: true, statSyncImpl });
         if (!gProbe.authoritative) {
           allAuth = false;
         } else if (gProbe.exists) {

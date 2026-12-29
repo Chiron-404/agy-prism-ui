@@ -11,7 +11,7 @@
 [简体中文](./README.md) | **繁體中文** | [English](./README.en.md) | [日本語](./README.ja.md) | [更新日誌](./CHANGELOG.md)
 
 > [!IMPORTANT]
-> **目前所在分支：預覽版通道（`preview` · `v3.0.0-pre2`）**
+> **目前所在分支：預覽版通道（`preview` · `v3.0.0-pre3`）**
 > 本分支用於搶先體驗並驗證即將合入正式版的最新介面功能與多語言最佳化（預設更新通道為 `preview`）。
 > - 切換至穩定發行版：**[`main`（正式版 `stable`）](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
 > - 探索擴充介面與高度自訂版：**[`develop`（開發版 `dev`）](https://github.com/Chiron-404/agy-prism-ui/tree/develop)**

@@ -6,6 +6,26 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v3.0.0-pre3](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre3) — 2026-12-29 *(Preview)*
+
+### 中文
+
+- **修复 VS Code / IDE Antigravity 对话在 Insights 中未归入 `IDE` 标签页的问题（`heatmap.mjs`）**：
+  - 针对新版 VS Code Antigravity 扩展改为共用 `~/.gemini/antigravity/conversations/` 目录的场景，新增单会话只读 `trajectory_meta.source` 解析（`22` VS Code / `23` Visual Studio / `20` Cider 归类为 `ide`，`17` 归类为 `cli`，其余回退目录默认来源，并透传瞬态 SQLite 锁/I/O 错误防止误缓存回退分类）。
+  - 磁盘缓存升级至 `v4` 并记录目录键 `sourceKey` 与严格来源白名单校验（防止畸形来源键触发聚合异常或跨目录 Peer Cache 错配）；从 `v3` 升级时自动保留离线跨端（如已停止 WSL）会话的临时缓存记录，待对应环境再次上线后自动重解析并刷新归类。
+- **修复 Windows 跨端扫描 WSL 时 `/root/.gemini` `EPERM` 导致 `activeOrigins` 置空的问题（`wsl_env.mjs`）**：
+  - 在 `discoverCrossBoundaryGeminiRootsAsync()` 中将多用户家目录与 `/root/.gemini` 的权限拒绝（`EPERM` / `EACCES`）视为正常的无权访问而非发行版异常，同时对瞬态 I/O 错误（如 `EIO`）继续保持离线保护，避免运行中的 WSL 发行版被误标为离线缓存或无法清理已删会话；同步修正跨平台路径拼接兼容 Linux CI。
+
+### English
+
+- **Fixed VS Code / IDE Antigravity Conversations Missing from the Insights `IDE` Tab (`heatmap.mjs`)**:
+  - Updated per-conversation read-only SQLite parsing to inspect `trajectory_meta.source` (`22` VS Code / `23` Visual Studio / `20` Cider → `ide`; `17` → `cli`; others fall back to the directory default) so IDE sessions stored in shared `~/.gemini/antigravity/conversations/` directories are accurately attributed to `IDE`, while propagating transient SQLite lock/I/O errors instead of caching fallback classifications.
+  - Upgraded the Insights disk cache to `v4` with persisted directory `sourceKey` and strict source validation across local and peer caches; preserves offline cross-boundary `v3` records provisionally during upgrade and automatically reclassifies them once their remote distro is back online.
+- **Fixed WSL `/root/.gemini` `EPERM` Clearing `activeOrigins` on Windows (`wsl_env.mjs`)**:
+  - Treated `EPERM` / `EACCES` on inaccessible multi-user home and `/root/.gemini` probes as expected permission denials rather than distro failures (while keeping transient `EIO` non-authoritative), preventing running WSL distros from being misclassified as cached/offline or skipping eviction of deleted sessions; normalized share path joining for POSIX portability.
+
+---
+
 ## [v3.0.0-pre2](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre2) — 2026-12-28 *(Preview)*
 
 ### 中文
