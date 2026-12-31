@@ -8,6 +8,7 @@ import {
 } from './subagent_pane.mjs';
 import { toView } from './view_model.mjs';
 import { pageMount, isOverviewPanelVisible } from './page_mount.mjs';
+import { createPdfMeasureTextGuard } from './pdf_perf.mjs';
 
 const { html, safeSvg, setSafeHtml } = createPresentation();
 
@@ -106,6 +107,12 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
   let lastOverviewHost = null;
   let lastHomeHost = null;
   let lastPageHost = null;
+  let cachedNavParent = null;
+  let cachedAnchorRow = null;
+  let cachedNavAuthoritative = false;
+  let cachedSidePanelRoot = null;
+  let cachedSidePanelScroller = null;
+  let pdfMeasureGuard = null;
   const HS = globalThis.__agyPrismHostSelectors || {};
   const footerLeftSel = HS.composerFooterLeft || '.agy-composer-footer > div:first-child';
   const overviewPanelSel = HS.overviewPanel || '[data-testid="overview-panel"]';
@@ -557,9 +564,26 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
       delete document.documentElement.dataset.agyHmOpen;
     }
 
-    const { navParent, anchorRow } = resolveHeatmapNavPlacement(document, typeof getComputedStyle === 'function' ? getComputedStyle : null);
+    const existingBtn = document.getElementById('agy-heatmap-nav-btn');
+    const canReuseNav = Boolean(
+      existingBtn
+      && cachedNavAuthoritative
+      && cachedNavParent
+      && cachedAnchorRow
+      && cachedNavParent.isConnected !== false
+      && cachedAnchorRow.isConnected !== false
+      && existingBtn.parentElement === cachedNavParent
+      && cachedAnchorRow.parentElement === cachedNavParent
+      && cachedAnchorRow.nextElementSibling === existingBtn,
+    );
+    const { cust, navParent, anchorRow } = canReuseNav
+      ? { cust: true, navParent: cachedNavParent, anchorRow: cachedAnchorRow }
+      : resolveHeatmapNavPlacement(document, typeof getComputedStyle === 'function' ? getComputedStyle : null);
     if (navParent) {
-      let navBtn = document.getElementById('agy-heatmap-nav-btn');
+      cachedNavParent = navParent;
+      cachedAnchorRow = anchorRow || null;
+      cachedNavAuthoritative = Boolean(cust && anchorRow);
+      let navBtn = existingBtn;
       if (!navBtn) {
         navBtn = document.createElement('button');
         navBtn.id = 'agy-heatmap-nav-btn';
@@ -615,6 +639,10 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
         };
         sidebarListenerRoot.addEventListener('click', sidebarListener, true);
       }
+    } else {
+      cachedNavParent = null;
+      cachedAnchorRow = null;
+      cachedNavAuthoritative = false;
     }
 
     renderHeatmapViews();
@@ -679,6 +707,44 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
   document.addEventListener('pointerover', onSidebarPointerOver, { passive: true, capture: true });
 
   const streamIgnoreSel = `${HS.agentResponse || '[data-testid="agent-response"], [data-testid="planner-response-text"]'}, [data-agy-opt-prism-layer]`;
+  const sideKeepSel = `.agy-composer-footer, ${overviewPanelSel}`;
+  const nodeMatchesOrContains = (nodes, sel) => {
+    if (!nodes || !nodes.length) return false;
+    for (let j = 0; j < nodes.length; j++) {
+      const n = nodes[j];
+      if (!n || n.nodeType !== 1) continue;
+      if (n.matches?.(sel)) return true;
+      if (n.children?.length > 0 && n.querySelector?.(sel)) return true;
+    }
+    return false;
+  };
+  const getSidePanelRoot = () => {
+    if (
+      cachedSidePanelRoot
+      && cachedSidePanelScroller
+      && cachedSidePanelRoot.isConnected !== false
+      && cachedSidePanelScroller.isConnected !== false
+      && cachedSidePanelRoot.contains?.(cachedSidePanelScroller)
+    ) {
+      return cachedSidePanelRoot;
+    }
+    const scroller = document.querySelector('[data-testid="side-panel-tab-strip-scroller"]');
+    if (!scroller) {
+      cachedSidePanelRoot = null;
+      cachedSidePanelScroller = null;
+      return null;
+    }
+    const auxSplit = scroller.closest?.('[data-testid="aux-pane-split"]');
+    let cur = scroller;
+    if (auxSplit) {
+      while (cur && cur.parentElement && cur.parentElement !== auxSplit) cur = cur.parentElement;
+    } else {
+      cur = scroller.parentElement?.parentElement || scroller;
+    }
+    cachedSidePanelScroller = scroller;
+    cachedSidePanelRoot = cur || null;
+    return cachedSidePanelRoot;
+  };
   if (document.body && typeof MutationObserver === 'function') {
     uiObserver = new MutationObserver((mutations) => {
       if (disposed) return;
@@ -688,17 +754,32 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
       }
       if (Array.isArray(mutations) && mutations.length > 0) {
         let relevant = false;
+        let sideRoot;
         for (let i = 0; i < mutations.length; i++) {
           const m = mutations[i];
           if (m.type === 'attributes') {
+            cachedNavAuthoritative = false;
             relevant = true;
             break;
           }
           const el = m.target?.nodeType === 3 ? m.target.parentElement : m.target;
-          if (!el?.closest?.(streamIgnoreSel)) {
-            relevant = true;
-            break;
+          if (el && ((sidebarListenerRoot && sidebarListenerRoot.contains?.(el)) || (cachedNavParent && cachedNavParent.contains?.(el)))) {
+            cachedNavAuthoritative = false;
           }
+          if (el?.closest?.(streamIgnoreSel)) continue;
+          if (sideRoot === undefined) sideRoot = getSidePanelRoot();
+          if (
+            sideRoot
+            && el
+            && sideRoot.contains?.(el)
+            && !el.closest?.(sideKeepSel)
+            && !nodeMatchesOrContains(m.addedNodes, sideKeepSel)
+            && !nodeMatchesOrContains(m.removedNodes, sideKeepSel)
+          ) {
+            continue;
+          }
+          relevant = true;
+          break;
         }
         if (!relevant) return;
       }
@@ -1021,7 +1102,17 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
       if (overviewOpenTimer) { clearTimeout(overviewOpenTimer); overviewOpenTimer = 0; }
       if (homeAttachRaf) { cancelAnimationFrame(homeAttachRaf); homeAttachRaf = 0; }
       if (homeAttachTimer) { clearTimeout(homeAttachTimer); homeAttachTimer = 0; }
-      if (uiObserver) uiObserver.disconnect();
+      try {
+        if (uiObserver) uiObserver.disconnect();
+      } finally {
+        try { pdfMeasureGuard?.dispose?.(); } catch {}
+        pdfMeasureGuard = null;
+        cachedNavParent = null;
+        cachedAnchorRow = null;
+        cachedNavAuthoritative = false;
+        cachedSidePanelRoot = null;
+        cachedSidePanelScroller = null;
+      }
       document.removeEventListener('visibilitychange', onUiVisibilityChange);
       document.removeEventListener('pointerover', onSidebarPointerOver, true);
       document.removeEventListener('keydown', onHeatmapEscape);
@@ -1059,6 +1150,7 @@ export function installRuntime(owner, hash, scope = 'local', webPort = 0, forceT
     },
   };
   try {
+    pdfMeasureGuard = typeof createPdfMeasureTextGuard === 'function' ? createPdfMeasureTextGuard() : null;
     timer = setInterval(run, 1000);
     globalThis.__agyPrismOptical?.apply(opticalPrefs || {});
     ensureHeatmapChrome();

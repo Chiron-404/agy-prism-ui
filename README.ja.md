@@ -11,7 +11,7 @@
 [简体中文](./README.md) | [繁體中文](./README.zh-TW.md) | [English](./README.en.md) | **日本語** | [更新履歴](./CHANGELOG.md)
 
 > [!IMPORTANT]
-> **現在のブランチ：プレビューチャンネル（`preview` · `v3.0.0-pre3`）**
+> **現在のブランチ：プレビューチャンネル（`preview` · `v3.0.0-pre4`）**
 > 本ブランチは正式版（`main`）への昇格前に新機能や多言語調整を先行テストするためのプレリリース用ブランチです（既定の更新チャンネル：`preview`）。
 > - 安定版へ戻る：**[`main`（安定版 `stable`）](https://github.com/Chiron-404/agy-prism-ui/tree/main)**
 > - 拡張 API・高度なカスタマイズ版へ：**[`develop`（開発版 `dev`）](https://github.com/Chiron-404/agy-prism-ui/tree/develop)**

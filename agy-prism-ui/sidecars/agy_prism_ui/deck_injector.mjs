@@ -16,6 +16,7 @@ import {
 } from './deck/subagent_pane.mjs';
 import { fmtK, fmtColK, quotaColor, makeRingSvg, formatGroupTitle, toView } from './deck/view_model.mjs';
 import { pageMount, isOverviewPanelVisible, DECK_DOM_VERSION } from './deck/page_mount.mjs';
+import { createPdfMeasureTextGuard } from './deck/pdf_perf.mjs';
 import { installRuntime, resolveHeatmapNavPlacement } from './deck/runtime.mjs';
 import {
   detectTargetRemoteScope,
@@ -50,6 +51,7 @@ export function buildRuntimeBundle(owner = INSTANCE_TS, scope = 'local', options
     toView,
     isOverviewPanelVisible,
     pageMount,
+    createPdfMeasureTextGuard,
     installRuntime,
   ].map(fn => fn.toString()).join('\n');
   const presentationBindings = 'const {escapeHtml,html,rawHtml,safeSvg,setSafeHtml,formatTokens,appearance,formatReset,cacheView}=globalThis.__agyPrismPresentation;';
@@ -76,6 +78,7 @@ export {
   pageMount,
   toView,
   resolveHeatmapNavPlacement,
+  createPdfMeasureTextGuard,
   isSubagentComposerEl,
   resolveSubagentPaneInfo,
   detectTargetRemoteScope,

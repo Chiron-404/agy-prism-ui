@@ -6,6 +6,28 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v3.0.0-pre4](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre4) — 2026-12-31 *(Preview)*
+
+### 中文
+
+- **缓解 Antigravity 侧边栏 PDF 预览打开/关闭时的长时间卡死与高资源占用（`deck/pdf_perf.mjs`、`deck/runtime.mjs`）**：
+  - 针对内置 PDF.js `TextLayer` 将 `0×0` 测宽 `<canvas>` 挂载在主文档 DOM 上反复调用 `measureText()` 导致 Chromium 同步触发数百次全页 `RecalcStyle` / `Layout`（打开/关闭卡顿数十秒）的上游缺陷，新增轻量级游离画布测宽守卫（仅作用于同文档 `0×0` 已挂载画布与绝对 `px` 字体，零 `<iframe>`、零额外 DOM 节点、`0.0000 px` 字宽误差）。
+  - 完整兼容 Canvas2D `save()` / `restore()` / `reset()`、画布尺寸重置、文本渲染属性同步、非原始参数防重入、热重载待提交字体回刷与异常原子回滚，卸载时无残留恢复原生原型。
+- **优化侧边栏预览切换期间的插件 Observer 与布局开销（`deck/runtime.mjs`、`optical_theme.mjs`）**：
+  - 为 `Insights` 侧栏导航锚点定位新增权威命中缓存与侧栏变更失效机制，消除重复 `getComputedStyle()` 祖先链遍历。
+  - 在 `uiObserver` 与 Optical `codeObserver` 中忽略右侧辅助面板的 PDF `.textLayer` / `.pdfViewer` / `.xterm` 等非对话预览 DOM 抖动，同时保留子代理对话区、`overview-panel` 挂载及末个聊天容器卸载的即时响应。
+
+### English
+
+- **Mitigated Prolonged Freeze & Resource Spike When Opening/Closing Sidebar PDF Previews (`deck/pdf_perf.mjs`, `deck/runtime.mjs`)**:
+  - Added a surgical detached-canvas measurement guard for Antigravity's built-in PDF.js `TextLayer` `0×0` connected `<canvas>` (`width === 0 && height === 0 && isConnected`) with strict absolute `px` fonts, preventing Blink synchronous full-document `RecalcStyle` / `Layout` storms on interleaved `span` insertion and `measureText()` calls (zero `<iframe>`, zero extra DOM nodes, `0.0000 px` metric drift).
+  - Preserves native Canvas2D `save()` / `restore()` / `reset()`, canvas width/height reset semantics, text-rendering state sync, primitive-string re-entrancy guards, hot-reload pending font flushing, and atomic preflight/rollback on disposal.
+- **Reduced Observer & Style-Recalc Overhead During Sidebar Preview Transitions (`deck/runtime.mjs`, `optical_theme.mjs`)**:
+  - Cached authoritative `Insights` sidebar nav placement (invalidated on sidebar mutations) to avoid redundant `getComputedStyle()` ancestor walks across `readState()` and observer ticks.
+  - Filtered non-chat preview DOM churn (`.textLayer`, `.annotationLayer`, `.pdfViewer`, `.xterm`, and non-chat right-pane mutations) in both `uiObserver` and `codeObserver` while still reacting immediately to `overview-panel` mounts, subagent composers, and final chat-surface removals.
+
+---
+
 ## [v3.0.0-pre3](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre3) — 2026-12-29 *(Preview)*
 
 ### 中文

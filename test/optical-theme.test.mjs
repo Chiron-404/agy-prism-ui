@@ -702,6 +702,32 @@ test('optical performance guards: GPU layers mount/clean aria-hidden, pointermov
     moCb([{ type: 'childList', target: composer, addedNodes: [composer.children[0]], removedNodes: [] }]);
     assert.equal(pendingRafs.size, 0, 'own prism-layer mutations must not schedule MO flush');
 
+    // 7a. PDF.js textLayer mutations inside the right side panel are ignored by MutationObserver,
+    //     while removing a chat surface inside the side panel MUST still schedule a flush.
+    const pdfSpan = makeNode('SPAN');
+    pdfSpan.closest = (sel) => (sel.includes('.textLayer') ? pdfSpan : null);
+    moCb([{ type: 'childList', target: pdfSpan, addedNodes: [pdfSpan], removedNodes: [] }]);
+    assert.equal(pendingRafs.size, 0, 'PDF .textLayer mutations must not schedule optical MO flush');
+
+    const sideRight = makeNode('DIV');
+    const sideScroller = makeNode('DIV');
+    sideScroller.setAttribute('data-testid', 'side-panel-tab-strip-scroller');
+    sideRight.appendChild(sideScroller);
+    sideRight.contains = (node) => node === sideRight || node === sideScroller;
+    sideRight.querySelector = () => null;
+    const origQS = globalThis.document.querySelector;
+    globalThis.document.querySelector = (sel) => (sel === '[data-testid="side-panel-tab-strip-scroller"]' ? sideScroller : origQS(sel));
+    try {
+      const removedComposer = makeNode('DIV');
+      removedComposer.nodeType = 1;
+      removedComposer.matches = (sel) => sel.includes('.surface-composer');
+      moCb([{ type: 'childList', target: sideRight, addedNodes: [], removedNodes: [removedComposer] }]);
+      assert.equal(pendingRafs.size, 1, 'removing final chat surface from side panel must schedule optical MO flush');
+      flushRafs();
+    } finally {
+      globalThis.document.querySelector = origQS;
+    }
+
     // 7b. Hidden-tab short <pre> growth recovers its fold button on visibility restore
     shortPre.insertAdjacentElement = () => {};
     globalThis.document.hidden = true;
