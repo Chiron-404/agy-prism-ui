@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startDeckInjector, buildRuntimeBundle, resolveHeatmapNavPlacement, DECK_DOM_VERSION } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
+import { startDeckInjector, buildRuntimeBundle, resolveHeatmapNavPlacement, createPdfMeasureTextGuard, DECK_DOM_VERSION } from '../agy-prism-ui/sidecars/agy_prism_ui/deck_injector.mjs';
 import { buildDeckLensCss } from '../agy-prism-ui/sidecars/agy_prism_ui/deck/lens_styles.mjs';
 import { DEFAULT_SETTINGS } from '../agy-prism-ui/sidecars/agy_prism_ui/settings.mjs';
 import { createOverviewRenderer, OVERVIEW_UI_VERSION, getOverviewRendererScript } from '../agy-prism-ui/sidecars/agy_prism_ui/overview_ui.mjs';
@@ -437,18 +437,12 @@ test('context overload coloring covers sidebar, overview (including collapsed), 
   assert.equal(wrapNode.dataset.contextTone, 'error');
   assert.equal(badgeNode.textContent, '49%');
 
-  // Verify Insights overlay clears stale appRegion, mirrors collapsed sidebar gap, guards turn_ui tooltips, and hardens error popover.
+  // Verify Insights overlay clears stale appRegion, mirrors collapsed sidebar gap, and guards turn_ui tooltips cleanly.
   assert.ok(code.includes("if (pageHost.style.webkitAppRegion) pageHost.style.webkitAppRegion = '';"));
   assert.ok(code.includes("if (pageHost.style.appRegion) pageHost.style.appRegion = '';"));
   assert.ok(code.includes('--agy-hm-gap-left'));
   assert.ok(code.includes("removeProperty('--agy-hm-gap-left')"));
   assert.ok(code.includes("attributeFilter: ['data-sidebar-closed']"));
-  assert.ok(code.includes('min(340px, var(--dk-pop-max-width'));
-  assert.ok(code.includes('user-select: text'));
-  assert.ok(code.includes('.dk-error-detail { font-size: 12px;'));
-  assert.ok(code.includes('.dk-error-diagnostic { margin-top: 8px;'));
-  assert.ok(code.includes('font-size: 11px;'));
-  assert.ok(code.includes('_onOutsidePointerDown'));
   assert.ok(code.includes('const isKeyboardClick = event.detail === 0;'));
 
   const pres = createPresentation();
@@ -479,6 +473,7 @@ test('context overload coloring covers sidebar, overview (including collapsed), 
   };
   const fakeRoot = { querySelectorAll: () => [turnBlock] };
 
+  // First render sets values and title; simulate optical tooltip scrub moving title -> data-agy-tip.
   pres.renderTurnMetrics(fakeRoot, { duration: 5, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: true });
   assert.equal(turnBlock.hidden, false);
   assert.equal(metricVal, '5s');
@@ -487,16 +482,26 @@ test('context overload coloring covers sidebar, overview (including collapsed), 
   tipAttr = tipVal;
   tipVal = '';
 
+  // Unchanged refresh after tooltip conversion performs zero writes.
   pres.renderTurnMetrics(fakeRoot, { duration: 5, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: true });
   assert.equal(valSetCalls, 1);
   assert.equal(titleSetCalls, 1);
 
+  // Changed metric value updates text without redundant title write; toggling visibility updates hidden.
   pres.renderTurnMetrics(fakeRoot, { duration: 9, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: true });
   assert.equal(metricVal, '9s');
   assert.equal(valSetCalls, 2);
   assert.equal(titleSetCalls, 1);
   pres.renderTurnMetrics(fakeRoot, { duration: 9, requestCount: 1, write: 10, thinking: 5 }, pres.dictionaries.en, { showTurnMetrics: false });
   assert.equal(turnBlock.hidden, true);
+
+  // Verify request failure popover is widened, selectable, smaller gray detail text, and drag-selection safe.
+  assert.ok(code.includes('min(340px, var(--dk-pop-max-width'));
+  assert.ok(code.includes('user-select: text'));
+  assert.ok(code.includes('.dk-error-detail { font-size: 12px;'));
+  assert.ok(code.includes('.dk-error-diagnostic { margin-top: 8px;'));
+  assert.ok(code.includes('font-size: 11px;'));
+  assert.ok(code.includes('_onOutsidePointerDown'));
 });
 
 function createDeckVmHarness({
@@ -2260,4 +2265,243 @@ test('VM runtime: cross-route async reveal preserves openingPending across route
   assert.equal(host?.dataset.expanded, 'true');
   assert.equal(host?.shadowRoot?.getElementById('ov-used-pct')?.textContent, '32%');
   assert.equal(host?._scrollIntoViewCalls, 1);
+});
+
+test('createPdfMeasureTextGuard isolates 0x0 connected canvas measureText, honors save/restore/reset/resize, and restores cleanly on dispose', () => {
+  const prevDoc = globalThis.document;
+  const prevCtx = globalThis.CanvasRenderingContext2D;
+  const prevHtmlCanvas = globalThis.HTMLCanvasElement;
+  const nativeFontSets = [];
+  const nativeMeasureCalls = [];
+  const nativeFillCalls = [];
+
+  class FakeHTMLCanvas {
+    constructor({ width = 300, height = 150, isConnected = false, ownerDocument = null } = {}) {
+      this._width = width;
+      this._height = height;
+      this.isConnected = isConnected;
+      this.ownerDocument = ownerDocument;
+      this._ctx = null;
+    }
+    get width() { return this._width; }
+    set width(v) {
+      this._width = Number(v) || 0;
+      if (this._ctx) this._ctx._resetNative();
+    }
+    get height() { return this._height; }
+    set height(v) {
+      this._height = Number(v) || 0;
+      if (this._ctx) this._ctx._resetNative();
+    }
+    getContext(type) {
+      if (type !== '2d') return null;
+      if (!this._ctx) this._ctx = new FakeCtx2D(this);
+      return this._ctx;
+    }
+  }
+
+  class FakeCtx2D {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this._resetNative();
+    }
+    _resetNative() {
+      this._font = '10px sans-serif';
+      this._stack = [];
+      this._direction = 'inherit';
+      this.letterSpacing = '0px';
+      this.textAlign = 'start';
+    }
+    get font() { return this._font; }
+    set font(v) {
+      const s = String(v).trim();
+      nativeFontSets.push({ canvas: this.canvas, v: s });
+      if (/invalid-font|^-/i.test(s)) return;
+      if (s === '1.5em serif') { this._font = '30px serif'; return; }
+      this._font = s;
+    }
+    get direction() { return this._direction; }
+    set direction(v) { this._direction = String(v); }
+    save() { this._stack.push(this._font); }
+    restore() { if (this._stack.length) this._font = this._stack.pop(); }
+    reset() { this._resetNative(); }
+    measureText(text) {
+      if (arguments.length === 0) throw new TypeError('1 argument required');
+      const s = String(text);
+      nativeMeasureCalls.push({ canvas: this.canvas, font: this._font, letterSpacing: this.letterSpacing, text: s });
+      return { width: s.length * (parseFloat(this._font) || 10) * 0.5 + (parseFloat(this.letterSpacing) || 0) };
+    }
+    fillText(text, x, y) {
+      nativeFillCalls.push({ canvas: this.canvas, font: this._font, text, x, y });
+    }
+    strokeText() {}
+  }
+
+  let detachedCanvas = null;
+  globalThis.HTMLCanvasElement = FakeHTMLCanvas;
+  globalThis.CanvasRenderingContext2D = FakeCtx2D;
+  globalThis.document = {
+    createElement(tag) {
+      if (tag === 'canvas') {
+        detachedCanvas = new FakeHTMLCanvas({ width: 300, height: 150, isConnected: false, ownerDocument: globalThis.document });
+        return detachedCanvas;
+      }
+      return {};
+    },
+  };
+
+  const origMeasure = FakeCtx2D.prototype.measureText;
+  const origFill = FakeCtx2D.prototype.fillText;
+  const origStroke = FakeCtx2D.prototype.strokeText;
+  const origSave = FakeCtx2D.prototype.save;
+  const origRestore = FakeCtx2D.prototype.restore;
+  const origReset = FakeCtx2D.prototype.reset;
+  const origFontDesc = Object.getOwnPropertyDescriptor(FakeCtx2D.prototype, 'font');
+
+  try {
+    const guard = createPdfMeasureTextGuard();
+    assert.equal(guard.isActive(), true);
+
+    // Duplicate install must stay blocked even if a third-party wrapper sits on top of measureText
+    const wrappedBeforeThirdParty = FakeCtx2D.prototype.measureText;
+    const thirdPartyWrapper = function (...args) { return wrappedBeforeThirdParty.apply(this, args); };
+    FakeCtx2D.prototype.measureText = thirdPartyWrapper;
+    assert.equal(createPdfMeasureTextGuard().isActive(), false);
+    FakeCtx2D.prototype.measureText = wrappedBeforeThirdParty;
+
+    // 1. 0x0 connected PDF.js measurement canvas: absolute font + measureText redirect to detached canvas
+    const pdfCanvas = new FakeHTMLCanvas({ width: 0, height: 0, isConnected: true, ownerDocument: globalThis.document });
+    const pdfCtx = pdfCanvas.getContext('2d');
+    pdfCtx.letterSpacing = '2px';
+    pdfCtx.font = '18.5px sans-serif';
+    assert.equal(pdfCtx.font, '18.5px sans-serif');
+    const metrics = pdfCtx.measureText('Hello');
+    assert.equal(metrics.width, 5 * 18.5 * 0.5 + 2);
+    assert.equal(nativeFontSets.some(e => e.canvas === pdfCanvas), false, 'connected 0x0 canvas font setter must not touch live DOM');
+    assert.equal(nativeMeasureCalls.some(e => e.canvas === pdfCanvas), false, 'connected 0x0 canvas measureText must not touch live DOM');
+    assert.ok(detachedCanvas && nativeMeasureCalls.some(e => e.canvas === detachedCanvas && e.letterSpacing === '2px'));
+
+    // 2. save/restore/reset and canvas.width self-assignment match native Canvas2D semantics
+    pdfCtx.save();
+    pdfCtx.font = '24px sans-serif';
+    assert.equal(pdfCtx.font, '24px sans-serif');
+    pdfCtx.restore();
+    assert.equal(pdfCtx.font, '18.5px sans-serif');
+    pdfCtx.reset();
+    assert.equal(pdfCtx.font, '10px sans-serif');
+
+    pdfCtx.font = '17px sans-serif';
+    pdfCanvas.width = pdfCanvas.width; // native spec resets context to 10px sans-serif
+    assert.equal(pdfCtx.font, '10px sans-serif');
+
+    // 3. Relative line-height/em/negative fonts pass through natively without corrupting prior font
+    pdfCtx.font = '1.5em serif';
+    assert.equal(pdfCtx.font, '30px serif');
+    pdfCtx.font = '-9px serif';
+    assert.equal(pdfCtx.font, '30px serif');
+    pdfCtx.font = '1em/20px serif';
+    assert.equal(nativeFontSets.some(e => e.canvas === pdfCanvas && e.v === '1em/20px serif'), true);
+
+    // 4. Re-entrant object toString() and 0-arg measureText() stay spec-safe
+    const pdfCanvasB = new FakeHTMLCanvas({ width: 0, height: 0, isConnected: true, ownerDocument: globalThis.document });
+    const pdfCtxB = pdfCanvasB.getContext('2d');
+    pdfCtx.font = '18px sans-serif';
+    pdfCtxB.font = '30px sans-serif';
+    const reentrantW = pdfCtx.measureText({
+      toString() {
+        pdfCtxB.measureText('inner');
+        return 'outer';
+      },
+    }).width;
+    assert.equal(reentrantW, 5 * 18 * 0.5);
+    assert.throws(() => pdfCtx.measureText(), TypeError);
+
+    // 5. Resizing 0x0 canvas to nonzero resets context to default font per HTML spec
+    pdfCtx.font = '14px monospace';
+    pdfCanvas.width = 400;
+    pdfCanvas.height = 200;
+    pdfCtx.fillText('draw', 0, 0);
+    assert.equal(nativeFillCalls.at(-1)?.font, '10px sans-serif');
+
+    // 6. Hot-reload dispose() commits pending fonts on surviving 0x0 connected contexts
+    pdfCtxB.font = '22px serif';
+    guard.dispose();
+    assert.equal(guard.isActive(), false);
+    assert.equal(pdfCtxB.font, '22px serif', 'dispose must flush live pending fonts before restoring descriptors');
+    assert.equal(FakeCtx2D.prototype.measureText, origMeasure);
+    assert.equal(FakeCtx2D.prototype.fillText, origFill);
+    assert.equal(FakeCtx2D.prototype.strokeText, origStroke);
+    assert.equal(FakeCtx2D.prototype.save, origSave);
+    assert.equal(FakeCtx2D.prototype.restore, origRestore);
+    assert.equal(FakeCtx2D.prototype.reset, origReset);
+    const restoredDesc = Object.getOwnPropertyDescriptor(FakeCtx2D.prototype, 'font');
+    assert.equal(restoredDesc.get, origFontDesc.get);
+    assert.equal(restoredDesc.set, origFontDesc.set);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.CanvasRenderingContext2D = prevCtx;
+    globalThis.HTMLCanvasElement = prevHtmlCanvas;
+  }
+});
+
+test('VM runtime: nav placement fast-path invalidates on sidebar mutation and uiObserver catches side-panel overview mounts while ignoring PDF churn', (t) => {
+  const h = createDeckVmHarness({ pathname: '/c/11111111-1111-1111-1111-111111111111', hasToggleBtn: true, hasOverviewPanel: true });
+  t.after(() => h.dispose());
+
+  const navList = h.doc.querySelector('[data-testid="sidebar-navigation-items"]');
+  assert.ok(navList, 'harness must provide sidebar-navigation-items');
+
+  const auxSplit = h.doc.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const sideRight = h.doc.createElement('div');
+  const scroller = h.doc.createElement('div');
+  scroller.setAttribute('data-testid', 'side-panel-tab-strip-scroller');
+  const pdfBox = h.doc.createElement('div');
+  pdfBox.className = 'textLayer';
+  const pdfSpan = h.doc.createElement('span');
+  pdfBox.appendChild(pdfSpan);
+  sideRight.appendChild(scroller);
+  sideRight.appendChild(pdfBox);
+  auxSplit.appendChild(sideRight);
+  h.doc.body.appendChild(auxSplit);
+
+  let styleCalls = 0;
+  const origGetStyle = h.sandbox.getComputedStyle;
+  h.sandbox.getComputedStyle = (el) => {
+    if (el === navList) styleCalls++;
+    return origGetStyle(el);
+  };
+
+  assert.equal(h.mount(1), true);
+  const callsAfterMount = styleCalls;
+  assert.ok(callsAfterMount > 0, 'initial nav placement should inspect sidebar container');
+  assert.ok(h.doc.getElementById('agy-heatmap-nav-btn'), 'Insights nav button must mount');
+
+  // Repeated readState() calls must reuse cached nav placement with zero extra getComputedStyle calls
+  for (let i = 0; i < 5; i++) {
+    h.sandbox.__agyPrismDeck.readState(1);
+  }
+  assert.equal(styleCalls, callsAfterMount, 'cached nav placement must skip repeated getComputedStyle walks');
+
+  // Triggering mutations inside the right side panel PDF textLayer must NOT schedule uiSync rAFs
+  while (h.pendingRafCount > 0) h.flushRafs();
+  assert.equal(h.pendingRafCount, 0);
+  const uiMo = [...h.activeMutationObservers].find((o) => o.targets.some((entry) => entry.target === h.doc.body));
+  assert.ok(uiMo, 'uiObserver must observe document.body');
+  uiMo.cb([{ type: 'childList', target: pdfBox, addedNodes: [pdfSpan], removedNodes: [] }]);
+  assert.equal(h.pendingRafCount, 0, 'side-panel PDF preview mutations must not schedule uiSync');
+
+  // Inserting a subtree containing overview-panel inside sideRight MUST schedule uiSync
+  const ovWrap = h.doc.createElement('div');
+  const nestedOv = h.doc.createElement('div');
+  nestedOv.setAttribute('data-testid', 'overview-panel');
+  ovWrap.appendChild(nestedOv);
+  uiMo.cb([{ type: 'childList', target: sideRight, addedNodes: [ovWrap], removedNodes: [] }]);
+  assert.ok(h.pendingRafCount > 0, 'appending overview-panel inside side panel must schedule uiSync');
+  while (h.pendingRafCount > 0) h.flushRafs();
+
+  // Mutating the sidebar invalidates nav placement cache so next readState re-evaluates placement
+  uiMo.cb([{ type: 'childList', target: navList, addedNodes: [], removedNodes: [] }]);
+  h.sandbox.__agyPrismDeck.readState(1);
+  assert.ok(styleCalls > callsAfterMount, 'sidebar mutation must invalidate cached nav placement');
 });

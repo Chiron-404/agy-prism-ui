@@ -6,6 +6,22 @@ This file documents user-facing feature additions, visual refinements, and stabi
 
 ---
 
+## [v3.0.0-pre4-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre4-dev) — 2026-12-31 (Dev Channel)
+
+### 中文
+
+- 同步移植 `v3.0.0-pre4` 全部侧边栏 PDF 预览卡死缓解与 Observer 性能优化，并完整保留 Dev Console 三标签页（`统计 | 设置 | 开发`）、`__agyPrismExt` 扩展总线、`custom.css` 自定义样式与 `updater.clearCache()`：
+  - **侧边栏 PDF.js `measureText` 游离画布守卫（`deck/pdf_perf.mjs`、`deck/runtime.mjs`）**：针对内置 PDF.js `TextLayer` 将 `0×0` 测宽 `<canvas>` 挂载在主文档 DOM 反复触发全页 `RecalcStyle` / `Layout` 的缺陷，仅拦截同文档 `0×0` 已挂载画布与绝对 `px` 字体，转发至游离画布（零 `<iframe>`、零额外 DOM 节点、`0.0000 px` 误差），完整兼容 `save/restore/reset`、画布尺寸重置、文本状态同步、热重载待提交字体回刷与原子卸载恢复。
+  - **侧栏导航缓存与预览面板 Observer 降噪（`deck/runtime.mjs`、`optical_theme.mjs`）**：为 `Insights` 侧栏导航锚点定位新增权威缓存与侧栏变更失效机制；在 `uiObserver` 与 Optical `codeObserver` 中跳过右侧辅助面板 PDF/终端等非对话预览 DOM 抖动，保留 `overview-panel`、子代理对话区与末个聊天容器卸载响应。
+
+### English
+
+- Losslessly ports all `v3.0.0-pre4` sidebar PDF preview freeze mitigations and observer optimizations while preserving the 3-tab Dev Console (`Statistics | Settings | Dev`), `__agyPrismExt` extension bus, `custom.css` customization, and `updater.clearCache()`:
+  - **Detached-Canvas Guard for Sidebar PDF.js `measureText()` (`deck/pdf_perf.mjs`, `deck/runtime.mjs`)**: Intercepts only same-document `0×0` connected `<canvas>` elements with strict absolute `px` fonts, redirecting measurement to a detached `<canvas>` (zero `<iframe>`, zero extra DOM nodes, `0.0000 px` metric drift) with full `save/restore/reset`, dimension-reset, text-state sync, hot-reload pending font flushing, and atomic rollback support.
+  - **Authoritative Nav Placement Cache & Side-Panel Observer Filtering (`deck/runtime.mjs`, `optical_theme.mjs`)**: Skips redundant `getComputedStyle()` walks when `Insights` is already anchored next to `Plugins` (invalidating on sidebar mutations) and ignores non-chat preview DOM churn inside the right side panel while preserving `overview-panel`, subagent composer, and final chat-removal detection.
+
+---
+
 ## [v3.0.0-pre3-dev](https://github.com/Chiron-404/agy-prism-ui/releases/tag/v3.0.0-pre3-dev) — 2026-12-29 (Dev Channel)
 
 ### 中文

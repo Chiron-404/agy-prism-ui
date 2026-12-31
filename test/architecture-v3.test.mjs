@@ -40,6 +40,7 @@ test('v3.0 modular directories exist and all assembled browser scripts execute c
     'deck/subagent_pane.mjs',
     'deck/view_model.mjs',
     'deck/page_mount.mjs',
+    'deck/pdf_perf.mjs',
     'deck/runtime.mjs',
     'deck/ownership.mjs',
     'deck/transport.mjs',
@@ -95,6 +96,7 @@ test('v3.0 modular directories exist and all assembled browser scripts execute c
   const bundle = buildRuntimeBundle(12345, 'local');
   assert.ok(bundle.code.includes(DECK_DOM_VERSION));
   assert.ok(bundle.code.includes('function buildDeckLensCss('));
+  assert.ok(bundle.code.includes('function createPdfMeasureTextGuard('));
   assert.match(UI_VERSION, /^[0-9a-f]{12}$/);
   assert.match(DECK_DOM_VERSION, /^[0-9a-f]{12}$/);
 });
@@ -217,6 +219,22 @@ test('updater classifies v3.0.0-pre on the preview channel without affecting sta
   assert.equal(selectReleaseForChannel(pre3Releases, 'preview')?.tag, 'v3.0.0-pre3');
   assert.equal(selectReleaseForChannel(pre3Releases, 'dev')?.tag, 'v3.0.0-pre3-dev');
   assert.equal(selectReleaseForChannel(pre3Releases, 'stable')?.tag, 'v2.3.3');
+
+  // Pre-release iteration v3.0.0-pre4 / v3.0.0-pre4-dev outranks pre3 while staying below v3.0.0 / v3.0.0-dev
+  assert.equal(parseReleaseVersion('v3.0.0-pre4')?.channel, 'preview');
+  assert.ok(compareVersions('v3.0.0-pre4', 'v3.0.0-pre3') > 0);
+  assert.ok(compareVersions('v3.0.0', 'v3.0.0-pre4') > 0);
+  assert.equal(parseReleaseVersion('v3.0.0-pre4-dev')?.channel, 'dev');
+  assert.ok(compareVersions('v3.0.0-pre4-dev', 'v3.0.0-pre3-dev') > 0);
+  assert.ok(compareVersions('v3.0.0-dev', 'v3.0.0-pre4-dev') > 0);
+  const pre4Releases = [
+    ...pre3Releases,
+    { tag_name: 'v3.0.0-pre4', prerelease: true, draft: false, assets: mkZip('v3.0.0-pre4') },
+    { tag_name: 'v3.0.0-pre4-dev', prerelease: true, draft: false, assets: mkZip('v3.0.0-pre4-dev') },
+  ];
+  assert.equal(selectReleaseForChannel(pre4Releases, 'preview')?.tag, 'v3.0.0-pre4');
+  assert.equal(selectReleaseForChannel(pre4Releases, 'dev')?.tag, 'v3.0.0-pre4-dev');
+  assert.equal(selectReleaseForChannel(pre4Releases, 'stable')?.tag, 'v2.3.3');
 });
 
 test('serialized Insights renderFullHeatmap and renderHomeHeatmapCard bind all interactive buttons without ReferenceError', () => {

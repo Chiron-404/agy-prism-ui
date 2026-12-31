@@ -32,6 +32,8 @@ function assembleOpticalThemeEngine(
   let moDirtyWhileHidden = false;
   let onVisibilityChange = null;
   let cachedCss = '';
+  let cachedSidePanelRoot = null;
+  let cachedSidePanelScroller = null;
 
   const MO_MIN_INTERVAL_MS = 50;
 
@@ -87,6 +89,45 @@ function assembleOpticalThemeEngine(
   function removeStyle() {
     if (typeof document === 'undefined') return;
     document.getElementById('agy-optical-style')?.remove();
+  }
+
+  function getSidePanelRoot() {
+    if (
+      cachedSidePanelRoot
+      && cachedSidePanelScroller
+      && cachedSidePanelRoot.isConnected !== false
+      && cachedSidePanelScroller.isConnected !== false
+      && cachedSidePanelRoot.contains?.(cachedSidePanelScroller)
+    ) {
+      return cachedSidePanelRoot;
+    }
+    const scroller = document.querySelector?.('[data-testid="side-panel-tab-strip-scroller"]');
+    if (!scroller) {
+      cachedSidePanelRoot = null;
+      cachedSidePanelScroller = null;
+      return null;
+    }
+    const auxSplit = scroller.closest?.('[data-testid="aux-pane-split"]');
+    let cur = scroller;
+    if (auxSplit) {
+      while (cur && cur.parentElement && cur.parentElement !== auxSplit) cur = cur.parentElement;
+    } else {
+      cur = scroller.parentElement?.parentElement || scroller;
+    }
+    cachedSidePanelScroller = scroller;
+    cachedSidePanelRoot = cur || null;
+    return cachedSidePanelRoot;
+  }
+
+  function hasMatchingSubtreeNode(nodes, sel) {
+    if (!nodes || !nodes.length) return false;
+    for (let j = 0; j < nodes.length; j++) {
+      const n = nodes[j];
+      if (!n || n.nodeType !== 1) continue;
+      if (n.matches?.(sel)) return true;
+      if (n.children?.length > 0 && n.querySelector?.(sel)) return true;
+    }
+    return false;
   }
 
   function isOwnOpticalMutation(m) {
@@ -252,9 +293,24 @@ function assembleOpticalThemeEngine(
       const list = Array.isArray(mutations) ? mutations : [];
       if (list.length > 0) {
         let relevant = false;
+        let sideRoot;
+        let sideHasChat;
+        const sideChatSel = `.surface-composer, ${hostSel('cancelButton', '[data-testid="input-cancel-button"]')}, ${hostSel('queuedMessagesCard', '[data-testid="queued-messages-card"]')}, ${hostSel('agentResponse', '[data-testid="agent-response"], [data-testid="planner-response-text"]')}, pre`;
         for (let i = 0; i < list.length; i++) {
           const m = list[i];
           if (isOwnOpticalMutation(m)) continue;
+          const t = m?.target;
+          const hostEl = t?.nodeType === 3 ? t.parentElement : t;
+          if (hostEl?.closest?.('.textLayer, .annotationLayer, .pdfViewer, .xterm')) continue;
+          if (sideRoot === undefined) sideRoot = getSidePanelRoot();
+          if (sideRoot && hostEl && sideRoot.contains?.(hostEl)) {
+            if (hasMatchingSubtreeNode(m.removedNodes, sideChatSel) || hasMatchingSubtreeNode(m.addedNodes, sideChatSel)) {
+              sideHasChat = true;
+            } else if (sideHasChat === undefined) {
+              sideHasChat = Boolean(sideRoot.querySelector?.(sideChatSel));
+            }
+            if (!sideHasChat) continue;
+          }
           relevant = true;
           if (m.type === 'childList') {
             moSawChildList = true;
@@ -365,6 +421,8 @@ function assembleOpticalThemeEngine(
       codeObserver = null;
       codeObserverCharData = false;
     }
+    cachedSidePanelRoot = null;
+    cachedSidePanelScroller = null;
     removeStyle();
     if (typeof document !== 'undefined') {
       const html = document.documentElement;
